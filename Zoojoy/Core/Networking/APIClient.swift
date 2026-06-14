@@ -273,13 +273,17 @@ actor APIClient {
     static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        // Never throw on an unrecognized date — a single odd timestamp must
+        // not fail the whole response. Fall back to distantPast.
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
-            let string = try container.decode(String.self)
-            if let date = APIClient.isoFractional.date(from: string) ?? APIClient.isoPlain.date(from: string) {
-                return date
+            guard let string = try? container.decode(String.self), !string.isEmpty else {
+                return Date.distantPast
             }
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Bad date: \(string)")
+            return APIClient.isoFractional.date(from: string)
+                ?? APIClient.isoPlain.date(from: string)
+                ?? APIClient.dateOnly.date(from: string)
+                ?? Date.distantPast
         }
         return decoder
     }()
@@ -296,6 +300,13 @@ actor APIClient {
         return f
     }()
     private static let isoPlain = ISO8601DateFormatter()
+    private static let dateOnly: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
 }
 
 /// Returned for endpoints with no useful body (logout, save toggles we ignore).
