@@ -14,10 +14,13 @@ final class ProfileStore: ObservableObject {
         if me != nil && !force { return }
         loading = true
         error = nil
+        if me == nil, let cached: MeDetail = ResponseCache.shared.object(for: ProfileCacheKey.me) {
+            me = cached
+        }
         do {
             me = try await ProfileAPI.fetchMe()
         } catch {
-            self.error = zjErrorMessage(error)
+            if me == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -45,8 +48,7 @@ struct ProfileView: View {
         NavigationStack {
             ScrollView {
                 if store.loading && me == nil {
-                    ProgressView("Загрузка…")
-                        .frame(maxWidth: .infinity, minHeight: 400)
+                    ProfileSkeleton()
                 } else if let error = store.error, me == nil {
                     LoadFailureView(message: error) { Task { await store.load(force: true) } }
                         .frame(minHeight: 400)
@@ -58,6 +60,15 @@ struct ProfileView: View {
             .navigationTitle("Профиль")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let code = me?.referralCode, !code.isEmpty,
+                   let url = URL(string: "https://www.zoojoy.uz/accounts/register/?ref=\(code)") {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ShareLink(item: url,
+                                  message: Text("Присоединяйтесь к Zoojoy — находите питомцев и помогайте приютам.")) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         EditProfileView().environmentObject(store)
@@ -89,6 +100,7 @@ struct ProfileView: View {
             identity
             statTiles
             if isPremium || canSeePremiumUpsell { premiumRow }
+            if !isPremium, canSeePremiumUpsell { premiumCTA }
             accountSection
             activitySection
             settingsSection
@@ -228,6 +240,41 @@ struct ProfileView: View {
         .buttonStyle(.plain)
     }
 
+    /// Dark gradient Premium upsell — staff/mod preview only (Apple 2.1(b)
+    /// hides the acquisition prompt from regular users). Mirrors the RN
+    /// premium CTA card.
+    private var premiumCTA: some View {
+        NavigationLink {
+            PremiumView().environmentObject(store)
+        } label: {
+            HStack(spacing: 14) {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(profileGold.opacity(0.18))
+                    .frame(width: 46, height: 46)
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(profileGold.opacity(0.55), lineWidth: 1))
+                    .overlay(Image(systemName: "rosette").foregroundStyle(profileGold).font(.title3))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Откройте Premium")
+                        .font(.system(size: 15, weight: .black)).foregroundStyle(.white)
+                    Text("Рамка, эмодзи-статус и ранние функции")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.65))
+                }
+                Spacer(minLength: 8)
+                Text("Подробнее")
+                    .font(.caption.weight(.black)).foregroundStyle(.black)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(profileGold, in: Capsule())
+            }
+            .padding(16)
+            .background(LinearGradient(colors: [Color(white: 0.10), Color(red: 0.18, green: 0.14, blue: 0.13)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 16).padding(.top, 16)
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: Sections
 
     private var accountSection: some View {
@@ -349,6 +396,66 @@ struct ProfileSection<Content: View>: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 22)
+    }
+}
+
+/// Cold-load placeholder for the Profile screen — mirrors the real
+/// layout (hero band, avatar, identity, stat tiles, two grouped
+/// sections) so data swaps in without a shift. Shown only when there's
+/// no cached profile to paint instantly.
+private struct ProfileSkeleton: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
+                Rectangle().fill(profileSkeletonFill).frame(height: 150)
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(profileSkeletonFill)
+                    .frame(width: 96, height: 96)
+                    .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(Color(.systemBackground), lineWidth: 4))
+                    .padding(.leading, 20)
+                    .offset(y: 36)
+            }
+            .padding(.bottom, 36)
+
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonBar(width: 160, height: 18)
+                SkeletonBar(width: 110, height: 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 124).padding(.trailing, 20).padding(.top, 8)
+
+            HStack(spacing: 10) {
+                ForEach(0..<3, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(profileSkeletonFill).frame(width: 30, height: 30)
+                        SkeletonBar(width: 40, height: 22)
+                        SkeletonBar(width: 60, height: 10)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Color(.secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 18)
+
+            ForEach(0..<2, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    SkeletonBar(width: 90, height: 11).padding(.leading, 4)
+                    VStack(spacing: 0) {
+                        ForEach(0..<3, id: \.self) { _ in SkeletonRow(avatar: true, lines: 2) }
+                    }
+                    .padding(.horizontal, 16)
+                    .background(Color(.secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .padding(.horizontal, 16).padding(.top, 22)
+            }
+        }
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }
 

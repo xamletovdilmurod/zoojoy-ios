@@ -10,15 +10,21 @@ final class UserProfileViewModel: ObservableObject {
 
     let username: String
 
+    private var cacheKey: String { "profile.user.\(username)" }
+
     init(username: String) { self.username = username }
 
     func load() async {
         loading = true
         error = nil
+        // Cache-then-fresh: paint the last-seen profile instantly.
+        if profile == nil, let cached: PublicProfile = ResponseCache.shared.object(for: cacheKey) {
+            profile = cached
+        }
         do {
-            profile = try await UsersAPI.fetchPublicProfile(username: username)
+            profile = try await UsersAPI.fetchPublicProfileCached(username: username, cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
+            if profile == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -73,9 +79,7 @@ struct UserProfileView: View {
             if let p = model.profile {
                 content(p)
             } else if model.loading {
-                ProgressView("Загрузка…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(SocPalette.pageBG)
+                profileSkeleton
             } else {
                 ContentUnavailableView {
                     Label("Не удалось загрузить", systemImage: "person.crop.circle.badge.exclamationmark")
@@ -124,6 +128,42 @@ struct UserProfileView: View {
             }
             Button("Отмена", role: .cancel) {}
         }
+    }
+
+    // MARK: Cold-load skeleton
+
+    /// Mirrors the profile layout on a cold load (no cache): hero block
+    /// with a round avatar + name bar, an action strip, and two card
+    /// placeholders. Real data swaps in without a jump.
+    private var profileSkeleton: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ZStack {
+                    SocPalette.cardBG.frame(height: 320)
+                    VStack(spacing: 14) {
+                        Color.clear.frame(height: 56)
+                        Circle().fill(Color.skeletonBaseSoc).frame(width: 148, height: 148)
+                        SkeletonBar(width: 180, height: 22)
+                        SkeletonBar(width: 110, height: 13)
+                    }
+                }
+                HStack(spacing: 8) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        SkeletonBar(width: nil, height: 64, cornerRadius: 14)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+                VStack(spacing: 12) {
+                    SkeletonBar(width: nil, height: 120, cornerRadius: 14)
+                    SkeletonBar(width: nil, height: 160, cornerRadius: 14)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 22)
+            }
+        }
+        .background(SocPalette.pageBG.ignoresSafeArea())
+        .shimmering()
     }
 
     // MARK: Hero

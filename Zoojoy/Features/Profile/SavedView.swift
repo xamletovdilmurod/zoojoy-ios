@@ -29,10 +29,20 @@ final class SavedViewModel: ObservableObject {
         f == .all ? animals.count : animals.filter { $0.species.rawValue == f.rawValue }.count
     }
 
+    /// Cache key for the favourites grid. Saved animals are a per-user
+    /// list, so a single stable key is fine.
+    private static let cacheKey = "saved.list"
+
     func load() async {
         loading = true; error = nil
-        do { animals = try await AnimalsAPI.fetchSaved() }
-        catch { self.error = zjErrorMessage(error) }
+        if animals.isEmpty, let cached: [Animal] = ResponseCache.shared.list(for: Self.cacheKey) {
+            animals = cached
+        }
+        do {
+            animals = try await APIClient.shared.requestListCached("animals/saved/", cacheKey: Self.cacheKey)
+        } catch {
+            if animals.isEmpty { self.error = zjErrorMessage(error) }
+        }
         loading = false
     }
 }
@@ -103,7 +113,7 @@ struct SavedView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.animals.isEmpty {
-            ProgressView("Загрузка…").frame(maxWidth: .infinity, minHeight: 240)
+            savedGridSkeleton
         } else if let error = model.error, model.animals.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }.frame(minHeight: 240)
         } else if model.animals.isEmpty {
@@ -127,6 +137,25 @@ struct SavedView: View {
                 }
             }
         }
+    }
+
+    /// Cold-load 2-column tile grid placeholder (square image + name +
+    /// city), matching the real saved grid so it swaps in without a shift.
+    private var savedGridSkeleton: some View {
+        LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(0..<6, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(profileSkeletonFill)
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                    SkeletonBar(width: 110, height: 13)
+                    SkeletonBar(width: 70, height: 10)
+                }
+            }
+        }
+        .shimmering()
+        .accessibilityHidden(true)
     }
 
     private var emptyState: some View {

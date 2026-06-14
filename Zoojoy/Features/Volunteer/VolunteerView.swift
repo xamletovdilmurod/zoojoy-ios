@@ -12,20 +12,32 @@ final class VolunteerFeedViewModel: ObservableObject {
     var hot: [Mission] { missions.filter(\.isHot) }
     var rest: [Mission] { missions.filter { !$0.isHot } }
 
+    /// Stable cache key per active filter, so each category paints
+    /// instantly from its own cached page.
+    private var cacheKey: String { "volunteer.missions.\(kind?.rawValue ?? "all")" }
+
     func load() async {
         loading = true
         error = nil
+        let key = cacheKey
+        // Cache-then-fresh: paint cached rows instantly, then refresh.
+        if missions.isEmpty, let cached: [Mission] = ResponseCache.shared.list(for: key) {
+            missions = cached
+        }
         do {
             let filters = VolunteerAPI.MissionFilters(kind: kind)
-            missions = try await VolunteerAPI.listMissions(filters)
+            missions = try await VolunteerAPI.listMissions(filters, cacheKey: key)
         } catch {
-            self.error = zjErrorMessage(error)
+            if missions.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
 
     func select(_ k: MissionKind?) async {
         kind = k
+        // Swap to the new category's cached page immediately (or clear, so
+        // the cold skeleton shows) before the fresh fetch lands.
+        missions = ResponseCache.shared.list(for: cacheKey) ?? []
         await load()
     }
 }
@@ -154,7 +166,15 @@ struct VolunteerView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.missions.isEmpty {
-            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    SkeletonBar(width: 28, height: 28, cornerRadius: 9)
+                    SkeletonBar(width: 130, height: 16)
+                }
+                .padding(.horizontal, 16)
+                SkeletonList(count: 4, style: .card)
+            }
+            .padding(.top, 8)
         } else if let error = model.error, model.missions.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
                 .padding(.top, 24)

@@ -13,20 +13,34 @@ import Foundation
 enum SheltersAPI {
     private static var api: APIClient { .shared }
 
+    // MARK: - Cache keys
+
+    /// Stable ResponseCache keys per screen — read synchronously on appear
+    /// for instant paint, then refreshed in the background.
+    enum CacheKey {
+        static let shelters = "shelters.list"
+        static func shelter(_ slug: String) -> String { "shelter.\(slug)" }
+        static let dashboard = "shelter.dashboard"
+        static let inbox = "shelter.inbox"
+        static let members = "shelter.members"
+        static let donations = "shelter.donations"
+        static let requests = "shelter.requests"
+        static func request(_ id: Int) -> String { "shelter.request.\(id)" }
+        static let curators = "shelter.curators"
+        static let animals = "shelter.animals"
+        static let stories = "shelter.stories"
+    }
+
     // MARK: - Public shelters (shelters.ts)
 
-    /// `GET /shelters/` — returns either a bare array or a DRF page wrapper.
+    /// `GET /shelters/` — cache-then-fresh. Tolerates a bare array or a DRF
+    /// page wrapper and skips bad rows.
     static func listShelters() async throws -> [Shelter] {
-        do {
-            return try await api.request("shelters/")
-        } catch APIError.decoding {
-            let page: Paginated<Shelter> = try await api.request("shelters/")
-            return page.results
-        }
+        try await api.requestListCached("shelters/", cacheKey: CacheKey.shelters)
     }
 
     static func getShelter(slug: String) async throws -> Shelter {
-        try await api.request("shelters/\(esc(slug))/")
+        try await api.requestObjectCached("shelters/\(esc(slug))/", cacheKey: CacheKey.shelter(slug))
     }
 
     /// Absolute URL of the shelter-donation QR PNG. Append `?amount=` to
@@ -45,18 +59,14 @@ enum SheltersAPI {
     // MARK: - Dashboard (shelter.ts)
 
     static func getShelterDashboard() async throws -> ShelterDashboard {
-        try await api.request("shelter/me/dashboard/")
+        try await api.requestObjectCached("shelter/me/dashboard/", cacheKey: CacheKey.dashboard)
     }
 
     /// Shelter staff inbox — every conversation attached to the shelter the
-    /// caller administers. Returns either a bare array or a page wrapper.
+    /// caller administers. Cache-then-fresh; tolerates a bare array or a
+    /// page wrapper and skips bad rows.
     static func getShelterInbox() async throws -> [ShelterConversation] {
-        do {
-            return try await api.request("shelter/me/inbox/")
-        } catch APIError.decoding {
-            let page: Paginated<ShelterConversation> = try await api.request("shelter/me/inbox/")
-            return page.results
-        }
+        try await api.requestListCached("shelter/me/inbox/", cacheKey: CacheKey.inbox)
     }
 
     // MARK: - Shelter profile editor (shelter.ts)
@@ -97,12 +107,7 @@ enum SheltersAPI {
     // MARK: - Shelter team / members (shelter.ts)
 
     static func getShelterMembers() async throws -> [ShelterMember] {
-        do {
-            return try await api.request("shelter/me/members/")
-        } catch APIError.decoding {
-            let page: Paginated<ShelterMember> = try await api.request("shelter/me/members/")
-            return page.results
-        }
+        try await api.requestListCached("shelter/me/members/", cacheKey: CacheKey.members)
     }
 
     struct ShelterMemberFlags: Encodable {
@@ -147,23 +152,26 @@ enum SheltersAPI {
     // MARK: - Donations (donations.ts)
 
     static func getMyShelterDonations() async throws -> ShelterDonationsResponse {
-        try await api.request("shelter/me/donations/")
+        try await api.requestObjectCached("shelter/me/donations/", cacheKey: CacheKey.donations)
     }
 
     // MARK: - Shelter-staff adoption queue (adoption-requests.ts)
 
     /// Adoption requests for the shelter the caller administers. Tries the
-    /// `?for_shelter=me` filter first, then falls back to `?role=received`.
+    /// `?for_shelter=me` filter first (cache-then-fresh), then falls back to
+    /// `?role=received`.
     static func getMyShelterAdoptionRequests() async throws -> [ShelterRequest] {
         do {
-            return try await api.request("adoption-requests/", query: ["for_shelter": "me"])
+            return try await api.requestListCached(
+                "adoption-requests/", query: ["for_shelter": "me"], cacheKey: CacheKey.requests)
         } catch {
-            return try await api.request("adoption-requests/", query: ["role": "received"])
+            return try await api.requestListCached(
+                "adoption-requests/", query: ["role": "received"], cacheKey: CacheKey.requests)
         }
     }
 
     static func getShelterRequest(id: Int) async throws -> ShelterRequest {
-        try await api.request("adoption-requests/\(id)/")
+        try await api.requestObjectCached("adoption-requests/\(id)/", cacheKey: CacheKey.request(id))
     }
 
     /// POST /adoption-requests/<id>/ action=respond. `decision` is
@@ -205,8 +213,17 @@ enum SheltersAPI {
 
     /// Fetch every curator request the viewer may see, bucketed client-side.
     /// The backend already enforces visibility — this is just UI grouping.
+    /// The full list is cached under one key (the scopes are derived from it),
+    /// so switching scopes never re-paints from cold.
     static func listCuratorRequests(scope: CuratorScope = .open, meId: Int? = nil) async throws -> [CuratorRequest] {
-        let rows: [CuratorRequest] = try await api.request("curator-requests/")
+        let rows: [CuratorRequest] = try await api.requestListCached(
+            "curator-requests/", cacheKey: CacheKey.curators)
+        return bucketCuratorRequests(rows, scope: scope, meId: meId)
+    }
+
+    /// Client-side bucketing shared by the network fetch and the cached-read
+    /// path so the curators screen can paint instantly from cache.
+    static func bucketCuratorRequests(_ rows: [CuratorRequest], scope: CuratorScope, meId: Int?) -> [CuratorRequest] {
         switch scope {
         case .open:
             return rows.filter { $0.status == .open }
@@ -236,7 +253,7 @@ enum SheltersAPI {
     // MARK: - Stories (stories.ts subset used by the staff screen)
 
     static func listStories() async throws -> [ShelterStory] {
-        try await api.request("stories/")
+        try await api.requestListCached("stories/", cacheKey: CacheKey.stories)
     }
 
     /// POST /stories/ — text + a single image or video + kind. Mirrors the

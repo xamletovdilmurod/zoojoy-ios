@@ -12,10 +12,15 @@ final class DirectoryEntryViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if entry == nil,
+           let cached: DirectoryDetail = ResponseCache.shared.object(
+               for: DirectoryAPI.entryCacheKey(slug: slug)) {
+            entry = cached
+        }
         do {
             entry = try await DirectoryAPI.getEntry(slug: slug)
         } catch {
-            self.error = zjErrorMessage(error)
+            if entry == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -28,6 +33,7 @@ private let dirCoverHeight: CGFloat = 200
 /// `DirectoryEntryView(slug:)`.
 struct DirectoryEntryView: View {
     @StateObject private var model: DirectoryEntryViewModel
+    @State private var browser = InAppBrowser()
 
     init(slug: String) {
         _model = StateObject(wrappedValue: DirectoryEntryViewModel(slug: slug))
@@ -35,6 +41,7 @@ struct DirectoryEntryView: View {
 
     var body: some View {
         content
+            .inAppBrowser(browser)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let entry = model.entry {
@@ -51,7 +58,7 @@ struct DirectoryEntryView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.entry == nil {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            skeleton
         } else if let error = model.error, model.entry == nil {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if let entry = model.entry {
@@ -73,6 +80,55 @@ struct DirectoryEntryView: View {
             }
             .ignoresSafeArea(edges: .top)
         }
+    }
+
+    /// Cold-load placeholder — cover band → overlapping identity card →
+    /// phone rows, so the real entry fills in place instead of popping.
+    private var skeleton: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Color(.systemGray5).frame(height: dirCoverHeight)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .top, spacing: 12) {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color(.systemGray5)).frame(width: 64, height: 64)
+                        VStack(alignment: .leading, spacing: 8) {
+                            SkeletonBar(width: 110, height: 10)
+                            SkeletonBar(width: 160, height: 20)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    SkeletonBar(height: 13)
+                    SkeletonBar(width: 180, height: 13)
+                }
+                .padding(18)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 16)
+                .offset(y: -36)
+                .padding(.bottom, -36)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    SkeletonBar(width: 140, height: 10)
+                    ForEach(0..<2, id: \.self) { _ in
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color(.systemGray5)).frame(width: 38, height: 38)
+                            VStack(alignment: .leading, spacing: 6) {
+                                SkeletonBar(width: 150, height: 15)
+                                SkeletonBar(width: 90, height: 10)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 20)
+            }
+        }
+        .ignoresSafeArea(edges: .top)
+        .shimmering()
+        .allowsHitTesting(false)
     }
 
     private func cover(_ entry: DirectoryDetail) -> some View {
@@ -222,27 +278,27 @@ struct DirectoryEntryView: View {
                 FlowWrap(spacing: 8) {
                     if !entry.telegramURL.isEmpty {
                         socialPill("paperplane.fill", "Telegram", Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)) {
-                            dirOpen(entry.telegramURL)
+                            browser.open(entry.telegramURL)
                         }
                     }
                     if !entry.instagram.isEmpty {
                         socialPill("camera.fill", "Instagram", Color(red: 0xE1 / 255, green: 0x30 / 255, blue: 0x6C / 255)) {
-                            dirOpen(entry.instagram)
+                            browser.open(entry.instagram)
                         }
                     }
                     if !entry.facebook.isEmpty {
                         socialPill("f.circle.fill", "Facebook", Color(red: 0x18 / 255, green: 0x77 / 255, blue: 0xF2 / 255)) {
-                            dirOpen(entry.facebook)
+                            browser.open(entry.facebook)
                         }
                     }
                     if !entry.website.isEmpty {
                         socialPill("globe", "Сайт", Color(red: 0x10 / 255, green: 0xB9 / 255, blue: 0x81 / 255)) {
-                            dirOpen(entry.website)
+                            browser.open(entry.website)
                         }
                     }
                     if !entry.channelUrl.isEmpty {
                         socialPill("dot.radiowaves.left.and.right", "Канал", Color.dirCoral, fill: true) {
-                            dirOpen(entry.channelUrl)
+                            browser.open(entry.channelUrl)
                         }
                     }
                 }

@@ -14,13 +14,19 @@ final class ShelterRequestDetailViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if request == nil, let cached: ShelterRequest = ResponseCache.shared.object(for: SheltersAPI.CacheKey.request(id)) {
+            request = cached
+        }
+        if members.isEmpty, let cached: [ShelterMember] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.members) {
+            members = cached
+        }
         do {
             async let r = SheltersAPI.getShelterRequest(id: id)
             async let m = (try? await SheltersAPI.getShelterMembers()) ?? []
             request = try await r
             members = await m
         } catch {
-            self.error = zjErrorMessage(error)
+            if request == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -65,7 +71,16 @@ struct ShelterRequestDetailView: View {
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
-                ProgressView("Загрузка…")
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Circle().fill(Color(.systemGray5)).frame(width: 72, height: 72)
+                        SkeletonBar(width: 140, height: 16)
+                        SkeletonBar(width: 90, height: 12)
+                        SkeletonList(count: 4, style: .row)
+                    }
+                    .padding()
+                    .shimmering()
+                }
             }
         }
         .navigationTitle(model.request?.requester.name ?? "Заявка")

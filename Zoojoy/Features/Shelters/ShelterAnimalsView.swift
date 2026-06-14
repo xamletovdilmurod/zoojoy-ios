@@ -43,10 +43,14 @@ final class ShelterAnimalsViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if animals.isEmpty, let cached: [Animal] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.animals) {
+            animals = cached
+        }
         do {
-            animals = try await AnimalsAPI.fetchMyAnimals().results
+            animals = try await APIClient.shared.requestListCached(
+                "animals/", query: ["mine": "1"], cacheKey: SheltersAPI.CacheKey.animals)
         } catch {
-            self.error = zjErrorMessage(error)
+            if animals.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -95,7 +99,7 @@ struct ShelterAnimalsView: View {
     var body: some View {
         Group {
             if model.loading && model.animals.isEmpty {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 8, style: .card).padding(.top, 8) }
             } else if let error = model.error, model.animals.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

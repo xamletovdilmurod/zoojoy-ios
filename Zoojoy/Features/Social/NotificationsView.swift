@@ -6,25 +6,42 @@ final class NotificationsViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
-    private var markedAll = false
+    private let cacheKey = "notifications.inbox"
 
     func load() async {
         loading = true
         error = nil
+        // Cache-then-fresh: paint the last-seen inbox instantly so the
+        // bell never opens onto a blank screen, then refresh in place.
+        if page.results.isEmpty, let cached: NotificationPage = ResponseCache.shared.object(for: cacheKey) {
+            page = cached
+        }
         do {
-            page = try await NotificationsAPI.list(page: 1)
+            page = try await NotificationsAPI.listCached(cacheKey: cacheKey)
             await markAllReadIfNeeded()
         } catch {
-            self.error = zjErrorMessage(error)
+            if page.results.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
 
-    /// Mark everything as read once the user opens the screen — same UX
-    /// as the RN inbox (Slack / WhatsApp pattern). Fires once per load.
+    /// Silent background refresh for the 30s poll — no skeleton, no
+    /// error surface; just swaps fresh data in if it arrives (RN
+    /// `refetchInterval: 30_000`).
+    func refresh() async {
+        do {
+            page = try await NotificationsAPI.listCached(cacheKey: cacheKey)
+            await markAllReadIfNeeded()
+        } catch {
+            // Transient — keep whatever is on screen.
+        }
+    }
+
+    /// Mark everything as read whenever the inbox shows unread rows —
+    /// same UX as the RN inbox (Slack / WhatsApp pattern). Re-fires when
+    /// the poll surfaces newly-arrived unread notifications.
     private func markAllReadIfNeeded() async {
-        guard page.unreadCount > 0, !markedAll else { return }
-        markedAll = true
+        guard page.unreadCount > 0 else { return }
         _ = try? await NotificationsAPI.markRead(all: true)
         page.unreadCount = 0
         page.results = page.results.map { var n = $0; n.isRead = true; return n }
@@ -43,8 +60,10 @@ struct NotificationsView: View {
         NavigationStack {
             Group {
                 if model.loading && model.page.results.isEmpty {
-                    ProgressView("Загрузка…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ScrollView {
+                        SkeletonList(count: 6, style: .row)
+                            .padding(.top, 8)
+                    }
                 } else if let error = model.error, model.page.results.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.page.results.isEmpty {
@@ -71,6 +90,15 @@ struct NotificationsView: View {
             }
         }
         .task { if model.page.results.isEmpty { await model.load() } }
+        .task {
+            // Poll every 30s while the inbox is on screen (RN
+            // `refetchInterval: 30_000`); cancels automatically on exit.
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                await model.refresh()
+            }
+        }
         .alert(peeked?.title ?? "", isPresented: Binding(
             get: { peeked != nil },
             set: { if !$0 { peeked = nil } }

@@ -12,13 +12,18 @@ final class MissionApplicationsViewModel: ObservableObject {
 
     init(missionId: Int) { self.missionId = missionId }
 
+    private var cacheKey: String { "mission.\(missionId).applications" }
+
     func load() async {
         loading = true
         error = nil
+        if apps.isEmpty, let cached: [MissionApplication] = ResponseCache.shared.list(for: cacheKey) {
+            apps = cached
+        }
         do {
-            apps = try await VolunteerAPI.listMissionApplications(missionId: missionId)
+            apps = try await VolunteerAPI.listMissionApplications(missionId: missionId, cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
+            if apps.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -51,7 +56,13 @@ struct MissionApplicationsView: View {
     var body: some View {
         Group {
             if model.loading && model.apps.isEmpty {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(0..<4, id: \.self) { _ in applicantSkeleton }
+                    }
+                    .padding(16)
+                    .shimmering()
+                }
             } else if let error = model.error, model.apps.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.apps.isEmpty {
@@ -86,6 +97,25 @@ struct MissionApplicationsView: View {
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
         .task { if model.apps.isEmpty { await model.load() } }
+    }
+
+    /// Cold-load placeholder mirroring the applicant card.
+    private var applicantSkeleton: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Circle().fill(Color(.systemGray5)).frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 7) {
+                    SkeletonBar(width: 140, height: 14)
+                    SkeletonBar(width: 90, height: 11)
+                }
+                Spacer(minLength: 0)
+            }
+            SkeletonBar(width: nil, height: 40, cornerRadius: 12)
+            SkeletonBar(width: 120, height: 11)
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
     private func applicantCard(_ app: MissionApplication) -> some View {

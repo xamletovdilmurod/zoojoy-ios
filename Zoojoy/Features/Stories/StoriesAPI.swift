@@ -10,9 +10,66 @@ enum StoriesAPI {
 
     // MARK: - Feed
 
-    /// `GET /stories/` — flat feed, chronological newest-first.
+    /// Stable cache key for the flat stories feed — shared by the rail,
+    /// the standalone username viewer, and the cold-start read.
+    static let feedCacheKey = "stories.feed"
+
+    /// `GET /stories/` — flat feed, chronological newest-first. Persists
+    /// the raw bytes under `feedCacheKey` so the rail can paint instantly
+    /// from cache on next launch (cache-then-fresh, mirrors RN react-query).
     static func listStories() async throws -> [Story] {
-        try await api.request("stories/")
+        try await api.requestListCached("stories/", cacheKey: feedCacheKey)
+    }
+
+    /// Synchronously-readable cached feed for instant first paint. Returns
+    /// nil when nothing is cached yet (cold launch).
+    static func cachedStories() -> [Story]? {
+        ResponseCache.shared.list(for: feedCacheKey)
+    }
+
+    /// Splice an updated story (fresh poll counts / reactions) back into the
+    /// cached feed so the rail and any other cache-backed surface reflect it
+    /// without a refetch — mirrors RN's `mergeStoryIntoCaches`. No-op when
+    /// the story isn't in the cached feed.
+    static func mergeIntoCache(_ updated: Story) {
+        guard var rows = cachedStories() else { return }
+        guard let idx = rows.firstIndex(where: { $0.id == updated.id }) else { return }
+        rows[idx] = updated
+        persist(rows)
+    }
+
+    /// Drop a deleted story from the cached feed so the rail stops showing
+    /// it on next read. Mirrors the RN cache invalidation after delete.
+    static func removeFromCache(storyId: Int) {
+        guard var rows = cachedStories() else { return }
+        let before = rows.count
+        rows.removeAll { $0.id == storyId }
+        if rows.count != before { persist(rows) }
+    }
+
+    /// Re-encode the rows in the SAME wire shape the cache decoder reads:
+    /// snake_case keys + ISO8601-with-fractional-seconds dates. A plain
+    /// JSONEncoder would emit camelCase keys and numeric dates, and the
+    /// shared decoder's custom date strategy (which only parses ISO strings)
+    /// would collapse every timestamp to .distantPast — corrupting the rail's
+    /// recency sort. Matching the server shape makes the round-trip lossless.
+    private static let cacheEncoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        e.dateEncodingStrategy = .custom { date, encoder in
+            var c = encoder.singleValueContainer()
+            try c.encode(iso.string(from: date))
+        }
+        return e
+    }()
+
+    /// Re-encode the rows the same shape `decodeList` reads (a bare array)
+    /// and persist them under the feed key.
+    private static func persist(_ rows: [Story]) {
+        guard let data = try? cacheEncoder.encode(rows) else { return }
+        ResponseCache.shared.store(data, for: feedCacheKey)
     }
 
     /// Group the flat feed by author into per-author bundles, mirroring

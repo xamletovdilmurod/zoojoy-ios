@@ -10,10 +10,13 @@ final class ShelterStoriesViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if stories.isEmpty, let cached: [ShelterStory] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.stories) {
+            stories = cached
+        }
         do {
             stories = try await SheltersAPI.listStories()
         } catch {
-            self.error = zjErrorMessage(error)
+            if stories.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -40,7 +43,7 @@ struct ShelterStoriesView: View {
     var body: some View {
         Group {
             if model.loading && model.stories.isEmpty {
-                ProgressView("Загрузка…")
+                storiesSkeleton
             } else if let error = model.error, model.stories.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
@@ -70,6 +73,20 @@ struct ShelterStoriesView: View {
             Button("Отмена", role: .cancel) {}
         } message: {
             Text("Это действие нельзя отменить.")
+        }
+    }
+
+    private var storiesSkeleton: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(0..<6, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color(.systemGray5))
+                        .aspectRatio(1.0, contentMode: .fit)
+                }
+            }
+            .padding()
+            .shimmering()
         }
     }
 

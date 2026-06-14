@@ -16,13 +16,18 @@ final class MyApplicationsViewModel: ObservableObject {
         }
     }
 
+    private let cacheKey = "volunteer.myApplications"
+
     func load() async {
         loading = true
         error = nil
+        if apps.isEmpty, let cached: [MissionApplication] = ResponseCache.shared.list(for: cacheKey) {
+            apps = cached
+        }
         do {
-            apps = try await VolunteerAPI.listMyApplications()
+            apps = try await VolunteerAPI.listMyApplications(cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
+            if apps.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -36,7 +41,32 @@ struct MyApplicationsView: View {
     var body: some View {
         Group {
             if model.loading && model.apps.isEmpty {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        ForEach([3, 2], id: \.self) { rows in
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(spacing: 8) {
+                                    SkeletonBar(width: 86, height: 22, cornerRadius: 11)
+                                    SkeletonBar(width: 16, height: 12)
+                                }
+                                ForEach(0..<rows, id: \.self) { _ in
+                                    HStack(spacing: 12) {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(Color(.systemGray5)).frame(width: 52, height: 52)
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            SkeletonBar(width: 180, height: 14)
+                                            SkeletonBar(width: 110, height: 11)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(12)
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .shimmering()
+                }
             } else if let error = model.error, model.apps.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.apps.isEmpty {

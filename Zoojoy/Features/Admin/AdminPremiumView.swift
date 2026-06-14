@@ -8,10 +8,16 @@ final class AdminPremiumViewModel: ObservableObject {
     @Published var filter: AdminPremiumStatus = .pending
     @Published var busy = false
 
+    private var cacheKey: String { "admin.premium.\(filter.rawValue)" }
+
     func load() async {
         loading = true; error = nil
-        do { requests = try await AdminAPI.listPremiumRequests(status: filter) }
-        catch { self.error = zjErrorMessage(error) }
+        let key = cacheKey
+        if requests.isEmpty, let cached: [AdminPremiumRequest] = ResponseCache.shared.list(for: key) {
+            requests = cached
+        }
+        do { requests = try await AdminAPI.listPremiumRequests(status: filter, cacheKey: key) }
+        catch { if requests.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -39,11 +45,14 @@ struct AdminPremiumView: View {
                      label: { $0.chipLabel },
                      selection: $model.filter,
                      color: { statusColor($0) })
-                .onChange(of: model.filter) { Task { await model.load() } }
+                .onChange(of: model.filter) {
+                    model.requests = []
+                    Task { await model.load() }
+                }
 
             Group {
                 if model.loading && model.requests.isEmpty {
-                    ProgressView("Загрузка…").frame(maxHeight: .infinity)
+                    ScrollView { SkeletonList(count: 4, style: .card).padding(.top, 8) }
                 } else if let error = model.error, model.requests.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.requests.isEmpty {

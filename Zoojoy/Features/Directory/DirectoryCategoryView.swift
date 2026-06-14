@@ -16,6 +16,13 @@ final class DirectoryCategoryViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        // Instant paint from the cached base list — only when no filter is
+        // active, so we don't show a stale full set under a typed query.
+        if entries.isEmpty, city.isEmpty, q.isEmpty,
+           let cached: [DirectoryCard] = ResponseCache.shared.list(
+               for: DirectoryAPI.listCacheKey(category: category)) {
+            entries = cached
+        }
         do {
             entries = try await DirectoryAPI.list(
                 category: category,
@@ -23,7 +30,7 @@ final class DirectoryCategoryViewModel: ObservableObject {
                 q: q.isEmpty ? nil : q
             )
         } catch {
-            self.error = zjErrorMessage(error)
+            if entries.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -61,6 +68,12 @@ struct DirectoryCategoryView: View {
 
     private var filters: some View {
         VStack(spacing: 8) {
+            if !model.entries.isEmpty {
+                Text("\(model.entries.count) \(pluralRu(model.entries.count, "запись", "записи", "записей"))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(Color.dirWarm)
                 TextField("Поиск по имени", text: $model.q)
@@ -90,7 +103,14 @@ struct DirectoryCategoryView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.entries.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(0..<6, id: \.self) { _ in dirCardSkeleton }
+                }
+                .padding(16)
+                .shimmering()
+            }
+            .allowsHitTesting(false)
         } else if let error = model.error, model.entries.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.entries.isEmpty {

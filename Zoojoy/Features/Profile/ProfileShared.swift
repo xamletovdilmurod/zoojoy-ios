@@ -24,6 +24,11 @@ extension Color {
     }
 }
 
+/// Neutral skeleton fill for the Profile domain's cold-load placeholders.
+/// (SkeletonKit's own `Color.skeletonBase` is file-private, so the domain
+/// keeps a matching local copy for its bespoke skeleton shapes.)
+let profileSkeletonFill = Color(.systemGray5)
+
 /// Brand coral used across the app's accents.
 let profileCoral = Color(red: 1.0, green: 0.42, blue: 0.42)         // #FF6B6B
 let profileCoralLight = Color(red: 1.0, green: 0.55, blue: 0.38)    // #FF8C61

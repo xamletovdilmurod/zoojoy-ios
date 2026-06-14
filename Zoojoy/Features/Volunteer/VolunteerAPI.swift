@@ -26,42 +26,28 @@ enum VolunteerAPI {
 
     // MARK: - Reads
 
-    static func listMissions(_ filters: MissionFilters = .init()) async throws -> [Mission] {
+    static func listMissions(_ filters: MissionFilters = .init(), cacheKey: String) async throws -> [Mission] {
         var query: [String: String?] = [:]
         if let kind = filters.kind { query["kind"] = kind.rawValue }
         if let city = filters.city, !city.isEmpty { query["city"] = city }
         if let urgency = filters.urgency { query["urgency"] = urgency.rawValue }
         if let status = filters.status { query["status"] = status }
         if filters.mine { query["mine"] = "1" }
-        // The endpoint returns either a bare array or a DRF page wrapper.
-        do {
-            return try await api.request("volunteer/missions/", query: query)
-        } catch APIError.decoding {
-            let page: Paginated<Mission> = try await api.request("volunteer/missions/", query: query)
-            return page.results
-        }
+        // requestListCached tolerates bare array OR DRF envelope and skips
+        // bad rows; it also persists the raw bytes under `cacheKey`.
+        return try await api.requestListCached("volunteer/missions/", query: query, cacheKey: cacheKey)
     }
 
-    static func getMission(id: Int) async throws -> Mission {
-        try await api.request("volunteer/missions/\(id)/")
+    static func getMission(id: Int, cacheKey: String) async throws -> Mission {
+        try await api.requestObjectCached("volunteer/missions/\(id)/", cacheKey: cacheKey)
     }
 
-    static func listMyApplications() async throws -> [MissionApplication] {
-        do {
-            return try await api.request("volunteer/missions/my_applications/")
-        } catch APIError.decoding {
-            let page: Paginated<MissionApplication> = try await api.request("volunteer/missions/my_applications/")
-            return page.results
-        }
+    static func listMyApplications(cacheKey: String) async throws -> [MissionApplication] {
+        try await api.requestListCached("volunteer/missions/my_applications/", cacheKey: cacheKey)
     }
 
-    static func listMissionApplications(missionId: Int) async throws -> [MissionApplication] {
-        do {
-            return try await api.request("volunteer/missions/\(missionId)/applications/")
-        } catch APIError.decoding {
-            let page: Paginated<MissionApplication> = try await api.request("volunteer/missions/\(missionId)/applications/")
-            return page.results
-        }
+    static func listMissionApplications(missionId: Int, cacheKey: String) async throws -> [MissionApplication] {
+        try await api.requestListCached("volunteer/missions/\(missionId)/applications/", cacheKey: cacheKey)
     }
 
     // MARK: - Writes
@@ -167,8 +153,8 @@ enum VolunteerAPI {
 
     // MARK: - Volunteer profile (opt-in pool)
 
-    static func getMyVolunteerProfile() async throws -> VolunteerProfile {
-        try await api.request("volunteer/profile/me/")
+    static func getMyVolunteerProfile(cacheKey: String) async throws -> VolunteerProfile {
+        try await api.requestObjectCached("volunteer/profile/me/", cacheKey: cacheKey)
     }
 
     @discardableResult
@@ -195,11 +181,14 @@ enum VolunteerAPI {
 enum CuratorsAPI {
     private static var api: APIClient { .shared }
 
-    /// Fetch every request the viewer can see, optionally bucketed
-    /// client-side. `meId` lets us recognise "mine" / "assigned" without
-    /// an extra /auth/me/ round-trip.
-    static func listCuratorRequests(scope: CuratorScope = .open, meId: Int? = nil) async throws -> [CuratorRequest] {
-        let rows = try await fetchAll()
+    /// Stable cache key for the single role-aware list the backend serves.
+    /// Every scope is re-bucketed from this one cached payload, so a tab
+    /// switch (or a cold relaunch) paints instantly from cache.
+    static let listCacheKey = "curators.all"
+
+    /// Client-side re-bucketing of the role-aware list into a UI scope.
+    /// Mirrors the RN `listCuratorRequests` filter.
+    static func bucket(_ rows: [CuratorRequest], scope: CuratorScope, meId: Int?) -> [CuratorRequest] {
         switch scope {
         case .open:
             return rows.filter { $0.status == .open }
@@ -212,6 +201,19 @@ enum CuratorsAPI {
             guard let meId else { return rows.filter { $0.status == .assigned } }
             return rows.filter { $0.status == .assigned && $0.assignedTo?.id == meId }
         }
+    }
+
+    /// Fetch + cache every request the viewer can see (the raw list under
+    /// `listCacheKey`), then bucket it client-side. `meId` lets us
+    /// recognise "mine" / "assigned" without an extra /auth/me/ round-trip.
+    static func listCuratorRequests(scope: CuratorScope = .open, meId: Int? = nil) async throws -> [CuratorRequest] {
+        let rows = try await fetchAll()
+        return bucket(rows, scope: scope, meId: meId)
+    }
+
+    /// Synchronous cached read of the full list (instant paint on appear).
+    static func cachedAll() -> [CuratorRequest] {
+        ResponseCache.shared.list(for: listCacheKey) ?? []
     }
 
     /// The list view doesn't expose a detail endpoint — refetch the list
@@ -256,11 +258,6 @@ enum CuratorsAPI {
     }
 
     private static func fetchAll() async throws -> [CuratorRequest] {
-        do {
-            return try await api.request("curator-requests/")
-        } catch APIError.decoding {
-            let page: Paginated<CuratorRequest> = try await api.request("curator-requests/")
-            return page.results
-        }
+        try await api.requestListCached("curator-requests/", cacheKey: listCacheKey)
     }
 }

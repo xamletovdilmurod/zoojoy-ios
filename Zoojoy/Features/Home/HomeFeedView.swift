@@ -6,6 +6,7 @@ import SwiftUI
 final class HomeFeedViewModel: ObservableObject {
     @Published var feed: [Animal] = []
     @Published var adoptionRequests: [AdoptionRequest] = []
+    @Published var unreadCount = 0
     @Published var loading = false
     @Published var error: String?
 
@@ -45,17 +46,29 @@ final class HomeFeedViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
-        do {
-            // Feed is the primary content; the requests list is a soft
-            // extra, so a failure there never blanks the whole screen.
-            async let feedPage = HomeAPI.fetchFeed()
-            async let requests = (try? await HomeAPI.fetchAdoptionRequests()) ?? []
-            let page = try await feedPage
-            feed = page.results
-            adoptionRequests = await requests
-        } catch {
-            self.error = zjErrorMessage(error)
+
+        // Cache-then-fresh: paint instantly from the last good response so
+        // the hero + rail never flash a skeleton on a warm launch.
+        if feed.isEmpty,
+           let cached: [Animal] = ResponseCache.shared.list(for: HomeAPI.feedCacheKey) {
+            feed = cached
         }
+        if adoptionRequests.isEmpty,
+           let cached: [AdoptionRequest] = ResponseCache.shared.list(for: HomeAPI.adoptionRequestsCacheKey) {
+            adoptionRequests = cached
+        }
+
+        // Feed is the primary content; the requests list + unread badge are
+        // soft extras, so a failure there never blanks the whole screen.
+        async let requests = (try? await HomeAPI.fetchAdoptionRequests()) ?? []
+        async let unread = (try? await HomeAPI.fetchUnreadCount()) ?? 0
+        do {
+            feed = try await HomeAPI.fetchFeed()
+        } catch {
+            if feed.isEmpty { self.error = zjErrorMessage(error) }
+        }
+        adoptionRequests = await requests
+        unreadCount = await unread
         loading = false
     }
 
@@ -74,6 +87,7 @@ struct HomeFeedView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var model = HomeFeedViewModel()
     @State private var showNewListing = false
+    @State private var route: HomeRoute?
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -81,24 +95,36 @@ struct HomeFeedView: View {
     }
     private var myId: Int? { currentUser.flatMap { $0.id >= 0 ? $0.id : nil } }
 
+    /// COLD load = nothing to show yet (no cache, still fetching). Only then
+    /// do we paint the skeleton; a warm/cached feed renders straight away.
+    private var isColdLoad: Bool { model.feed.isEmpty && model.loading }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    HomeHeader(user: currentUser)
+                    HomeHeader(user: currentUser, unread: model.unreadCount) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 4)
                         .padding(.bottom, 8)
 
+                    HomeSearchBar { route = .catalog }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
+
                     StoriesBarView()
 
-                    if model.loading && model.feed.isEmpty {
-                        ProgressView("Загрузка…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 60)
+                    if isColdLoad {
+                        HomeSkeleton()
                     } else if let error = model.error, model.feed.isEmpty {
                         LoadFailureView(message: error) { Task { await model.load() } }
                             .padding(.vertical, 40)
+                    } else if model.feed.isEmpty {
+                        ContentUnavailableView(
+                            "Пока ничего нет", systemImage: "pawprint",
+                            description: Text("Свежие питомцы появятся здесь.")
+                        )
+                        .padding(.vertical, 40)
                     } else {
                         content
                     }
@@ -115,6 +141,10 @@ struct HomeFeedView: View {
         .sheet(isPresented: $showNewListing) {
             NewAnimalView()
         }
+        .sheet(item: $route) { r in
+            r.destination
+                .presentationDragIndicator(.visible)
+        }
     }
 
     @ViewBuilder
@@ -123,7 +153,7 @@ struct HomeFeedView: View {
             HomeHeroCarousel(animals: model.heroAnimals)
                 .padding(.top, 8)
 
-            HomeShortcutRow()
+            HomeShortcutRow { route = HomeRoute($0) }
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
         }
@@ -132,7 +162,7 @@ struct HomeFeedView: View {
             HomeAdoptionBanner(
                 badge: model.adoptionBadge(myId: myId),
                 subtitle: model.adoptionSubtitle(myId: myId)
-            )
+            ) { route = .adoption }
             .padding(.horizontal, 16)
             .padding(.top, 16)
         }
@@ -143,7 +173,7 @@ struct HomeFeedView: View {
                 tint: homeCoral,
                 title: "Новые питомцы",
                 ctaLabel: "Все",
-                onCta: { /* TODO: wire nav → CatalogView */ }
+                onCta: { route = .catalog }
             ) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
@@ -195,6 +225,8 @@ struct HomeFeedView: View {
 
 private struct HomeHeader: View {
     let user: User?
+    let unread: Int
+    let onRoute: (HomeRoute) -> Void
 
     private var greeting: String {
         if let name = user?.displayName, !name.isEmpty { return name }
@@ -204,7 +236,7 @@ private struct HomeHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             Button {
-                // TODO: wire nav → ProfileView
+                onRoute(.profile)
             } label: {
                 avatar
             }
@@ -220,7 +252,7 @@ private struct HomeHeader: View {
             Spacer()
 
             Button {
-                // TODO: wire nav → notifications
+                onRoute(.notifications)
             } label: {
                 Image(systemName: "bell")
                     .font(.system(size: 16, weight: .semibold))
@@ -232,6 +264,18 @@ private struct HomeHeader: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(homeCoral.opacity(0.18), lineWidth: 1)
                     )
+                    .overlay(alignment: .topTrailing) {
+                        if unread > 0 {
+                            Text(unread > 99 ? "99+" : "\(unread)")
+                                .font(.system(size: 10, weight: .heavy))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 18, minHeight: 18)
+                                .background(Color.red, in: Capsule())
+                                .overlay(Capsule().stroke(Color(.systemBackground), lineWidth: 1.5))
+                                .offset(x: 5, y: -5)
+                        }
+                    }
             }
             .buttonStyle(.plain)
         }
@@ -385,10 +429,12 @@ private struct HomeHeroCard: View {
 // MARK: - Shortcut row
 
 private struct HomeShortcutRow: View {
+    let onTap: (HomeShortcutDestination) -> Void
+
     var body: some View {
         HStack(spacing: 10) {
             ForEach(HomeShortcut.all) { shortcut in
-                HomeShortcutChip(shortcut: shortcut)
+                HomeShortcutChip(shortcut: shortcut) { onTap(shortcut.destination) }
             }
         }
     }
@@ -396,13 +442,12 @@ private struct HomeShortcutRow: View {
 
 private struct HomeShortcutChip: View {
     let shortcut: HomeShortcut
+    let onTap: () -> Void
     @State private var pulse = false
 
     var body: some View {
         Button {
-            // TODO: wire nav — opens the cross-domain screen for
-            // shortcut.destination (shelters / directory / volunteer /
-            // clinics247 / lostPets) during the main integration step.
+            onTap()
         } label: {
             VStack(spacing: 5) {
                 ZStack {
@@ -442,10 +487,11 @@ private struct HomeShortcutChip: View {
 private struct HomeAdoptionBanner: View {
     let badge: Int
     let subtitle: String
+    let onTap: () -> Void
 
     var body: some View {
         Button {
-            // TODO: wire nav → AdoptionListView
+            onTap()
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "doc.text.fill")
@@ -568,5 +614,105 @@ private struct HomeAnimalChip: View {
             }
         }
         .frame(width: 144)
+    }
+}
+
+// MARK: - Search bar
+
+/// Home search bar. RN focuses-and-submits to the catalog with the typed
+/// query; the Swift `CatalogView` owns its own search field, so a tap here
+/// opens the catalog where the search continues. Local text only — typing
+/// never spams the network.
+private struct HomeSearchBar: View {
+    let onSubmit: () -> Void
+    @State private var text = ""
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.secondary)
+            TextField("Поиск питомцев…", text: $text)
+                .font(.system(size: 14))
+                .submitLabel(.search)
+                .onSubmit { onSubmit() }
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .background(homeCoral.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(homeCoral.opacity(0.15), lineWidth: 1)
+        )
+        // The catalog is the real search surface — opening it on tap keeps
+        // a single source of truth for queries.
+        .contentShape(Rectangle())
+        .onTapGesture { onSubmit() }
+    }
+}
+
+// MARK: - Cold-load skeleton
+
+/// Home-shaped placeholder shown only on a cold load (no cache yet):
+/// a hero block, the shortcut tiles, and the "Новые" chip rail — so the
+/// page looks already-built and real data swaps in without a layout shift.
+private struct HomeSkeleton: View {
+    private var heroHeight: CGFloat { (UIScreen.main.bounds.width - 32) * 9 / 16 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(Color(.systemGray5))
+                .frame(height: heroHeight)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+            HStack(spacing: 10) {
+                ForEach(0..<5, id: \.self) { _ in
+                    VStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color(.systemGray5))
+                            .frame(width: 52, height: 52)
+                        SkeletonBar(width: 40, height: 9)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+
+            SkeletonBar(width: 160, height: 16)
+                .padding(.horizontal, 20)
+                .padding(.top, 28)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 8) {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color(.systemGray5))
+                                .frame(width: 144, height: 168)
+                            SkeletonBar(width: 110, height: 12)
+                            SkeletonBar(width: 70, height: 10)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.top, 12)
+        }
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }

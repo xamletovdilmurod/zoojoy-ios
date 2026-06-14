@@ -35,6 +35,89 @@ enum AuthPalette {
     )
 }
 
+/// Decorative paw-print backdrop — the SwiftUI counterpart to RN's
+/// `PawBackground`. A handful of faint, blurred coral paw glyphs scattered
+/// behind the form, plus two soft radial glows, so the auth canvas reads
+/// premium without competing with the foreground card. Purely cosmetic and
+/// non-interactive.
+struct AuthPawBackdrop: View {
+    var body: some View {
+        ZStack {
+            AuthPalette.cream.ignoresSafeArea()
+
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                ZStack {
+                    RadialGradient(
+                        colors: [AuthPalette.coral.opacity(0.18), .clear],
+                        center: .topTrailing, startRadius: 0, endRadius: w * 0.9
+                    )
+                    RadialGradient(
+                        colors: [AuthPalette.violet.opacity(0.12), .clear],
+                        center: .bottomLeading, startRadius: 0, endRadius: w * 0.9
+                    )
+
+                    paw(x: 0.12 * w, y: 0.14 * h, size: 58, angle: -18, opacity: 0.07)
+                    paw(x: 0.86 * w, y: 0.26 * h, size: 44, angle: 22, opacity: 0.06)
+                    paw(x: 0.22 * w, y: 0.58 * h, size: 36, angle: 10, opacity: 0.05)
+                    paw(x: 0.78 * w, y: 0.72 * h, size: 70, angle: -12, opacity: 0.07)
+                    paw(x: 0.5 * w, y: 0.9 * h, size: 40, angle: 30, opacity: 0.05)
+                }
+                .ignoresSafeArea()
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func paw(x: CGFloat, y: CGFloat, size: CGFloat, angle: Double, opacity: Double) -> some View {
+        Image(systemName: "pawprint.fill")
+            .font(.system(size: size))
+            .foregroundStyle(AuthPalette.coral.opacity(opacity))
+            .rotationEffect(.degrees(angle))
+            .position(x: x, y: y)
+    }
+}
+
+/// Staggered entrance for an element of the auth form: starts slightly
+/// lower and transparent, then fades + springs up into place. Drive it
+/// with a single `appeared` flag that the screen flips to `true` in a
+/// short `onAppear` `withAnimation`; `index` offsets each element so the
+/// logo/title/fields/button cascade in one after another.
+struct AuthAppear: ViewModifier {
+    let appeared: Bool
+    var index: Int = 0
+    var distance: CGFloat = 22
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : distance)
+            .animation(
+                .spring(response: 0.55, dampingFraction: 0.82)
+                    .delay(Double(index) * 0.07),
+                value: appeared
+            )
+    }
+}
+
+extension View {
+    /// Staggered fade + slide-up entrance. See `AuthAppear`.
+    func authAppear(_ appeared: Bool, index: Int = 0, distance: CGFloat = 22) -> some View {
+        modifier(AuthAppear(appeared: appeared, index: index, distance: distance))
+    }
+}
+
+/// Gentle press-scale for the auth CTAs — the button dips to 0.96 while
+/// held, mirroring the RN `activeOpacity` tactile feedback.
+struct AuthPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
 /// Field label eyebrow — the tiny black uppercase caption above each
 /// RN text input.
 struct AuthFieldLabel: View {
@@ -54,13 +137,16 @@ struct AuthFieldLabel: View {
 struct AuthInputRow<Content: View>: View {
     let icon: String
     var trailing: AnyView? = nil
+    /// When `true` the row lifts its border to a coral glow — pass a
+    /// `@FocusState`-derived bool so the active field is obvious.
+    var isFocused: Bool = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 16))
-                .foregroundStyle(AuthPalette.warm)
+                .foregroundStyle(isFocused ? AuthPalette.coral : AuthPalette.warm)
                 .frame(width: 20)
             content()
                 .textFieldStyle(.plain)
@@ -72,8 +158,12 @@ struct AuthInputRow<Content: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(AuthPalette.coral.opacity(0.18), lineWidth: 1)
+                .stroke(AuthPalette.coral.opacity(isFocused ? 0.55 : 0.18),
+                        lineWidth: isFocused ? 1.6 : 1)
         )
+        .shadow(color: AuthPalette.coral.opacity(isFocused ? 0.18 : 0),
+                radius: 10, y: 4)
+        .animation(.easeOut(duration: 0.18), value: isFocused)
     }
 }
 
@@ -100,8 +190,11 @@ struct AuthPrimaryButton: View {
             .padding(.vertical, 16)
             .background(AuthPalette.primaryGradient)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: AuthPalette.coral.opacity(disabled || busy ? 0 : 0.4),
+                    radius: 18, y: 10)
             .opacity(disabled || busy ? 0.6 : 1)
         }
+        .buttonStyle(AuthPressStyle())
         .disabled(disabled || busy)
     }
 }

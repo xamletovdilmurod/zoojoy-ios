@@ -11,10 +11,17 @@ final class AdoptionRequestViewModel: ObservableObject {
     let requestId: Int
     init(requestId: Int) { self.requestId = requestId }
 
+    private var cacheKey: String { "adoption.request.\(requestId)" }
+
     func load() async {
         loading = true; error = nil
-        do { request = try await AnimalsAPI.getAdoptionRequest(id: requestId) }
-        catch { self.error = zjErrorMessage(error) }
+        if request == nil, let cached: AdoptionRequest = ResponseCache.shared.object(for: cacheKey) {
+            request = cached
+        }
+        do {
+            request = try await APIClient.shared.requestObjectCached(
+                "adoption-requests/\(requestId)/", cacheKey: cacheKey)
+        } catch { if request == nil { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -60,7 +67,7 @@ struct AdoptionRequestView: View {
             if let ar = model.request {
                 content(ar)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 4, style: .card) }
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

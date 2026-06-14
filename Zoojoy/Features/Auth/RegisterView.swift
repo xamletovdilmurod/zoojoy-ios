@@ -11,109 +11,129 @@ struct RegisterView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = RegisterModel()
     @FocusState private var focus: Field?
+    @State private var appeared = false
 
     private enum Field { case email, username, fullName, password1, password2, captcha }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                header
+        ZStack {
+            AuthPawBackdrop()
 
-                field("Эл. почта", icon: "envelope") {
-                    TextField("you@example.com", text: $model.email)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .email)
-                }
-                field("Имя пользователя", icon: "at") {
-                    TextField("username", text: $model.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .username)
-                }
-                field("Полное имя", icon: "person") {
-                    TextField("Имя Фамилия", text: $model.fullName)
-                        .focused($focus, equals: .fullName)
-                }
+            ScrollView {
+                VStack(spacing: 16) {
+                    header
 
-                VStack(alignment: .leading, spacing: 6) {
-                    AuthFieldLabel(text: "Пароль")
-                    AuthInputRow(icon: "lock", trailing: AnyView(eyeToggle)) {
-                        Group {
-                            if model.showPassword {
-                                TextField("Минимум 8 символов", text: $model.password1)
-                            } else {
-                                SecureField("Минимум 8 символов", text: $model.password1)
+                    VStack(spacing: 16) {
+                        field("Эл. почта", icon: "envelope", focusedField: .email) {
+                            TextField("you@example.com", text: $model.email)
+                                .keyboardType(.emailAddress)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($focus, equals: .email)
+                        }
+                        .authAppear(appeared, index: 2)
+
+                        field("Имя пользователя", icon: "at", focusedField: .username) {
+                            TextField("username", text: $model.username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($focus, equals: .username)
+                        }
+                        .authAppear(appeared, index: 3)
+
+                        field("Полное имя", icon: "person", focusedField: .fullName) {
+                            TextField("Имя Фамилия", text: $model.fullName)
+                                .focused($focus, equals: .fullName)
+                        }
+                        .authAppear(appeared, index: 4)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            AuthFieldLabel(text: "Пароль")
+                            AuthInputRow(icon: "lock", trailing: AnyView(eyeToggle), isFocused: focus == .password1) {
+                                Group {
+                                    if model.showPassword {
+                                        TextField("Минимум 8 символов", text: $model.password1)
+                                    } else {
+                                        SecureField("Минимум 8 символов", text: $model.password1)
+                                    }
+                                }
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($focus, equals: .password1)
                             }
                         }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .password1)
-                    }
-                }
+                        .authAppear(appeared, index: 5)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    AuthFieldLabel(text: "Повторите пароль")
-                    AuthInputRow(icon: passwordsMatch ? "checkmark.circle.fill" : "checkmark.circle") {
-                        Group {
-                            if model.showPassword {
-                                TextField("Ещё раз", text: $model.password2)
-                            } else {
-                                SecureField("Ещё раз", text: $model.password2)
+                        VStack(alignment: .leading, spacing: 6) {
+                            AuthFieldLabel(text: "Повторите пароль")
+                            AuthInputRow(icon: passwordsMatch ? "checkmark.circle.fill" : "checkmark.circle", isFocused: focus == .password2) {
+                                Group {
+                                    if model.showPassword {
+                                        TextField("Ещё раз", text: $model.password2)
+                                    } else {
+                                        SecureField("Ещё раз", text: $model.password2)
+                                    }
+                                }
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($focus, equals: .password2)
                             }
                         }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .password2)
+                        .authAppear(appeared, index: 6)
                     }
+
+                    captchaCard.authAppear(appeared, index: 7)
+                    termsToggle.authAppear(appeared, index: 8)
+
+                    if let error = model.error {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    AuthPrimaryButton(
+                        title: "Зарегистрироваться",
+                        busy: model.busy,
+                        disabled: model.captcha == nil || !model.agreed,
+                        action: submit
+                    )
+                    .authAppear(appeared, index: 9)
+
+                    divider.authAppear(appeared, index: 10)
+
+                    AuthGoogleButton(label: "Sign up with Google", disabled: !model.agreed) {
+                        showGoogle = true
+                    }
+                    .authAppear(appeared, index: 11)
+                    if !model.agreed {
+                        Text("Сначала примите условия выше, чтобы войти через Google.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(AuthPalette.warm)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    HStack(spacing: 4) {
+                        Text("Уже есть аккаунт?").foregroundStyle(AuthPalette.warm)
+                        Button("Войти →") { dismiss() }
+                            .font(.system(size: 14, weight: .black))
+                            .foregroundStyle(AuthPalette.coral)
+                    }
+                    .font(.system(size: 14))
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
+                    .authAppear(appeared, index: 12)
                 }
-
-                captchaCard
-                termsToggle
-
-                if let error = model.error {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                }
-
-                AuthPrimaryButton(
-                    title: "Зарегистрироваться",
-                    busy: model.busy,
-                    disabled: model.captcha == nil || !model.agreed,
-                    action: submit
-                )
-
-                divider
-
-                AuthGoogleButton(label: "Sign up with Google", disabled: !model.agreed) {
-                    showGoogle = true
-                }
-                if !model.agreed {
-                    Text("Сначала примите условия выше, чтобы войти через Google.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(AuthPalette.warm)
-                        .multilineTextAlignment(.center)
-                }
-
-                HStack(spacing: 4) {
-                    Text("Уже есть аккаунт?").foregroundStyle(AuthPalette.warm)
-                    Button("Войти →") { dismiss() }
-                        .font(.system(size: 14, weight: .black))
-                        .foregroundStyle(AuthPalette.coral)
-                }
-                .font(.system(size: 14))
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 24)
             }
-            .padding(.horizontal, 24)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .background(AuthPalette.cream.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .scrollDismissesKeyboard(.interactively)
+        .onAppear {
+            guard !appeared else { return }
+            withAnimation { appeared = true }
+        }
         .task { await model.loadCaptcha() }
         .onChange(of: model.signedIn) { _, done in
             if let r = done { auth.completeSignIn(access: r.access, refresh: r.refresh, user: r.user) }
@@ -130,12 +150,18 @@ struct RegisterView: View {
     private var header: some View {
         VStack(spacing: 12) {
             AuthIconHero(icon: "person.badge.plus")
+                .shadow(color: AuthPalette.coral.opacity(0.4), radius: 22, y: 12)
+                .scaleEffect(appeared ? 1 : 0.6)
+                .opacity(appeared ? 1 : 0)
+                .animation(.spring(response: 0.6, dampingFraction: 0.62), value: appeared)
             Text("Создать аккаунт")
                 .font(.system(size: 28, weight: .black))
+                .authAppear(appeared, index: 1)
             Text("Присоединяйся к сообществу Zoojoy")
                 .font(.system(size: 15))
                 .foregroundStyle(AuthPalette.warm)
                 .multilineTextAlignment(.center)
+                .authAppear(appeared, index: 1)
         }
         .padding(.top, 8)
         .padding(.bottom, 12)
@@ -149,10 +175,10 @@ struct RegisterView: View {
     }
 
     @ViewBuilder
-    private func field(_ label: String, icon: String, @ViewBuilder _ input: @escaping () -> some View) -> some View {
+    private func field(_ label: String, icon: String, focusedField: Field, @ViewBuilder _ input: @escaping () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             AuthFieldLabel(text: label)
-            AuthInputRow(icon: icon, content: input)
+            AuthInputRow(icon: icon, isFocused: focus == focusedField, content: input)
         }
     }
 

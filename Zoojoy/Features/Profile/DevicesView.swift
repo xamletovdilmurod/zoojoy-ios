@@ -12,8 +12,11 @@ final class DevicesViewModel: ObservableObject {
 
     func load() async {
         loading = true; error = nil
+        if devices.isEmpty, let cached: [Device] = ResponseCache.shared.list(for: ProfileCacheKey.devices) {
+            devices = cached
+        }
         do { devices = try await ProfileAPI.listDevices() }
-        catch { self.error = zjErrorMessage(error) }
+        catch { if devices.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -32,7 +35,7 @@ struct DevicesView: View {
     var body: some View {
         Group {
             if model.loading && model.devices.isEmpty {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView { SkeletonList(count: 4, style: .card).padding(.top, 8) }
             } else if let error = model.error, model.devices.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.devices.isEmpty {

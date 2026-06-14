@@ -23,13 +23,19 @@ final class EditChannelViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if channel == nil,
+           let cached: Channel = ResponseCache.shared.object(for: ChannelsAPI.channelCacheKey(slug)) {
+            channel = cached
+            title = cached.title
+            description = cached.description
+        }
         do {
             let ch = try await ChannelsAPI.fetchChannel(slug: slug)
             channel = ch
             title = ch.title
             description = ch.description
         } catch {
-            self.error = zjErrorMessage(error)
+            if channel == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -71,7 +77,15 @@ struct EditChannelView: View {
     var body: some View {
         Group {
             if model.loading && model.channel == nil {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                Form {
+                    Section {
+                        SkeletonRow(avatar: true, lines: 1)
+                        SkeletonRow(avatar: true, lines: 1)
+                    }
+                    Section { SkeletonBar(height: 20) }
+                    Section { SkeletonBar(height: 80) }
+                }
+                .shimmering()
             } else if let error = model.error, model.channel == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let channel = model.channel, !channel.canPost {

@@ -10,15 +10,23 @@ final class SellerViewModel: ObservableObject {
 
     init(slug: String) { self.slug = slug }
 
+    private var cacheKey: String { "marketplace.seller.\(slug)" }
+
     func load() async {
         loading = true
         error = nil
+        let key = cacheKey
+        if seller == nil,
+           let cached: MarketplaceAPI.SellerWithProducts = ResponseCache.shared.object(for: key) {
+            seller = cached.seller
+            products = cached.products
+        }
         do {
-            let r = try await MarketplaceAPI.getSeller(slug: slug)
+            let r = try await MarketplaceAPI.getSellerCached(slug: slug, cacheKey: key)
             seller = r.seller
             products = r.products
         } catch {
-            self.error = zjErrorMessage(error)
+            if seller == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -40,7 +48,7 @@ struct SellerView: View {
             if let seller = model.seller {
                 content(seller)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                skeleton
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
@@ -104,6 +112,33 @@ struct SellerView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
+    }
+
+    private var skeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Rectangle().fill(Color(.systemGray5)).frame(height: 140)
+                VStack(alignment: .leading, spacing: 12) {
+                    SkeletonBar(width: 180, height: 26)
+                    SkeletonBar(width: 140, height: 14)
+                    HStack(spacing: 8) {
+                        SkeletonBar(width: 110, height: 30)
+                        SkeletonBar(width: 90, height: 30)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(0..<4, id: \.self) { _ in ProductGridSkeleton() }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 24)
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .shimmering()
+        .disabled(true)
     }
 
     private func header(_ seller: SellerDetail) -> some View {

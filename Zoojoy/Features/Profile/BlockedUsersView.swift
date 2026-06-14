@@ -9,8 +9,11 @@ final class BlockedUsersViewModel: ObservableObject {
 
     func load() async {
         loading = true; error = nil
+        if users.isEmpty, let cached: [BlockedUser] = ResponseCache.shared.list(for: ProfileCacheKey.blocked) {
+            users = cached
+        }
         do { users = try await ProfileAPI.listBlockedUsers() }
-        catch { self.error = zjErrorMessage(error) }
+        catch { if users.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -29,7 +32,7 @@ struct BlockedUsersView: View {
     var body: some View {
         Group {
             if model.loading && model.users.isEmpty {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView { SkeletonList(count: 5, style: .row).padding(.top, 8) }
             } else if let error = model.error, model.users.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.users.isEmpty {

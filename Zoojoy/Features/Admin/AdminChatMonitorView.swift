@@ -7,10 +7,15 @@ final class AdminChatMonitorViewModel: ObservableObject {
     @Published var error: String?
     @Published var busy = false
 
+    private let cacheKey = "admin.chat"
+
     func load() async {
         loading = true; error = nil
-        do { convos = try await AdminAPI.listConversations() }
-        catch { self.error = zjErrorMessage(error) }
+        if convos.isEmpty, let cached: [AdminConvo] = ResponseCache.shared.list(for: cacheKey) {
+            convos = cached
+        }
+        do { convos = try await AdminAPI.listConversations(cacheKey: cacheKey) }
+        catch { if convos.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -37,7 +42,7 @@ struct AdminChatMonitorView: View {
     var body: some View {
         Group {
             if model.loading && model.convos.isEmpty {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 5, style: .card).padding(.top, 8) }
             } else if let error = model.error, model.convos.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.convos.isEmpty {
@@ -64,7 +69,14 @@ struct AdminChatMonitorView: View {
         }
         .navigationTitle("Монитор чатов")
         .navigationBarTitleDisplayMode(.inline)
-        .task { if model.convos.isEmpty { await model.load() } }
+        .task {
+            await model.load()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+                if Task.isCancelled { break }
+                if !model.busy { await model.load() }
+            }
+        }
         .confirmationDialog("Пометить спамом?", isPresented: dialog($confirmSpam), titleVisibility: .visible) {
             if let c = confirmSpam {
                 Button("Спам", role: .destructive) { Task { await model.markSpam(c) } }

@@ -12,13 +12,22 @@ final class CuratorRequestViewModel: ObservableObject {
 
     init(requestId: Int) { self.requestId = requestId }
 
+    /// Synchronous cached read — pluck the row from the cached full list
+    /// for instant paint on appear.
+    func primeFromCache() {
+        if request == nil {
+            request = CuratorsAPI.cachedAll().first { $0.id == requestId }
+        }
+    }
+
     func load() async {
         loading = true
         error = nil
+        primeFromCache()
         do {
             request = try await CuratorsAPI.getCuratorRequest(id: requestId)
         } catch {
-            self.error = zjErrorMessage(error)
+            if request == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -76,7 +85,7 @@ struct CuratorRequestView: View {
     var body: some View {
         Group {
             if model.loading && model.request == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                CuratorRequestSkeleton()
             } else if let error = model.error, model.request == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let req = model.request {
@@ -89,7 +98,10 @@ struct CuratorRequestView: View {
         .alert("Ошибка", isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
-        .task { if model.request == nil { await model.load() } }
+        .task {
+            model.primeFromCache()
+            if model.request == nil { await model.load() }
+        }
     }
 
     private func detail(_ req: CuratorRequest) -> some View {
@@ -267,6 +279,53 @@ struct CuratorRequestView: View {
     private var resolveSheet: some View {
         ResolveSheet(busy: model.busy) { note in
             Task { if await model.resolve(note: note) { showResolve = false } }
+        }
+    }
+}
+
+/// Cold-load placeholder for the curator request detail: badge card →
+/// description → author row → action buttons.
+private struct CuratorRequestSkeleton: View {
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            SkeletonBar(width: 110, height: 20, cornerRadius: 10)
+                            SkeletonBar(width: 84, height: 20, cornerRadius: 10)
+                        }
+                        SkeletonBar(width: 160, height: 11)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    SkeletonBar(width: 86, height: 11)
+                    VStack(alignment: .leading, spacing: 8) {
+                        SkeletonBar(width: nil, height: 14)
+                        SkeletonBar(width: nil, height: 14)
+                        SkeletonBar(width: 180, height: 14)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    SkeletonBar(width: 56, height: 11)
+                    HStack(spacing: 12) {
+                        Circle().fill(Color(.systemGray5)).frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 7) {
+                            SkeletonBar(width: 140, height: 14)
+                            SkeletonBar(width: 90, height: 11)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .padding(16)
+                .shimmering()
+            }
         }
     }
 }

@@ -17,12 +17,22 @@ final class AdminUsersViewModel: ObservableObject {
 
     init(meId: Int) { self.meId = meId }
 
+    /// Cache only the default unfiltered/unsearched list — search results
+    /// and the banned-only view are transient and shouldn't paint stale.
+    private var cacheKey: String? {
+        (query.isEmpty && !onlyBanned) ? "admin.users.all" : nil
+    }
+
     func load() async {
         loading = true; error = nil
-        do {
-            users = try await AdminAPI.listUsers(q: query, onlyBanned: onlyBanned)
+        if users.isEmpty, let key = cacheKey, let cached: [AdminUser] = ResponseCache.shared.list(for: key) {
+            users = cached
             if let me = users.first(where: { $0.id == meId }) { meIsSuperuser = me.isSuperuser }
-        } catch { self.error = zjErrorMessage(error) }
+        }
+        do {
+            users = try await AdminAPI.listUsers(q: query, onlyBanned: onlyBanned, cacheKey: cacheKey ?? "admin.users.scratch")
+            if let me = users.first(where: { $0.id == meId }) { meIsSuperuser = me.isSuperuser }
+        } catch { if users.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -55,11 +65,14 @@ struct AdminUsersView: View {
         VStack(spacing: 0) {
             Toggle("Только забаненные", isOn: $model.onlyBanned)
                 .padding(.horizontal).padding(.vertical, 8)
-                .onChange(of: model.onlyBanned) { Task { await model.load() } }
+                .onChange(of: model.onlyBanned) {
+                    model.users = []
+                    Task { await model.load() }
+                }
 
             Group {
                 if model.loading && model.users.isEmpty {
-                    ProgressView("Загрузка…").frame(maxHeight: .infinity)
+                    ScrollView { SkeletonList(count: 8, style: .row).padding(.top, 8) }
                 } else if let error = model.error, model.users.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.users.isEmpty {
@@ -77,7 +90,10 @@ struct AdminUsersView: View {
         .navigationTitle("Пользователи")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.query, prompt: "Имя, email, юзернейм…")
-        .onSubmit(of: .search) { Task { await model.load() } }
+        .onSubmit(of: .search) {
+            model.users = []
+            Task { await model.load() }
+        }
         .task { if model.users.isEmpty { await model.load() } }
         .sheet(item: $selected) { user in
             UserDetailSheet(user: user, model: model) { selected = nil }

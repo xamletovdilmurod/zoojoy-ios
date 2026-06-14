@@ -11,14 +11,27 @@ final class AdoptionListViewModel: ObservableObject {
         requests.filter { [.pending, .approved, .declined].contains($0.status) }
     }
 
+    private let dealsKey = "adoption.deals"
+    private let requestsKey = "adoption.requests.all"
+
     func load() async {
         loading = true; error = nil
-        async let dealsTask = AnimalsAPI.listAdoptionDeals()
-        async let reqTask = AnimalsAPI.listAdoptionRequests(role: "all")
+        if deals.isEmpty, let cached: [AdoptionDeal] = ResponseCache.shared.list(for: dealsKey) {
+            deals = cached
+        }
+        if requests.isEmpty, let cached: [AdoptionRequest] = ResponseCache.shared.list(for: requestsKey) {
+            requests = cached
+        }
+        async let dealsTask: [AdoptionDeal] = APIClient.shared.requestListCached(
+            "adoption-deals/", cacheKey: dealsKey)
+        async let reqTask: [AdoptionRequest] = APIClient.shared.requestListCached(
+            "adoption-requests/", query: ["role": "all"], cacheKey: requestsKey)
         do {
             deals = try await dealsTask
             requests = try await reqTask
-        } catch { self.error = zjErrorMessage(error) }
+        } catch {
+            if deals.isEmpty && requests.isEmpty { self.error = zjErrorMessage(error) }
+        }
         loading = false
     }
 }
@@ -36,8 +49,8 @@ struct AdoptionListView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.loading && model.deals.isEmpty && model.requests.isEmpty {
-                    ProgressView("Загрузка…")
+                if model.deals.isEmpty && model.requests.isEmpty && model.loading {
+                    ScrollView { SkeletonList(count: 6, style: .card) }
                 } else if let error = model.error, model.deals.isEmpty && model.requests.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.deals.isEmpty && model.openRequests.isEmpty {

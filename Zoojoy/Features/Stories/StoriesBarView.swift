@@ -12,18 +12,28 @@ final class StoriesBarViewModel: ObservableObject {
     func load(myId: Int?) async {
         loading = true
         error = nil
+        // Cache-then-fresh: paint instantly from the persisted feed on a
+        // cold launch (no spinner), then overwrite with the live fetch.
+        if bundles.isEmpty, let cached = StoriesAPI.cachedStories() {
+            bundles = grouped(cached, myId: myId)
+        }
         do {
             let stories = try await StoriesAPI.listStories()
-            var grouped = StoriesAPI.bundle(stories)
-            if let myId, let idx = grouped.firstIndex(where: { $0.author.id == myId }), idx > 0 {
-                let mine = grouped.remove(at: idx)
-                grouped.insert(mine, at: 0)
-            }
-            bundles = grouped
+            bundles = grouped(stories, myId: myId)
         } catch {
-            self.error = zjErrorMessage(error)
+            if bundles.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
+    }
+
+    /// Bundle the flat feed and hoist the viewer's own bundle to the front.
+    private func grouped(_ stories: [Story], myId: Int?) -> [StoryBundle] {
+        var grouped = StoriesAPI.bundle(stories)
+        if let myId, let idx = grouped.firstIndex(where: { $0.author.id == myId }), idx > 0 {
+            let mine = grouped.remove(at: idx)
+            grouped.insert(mine, at: 0)
+        }
+        return grouped
     }
 }
 
@@ -42,7 +52,7 @@ struct StoriesBarView: View {
     /// an animal / shelter page.
     var anchorAnimalId: Int? = nil
 
-    @State private var openBundleIndex: Int?
+    @State private var openSelection: StoryRailSelection?
     @State private var showComposer = false
 
     private var myId: Int? {
@@ -52,8 +62,8 @@ struct StoriesBarView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.bundles.isEmpty && hideCreate {
-                ProgressView().tint(storyCoral).padding(.vertical, 12)
+            if model.bundles.isEmpty && model.loading && hideCreate {
+                StoriesRailSkeleton()
             } else if model.bundles.isEmpty && hideCreate {
                 EmptyView()
             } else {
@@ -63,9 +73,12 @@ struct StoriesBarView: View {
                             StoryCreateCell { showComposer = true }
                         }
                         ForEach(Array(model.bundles.enumerated()), id: \.element.id) { index, bundle in
-                            StoryRingCell(bundle: bundle, isMine: bundle.author.id == myId) {
-                                openBundleIndex = index
-                            }
+                            StoryRingCell(
+                                bundle: bundle,
+                                isMine: bundle.author.id == myId,
+                                action: { openSelection = StoryRailSelection(index: index, peek: false) },
+                                onLongPress: { openSelection = StoryRailSelection(index: index, peek: true) }
+                            )
                         }
                     }
                     .padding(.horizontal, 12)
@@ -74,12 +87,9 @@ struct StoriesBarView: View {
             }
         }
         .task { if model.bundles.isEmpty { await model.load(myId: myId) } }
-        .fullScreenCover(item: Binding(
-            get: { openBundleIndex.map { StoryRailSelection(index: $0) } },
-            set: { openBundleIndex = $0?.index }
-        )) { selection in
-            StoryViewerView(bundles: model.bundles, initialBundleIndex: selection.index) {
-                openBundleIndex = nil
+        .fullScreenCover(item: $openSelection) { selection in
+            StoryViewerView(bundles: model.bundles, initialBundleIndex: selection.index, peekMode: selection.peek) {
+                openSelection = nil
                 Task { await model.load(myId: myId) }
             }
         }
@@ -92,10 +102,39 @@ struct StoriesBarView: View {
     }
 }
 
+/// Skeleton rail shown on a cold load with no cache — a row of shimmering
+/// rings standing in for the avatars, matching the live rail's geometry.
+private struct StoriesRailSkeleton: View {
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(0..<6, id: \.self) { _ in
+                    VStack(spacing: 4) {
+                        Circle()
+                            .fill(Color(.systemGray5))
+                            .frame(width: 64, height: 64)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color(.systemGray5))
+                            .frame(width: 40, height: 9)
+                    }
+                    .frame(width: 64)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+        .shimmering()
+        .accessibilityHidden(true)
+    }
+}
+
 /// `fullScreenCover(item:)` needs an Identifiable selection wrapper.
+/// `peek` flags a Telegram-style long-press open: the viewer skips the
+/// /seen/ POST so the author never learns this user looked.
 private struct StoryRailSelection: Identifiable {
     let index: Int
-    var id: Int { index }
+    let peek: Bool
+    var id: String { "\(index)-\(peek)" }
 }
 
 // MARK: - Rail cells
@@ -131,6 +170,9 @@ private struct StoryRingCell: View {
     let bundle: StoryBundle
     let isMine: Bool
     let action: () -> Void
+    /// Telegram-style peek: held-press opens the viewer without marking
+    /// the stories seen. Optional — falls back to a normal open.
+    var onLongPress: (() -> Void)? = nil
 
     @State private var pulse = false
 
@@ -173,6 +215,11 @@ private struct StoryRingCell: View {
             .frame(width: 64)
         }
         .buttonStyle(.plain)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.28).onEnded { _ in
+                if let onLongPress { onLongPress() } else { action() }
+            }
+        )
         .onAppear { if !seen { pulse = true } }
     }
 }

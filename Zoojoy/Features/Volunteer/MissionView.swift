@@ -14,13 +14,23 @@ final class MissionViewModel: ObservableObject {
 
     init(missionId: Int) { self.missionId = missionId }
 
+    private var cacheKey: String { "mission.\(missionId)" }
+
+    /// Synchronous cached read for instant paint on appear.
+    func primeFromCache() {
+        if mission == nil, let cached: Mission = ResponseCache.shared.object(for: cacheKey) {
+            mission = cached
+        }
+    }
+
     func load() async {
         loading = true
         error = nil
+        primeFromCache()
         do {
-            mission = try await VolunteerAPI.getMission(id: missionId)
+            mission = try await VolunteerAPI.getMission(id: missionId, cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
+            if mission == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -83,7 +93,7 @@ struct MissionView: View {
     var body: some View {
         Group {
             if model.loading && model.mission == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                MissionDetailSkeleton()
             } else if let error = model.error, model.mission == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let mission = model.mission {
@@ -110,7 +120,10 @@ struct MissionView: View {
         .alert("Ошибка", isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
-        .task { if model.mission == nil { await model.load() } }
+        .task {
+            model.primeFromCache()
+            if model.mission == nil { await model.load() }
+        }
     }
 
     // MARK: Detail
@@ -433,5 +446,50 @@ struct MissionView: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// Cold-load placeholder for the mission detail: cover → badges → title →
+/// meta pills → description → posted-by row, then a sticky CTA bar.
+private struct MissionDetailSkeleton: View {
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    SkeletonBar(width: nil, height: 200, cornerRadius: 22)
+                    HStack(spacing: 6) {
+                        SkeletonBar(width: 84, height: 22, cornerRadius: 11)
+                        SkeletonBar(width: 64, height: 22, cornerRadius: 11)
+                    }
+                    SkeletonBar(width: 240, height: 24, cornerRadius: 8)
+                    HStack(spacing: 8) {
+                        SkeletonBar(width: 90, height: 26, cornerRadius: 13)
+                        SkeletonBar(width: 110, height: 26, cornerRadius: 13)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        SkeletonBar(width: 130, height: 13)
+                        SkeletonBar(width: nil, height: 14)
+                        SkeletonBar(width: nil, height: 14)
+                        SkeletonBar(width: 200, height: 14)
+                    }
+                    HStack(spacing: 12) {
+                        Circle().fill(Color(.systemGray5)).frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 6) {
+                            SkeletonBar(width: 140, height: 14)
+                            SkeletonBar(width: 90, height: 11)
+                        }
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 90)
+            }
+            .shimmering()
+
+            SkeletonBar(width: nil, height: 48, cornerRadius: 16)
+                .padding(14)
+                .background(.regularMaterial)
+                .overlay(Divider(), alignment: .top)
+                .shimmering()
+        }
     }
 }

@@ -1,5 +1,17 @@
 import Foundation
 
+/// Stable ResponseCache keys for the Profile domain. Each list/detail
+/// screen reads its cached bytes synchronously on appear (instant paint)
+/// then overwrites with a fresh fetch.
+enum ProfileCacheKey {
+    static let me = "profile.me"
+    static let devices = "devices.list"
+    static let blocked = "blocked.list"
+    static let premiumRequest = "premium.request"
+    static let pawsMe = "paws.me"
+    static let pawsHistory = "paws.history"
+}
+
 /// All network calls for the Profile / Settings / Security / Premium /
 /// Devices / Blocked / Support / Wallpaper surface. Mirrors the RN
 /// modules one-for-one:
@@ -19,9 +31,10 @@ enum ProfileAPI {
 
     /// GET /users/me/ — the full profile payload (bio, city, premium,
     /// paws, 2FA, …). The shared `User` is the lean shape; this is the
-    /// fat one the Profile screens need.
+    /// fat one the Profile screens need. Persists raw bytes under
+    /// `profile.me` so the screen can paint instantly from cache on appear.
     static func fetchMe() async throws -> MeDetail {
-        try await api.request("users/me/")
+        try await api.requestObjectCached("users/me/", cacheKey: ProfileCacheKey.me)
     }
 
     /// PATCH /users/me/ with a JSON body (text fields only). Mirrors the
@@ -117,9 +130,9 @@ enum ProfileAPI {
 
     // MARK: - Devices
 
-    /// GET /users/me/devices/.
+    /// GET /users/me/devices/ — cached under `devices.list`.
     static func listDevices() async throws -> [Device] {
-        try await api.request("users/me/devices/")
+        try await api.requestListCached("users/me/devices/", cacheKey: ProfileCacheKey.devices)
     }
 
     /// POST /users/me/devices/<id>/kick/.
@@ -129,9 +142,9 @@ enum ProfileAPI {
 
     // MARK: - Blocked users (chat domain endpoints)
 
-    /// GET /chat/blocked/.
+    /// GET /chat/blocked/ — cached under `blocked.list`.
     static func listBlockedUsers() async throws -> [BlockedUser] {
-        try await api.request("chat/blocked/")
+        try await api.requestListCached("chat/blocked/", cacheKey: ProfileCacheKey.blocked)
     }
 
     /// DELETE /chat/blocked/<userId>/.
@@ -141,9 +154,9 @@ enum ProfileAPI {
 
     // MARK: - Premium request
 
-    /// GET /users/me/premium/request/.
+    /// GET /users/me/premium/request/ — cached under `premium.request`.
     static func fetchPremiumRequest() async throws -> PremiumRequest {
-        try await api.request("users/me/premium/request/")
+        try await api.requestObjectCached("users/me/premium/request/", cacheKey: ProfileCacheKey.premiumRequest)
     }
 
     /// POST /users/me/premium/request/.
@@ -223,13 +236,20 @@ enum ProfileAPI {
 
     // MARK: - Paws
 
-    /// GET /paws/me/.
+    /// GET /paws/me/ — cached under `paws.me`.
     static func getMyPaws() async throws -> PawsMe {
-        try await api.request("paws/me/")
+        try await api.requestObjectCached("paws/me/", cacheKey: ProfileCacheKey.pawsMe)
     }
 
-    /// GET /paws/me/history/?page=N.
+    /// GET /paws/me/history/?page=N. Page 1 is cached under `paws.history`
+    /// (the bespoke `{page,total,results}` wrapper, so we keep the object
+    /// variant rather than the list one to preserve `total`).
     static func getMyPawsHistory(page: Int = 1) async throws -> PawsHistory {
-        try await api.request("paws/me/history/", query: ["page": String(page)])
+        if page == 1 {
+            return try await api.requestObjectCached("paws/me/history/",
+                                                     query: ["page": "1"],
+                                                     cacheKey: ProfileCacheKey.pawsHistory)
+        }
+        return try await api.request("paws/me/history/", query: ["page": String(page)])
     }
 }

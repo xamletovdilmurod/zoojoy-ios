@@ -17,18 +17,29 @@ final class SellerTeamViewModel: ObservableObject {
     /// real gate.
     var meIsOwner: Bool { team.contains { $0.isOwner } && seller != nil }
 
+    private let cacheKey = "marketplace.team"
+    private let dashKey = "marketplace.dashboard"
+
     func load() async {
         loading = true
         error = nil
         errorStatus = nil
+        if team.isEmpty, let cached: [TeamMember] = ResponseCache.shared.list(for: cacheKey) {
+            team = cached
+        }
+        if seller == nil, let cached: SellerDashboard = ResponseCache.shared.object(for: dashKey) {
+            seller = cached.seller
+        }
         do {
-            team = try await MarketplaceAPI.listTeam()
+            team = try await MarketplaceAPI.listTeamCached(cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
-            self.errorStatus = mktStatus(error)
+            if team.isEmpty {
+                self.error = zjErrorMessage(error)
+                self.errorStatus = mktStatus(error)
+            }
         }
         // Dashboard tells us the store name + whether we can manage.
-        seller = (try? await MarketplaceAPI.getSellerDashboard())?.seller
+        seller = (try? await MarketplaceAPI.getSellerDashboardCached(cacheKey: dashKey))?.seller
         loading = false
     }
 
@@ -131,7 +142,7 @@ struct SellerTeamView: View {
                 }
 
                 if model.loading && model.team.isEmpty {
-                    ProgressView("Загрузка…").padding(.top, 24)
+                    SkeletonList(count: 4, style: .row).padding(.top, 12)
                 } else if let error = model.error, model.team.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.team.filter({ !$0.isOwner }).isEmpty {

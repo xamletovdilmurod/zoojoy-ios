@@ -19,10 +19,13 @@ final class ShelterCuratorsViewModel: ObservableObject {
     func load(meId: Int?) async {
         loading = true
         error = nil
+        if requests.isEmpty, let cached: [CuratorRequest] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.curators) {
+            requests = SheltersAPI.bucketCuratorRequests(cached, scope: scope, meId: meId)
+        }
         do {
             requests = try await SheltersAPI.listCuratorRequests(scope: scope, meId: meId)
         } catch {
-            self.error = zjErrorMessage(error)
+            if requests.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -67,7 +70,7 @@ struct ShelterCuratorsView: View {
     var body: some View {
         Group {
             if model.loading && model.requests.isEmpty {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 5, style: .row).padding(.top, 8) }
             } else if let error = model.error, model.requests.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load(meId: meId) } }
             } else {

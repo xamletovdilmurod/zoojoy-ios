@@ -39,6 +39,11 @@ final class ConversationViewModel: ObservableObject {
     private var clientIdByServerId: [Int: String] = [:]
     private var lastTypingSent = Date.distantPast
 
+    /// Per-thread cache keys (discriminated by conversation id) for the
+    /// cache-then-fresh paint.
+    private var messagesCacheKey: String { "chat.messages.\(conversationId)" }
+    private var conversationCacheKey: String { "chat.conversation.\(conversationId)" }
+
     init(conversationId: Int) {
         self.conversationId = conversationId
     }
@@ -48,6 +53,17 @@ final class ConversationViewModel: ObservableObject {
     func start(meId: Int?, meUser: ChatUser?) {
         self.meId = meId
         self.meUser = meUser
+        // Cache-then-fresh: paint the cached thread + header synchronously
+        // so a cold open shows real bubbles (no skeleton) when we've opened
+        // this chat before. The network fetch right after overwrites them.
+        if conversation == nil,
+           let cached: Conversation = ResponseCache.shared.object(for: conversationCacheKey) {
+            conversation = cached
+        }
+        if messages.isEmpty,
+           let cached: [Message] = ResponseCache.shared.list(for: messagesCacheKey) {
+            merge(serverMessages: cached)
+        }
         Task {
             await loadConversation()
             await loadMessages()
@@ -67,14 +83,16 @@ final class ConversationViewModel: ObservableObject {
     // MARK: - Loading
 
     func loadConversation() async {
-        conversation = try? await ChatAPI.fetchConversation(conversationId)
+        if let fresh = try? await ChatAPI.fetchConversation(conversationId, cacheKey: conversationCacheKey) {
+            conversation = fresh
+        }
     }
 
     func loadMessages() async {
         if messages.isEmpty { loading = true }
         error = nil
         do {
-            let fresh = try await ChatAPI.getMessages(conversationId)
+            let fresh = try await ChatAPI.getMessages(conversationId, cacheKey: messagesCacheKey)
             merge(serverMessages: fresh)
         } catch {
             if messages.isEmpty {
@@ -385,6 +403,49 @@ final class ConversationViewModel: ObservableObject {
             do { try await ChatAPI.deleteMessage(msg.id) }
             catch { messages = snapshot }
         }
+    }
+
+    // MARK: - Message requests (accept / decline)
+
+    @Published var requestBusy = false
+
+    /// True when this conversation is a pending request and I'm the one who
+    /// must accept or decline it (i.e. I did NOT initiate it).
+    var isIncomingRequest: Bool {
+        guard let c = conversation, c.isRequest else { return false }
+        return c.requestInitiator != meId
+    }
+
+    /// True when this is a pending request I sent and I'm waiting on the
+    /// other side to accept.
+    var isOutgoingRequest: Bool {
+        guard let c = conversation, c.isRequest else { return false }
+        return c.requestInitiator == meId
+    }
+
+    func acceptRequest() {
+        guard !requestBusy else { return }
+        requestBusy = true
+        Task {
+            defer { requestBusy = false }
+            do {
+                try await ChatAPI.acceptRequest(conversationId)
+                await loadConversation()
+                await loadMessages()
+            } catch { /* the banner stays; user can retry */ }
+        }
+    }
+
+    /// Declines the request. On success the conversation is gone for me;
+    /// the caller pops the screen.
+    func declineRequest() async -> Bool {
+        guard !requestBusy else { return false }
+        requestBusy = true
+        defer { requestBusy = false }
+        do {
+            try await ChatAPI.declineRequest(conversationId)
+            return true
+        } catch { return false }
     }
 
     // MARK: - Typing

@@ -10,22 +10,35 @@ final class CuratorsListViewModel: ObservableObject {
 
     var meId: Int?
 
+    /// Re-bucket from a cached full list for instant paint (open-count too).
+    private func applyCache() {
+        let all = CuratorsAPI.cachedAll()
+        guard !all.isEmpty else { return }
+        if requests.isEmpty { requests = CuratorsAPI.bucket(all, scope: scope, meId: meId) }
+        openCount = CuratorsAPI.bucket(all, scope: .open, meId: meId).count
+    }
+
     func load() async {
         loading = true
         error = nil
+        applyCache()
         do {
-            async let scoped = CuratorsAPI.listCuratorRequests(scope: scope, meId: meId)
-            async let openAll = CuratorsAPI.listCuratorRequests(scope: .open, meId: meId)
-            requests = try await scoped
-            openCount = (try? await openAll)?.count ?? openCount
+            // One round-trip: fetch+cache the full role-aware list, then
+            // bucket both the active scope and the open-count locally.
+            _ = try await CuratorsAPI.listCuratorRequests(scope: scope, meId: meId)
+            let all = CuratorsAPI.cachedAll()
+            requests = CuratorsAPI.bucket(all, scope: scope, meId: meId)
+            openCount = CuratorsAPI.bucket(all, scope: .open, meId: meId).count
         } catch {
-            self.error = zjErrorMessage(error)
+            if requests.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
 
     func select(_ s: CuratorScope) async {
         scope = s
+        // Re-bucket the cached list immediately so the tab switch is instant.
+        requests = CuratorsAPI.bucket(CuratorsAPI.cachedAll(), scope: s, meId: meId)
         await load()
     }
 }
@@ -109,7 +122,13 @@ struct CuratorsView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.requests.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(0..<5, id: \.self) { _ in curatorRowSkeleton }
+                }
+                .padding(12)
+                .shimmering()
+            }
         } else if let error = model.error, model.requests.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.requests.isEmpty {
@@ -131,6 +150,32 @@ struct CuratorsView: View {
             }
             .refreshable { await model.load() }
         }
+    }
+
+    /// Cold-load placeholder mirroring the request row: avatar → name →
+    /// badges → description preview.
+    private var curatorRowSkeleton: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Circle().fill(Color(.systemGray5)).frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        SkeletonBar(width: 140, height: 14)
+                        Spacer(minLength: 8)
+                        SkeletonBar(width: 44, height: 10)
+                    }
+                    HStack(spacing: 6) {
+                        SkeletonBar(width: 84, height: 18, cornerRadius: 9)
+                        SkeletonBar(width: 72, height: 18, cornerRadius: 9)
+                    }
+                }
+            }
+            SkeletonBar(width: nil, height: 12).padding(.top, 10)
+            SkeletonBar(width: 200, height: 12).padding(.top, 6)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
     private var curatorEmpty: some View {

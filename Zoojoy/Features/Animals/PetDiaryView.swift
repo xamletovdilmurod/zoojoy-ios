@@ -10,10 +10,17 @@ final class PetDiaryViewModel: ObservableObject {
     let slug: String
     init(slug: String) { self.slug = slug }
 
+    private var cacheKey: String { "diary.\(slug)" }
+
     func load() async {
         loading = true; error = nil
-        do { entries = try await AnimalsAPI.fetchPetDiary(slug: slug) }
-        catch { self.error = zjErrorMessage(error) }
+        if entries.isEmpty, let cached: [PetDiaryEntry] = ResponseCache.shared.list(for: cacheKey) {
+            entries = cached
+        }
+        do {
+            entries = try await APIClient.shared.requestListCached(
+                "animals/\(slug)/diary/", cacheKey: cacheKey)
+        } catch { if entries.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -57,8 +64,8 @@ struct PetDiaryView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.entries.isEmpty {
-                ProgressView("Загрузка…")
+            if model.entries.isEmpty && model.loading {
+                ScrollView { SkeletonList(count: 5, style: .row) }
             } else if let error = model.error, model.entries.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

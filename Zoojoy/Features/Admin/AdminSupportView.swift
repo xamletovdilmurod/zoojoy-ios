@@ -6,13 +6,18 @@ final class AdminSupportListViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
+    private let cacheKey = "admin.support.threads"
+
     var open: [AdminSupportThread] { threads.filter { !$0.isResolved } }
     var resolved: [AdminSupportThread] { threads.filter { $0.isResolved } }
 
     func load() async {
         loading = true; error = nil
-        do { threads = try await AdminAPI.listSupportThreads() }
-        catch { self.error = zjErrorMessage(error) }
+        if threads.isEmpty, let cached: [AdminSupportThread] = ResponseCache.shared.list(for: cacheKey) {
+            threads = cached
+        }
+        do { threads = try await AdminAPI.listSupportThreads(cacheKey: cacheKey) }
+        catch { if threads.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 }
@@ -25,7 +30,7 @@ struct AdminSupportListView: View {
     var body: some View {
         Group {
             if model.loading && model.threads.isEmpty {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 7, style: .row).padding(.top, 8) }
             } else if let error = model.error, model.threads.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.threads.isEmpty {
@@ -49,7 +54,14 @@ struct AdminSupportListView: View {
         }
         .navigationTitle("Поддержка")
         .navigationBarTitleDisplayMode(.inline)
-        .task { if model.threads.isEmpty { await model.load() } }
+        .task {
+            await model.load()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15 * 1_000_000_000)
+                if Task.isCancelled { break }
+                await model.load()
+            }
+        }
     }
 
     private func row(_ thread: AdminSupportThread) -> some View {
@@ -97,14 +109,21 @@ final class AdminSupportThreadViewModel: ObservableObject {
     let threadId: Int
     init(threadId: Int) { self.threadId = threadId }
 
+    private var cacheKey: String { "admin.support.thread.\(threadId)" }
+
     var messages: [AdminSupportMessage] { detail?.messages ?? [] }
     var isResolved: Bool { detail?.thread.isResolved ?? false }
 
     func load() async {
-        if detail == nil { loading = true }
+        if detail == nil {
+            loading = true
+            if let cached: AdminSupportThreadDetail = ResponseCache.shared.object(for: cacheKey) {
+                detail = cached
+            }
+        }
         error = nil
-        do { detail = try await AdminAPI.supportThread(threadId) }
-        catch { self.error = zjErrorMessage(error) }
+        do { detail = try await AdminAPI.supportThread(threadId, cacheKey: cacheKey) }
+        catch { if detail == nil { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -138,7 +157,7 @@ struct AdminSupportThreadView: View {
     var body: some View {
         VStack(spacing: 0) {
             if model.loading && model.detail == nil {
-                ProgressView("Загрузка…").frame(maxHeight: .infinity)
+                AdmSupportThreadSkeleton()
             } else if let error = model.error, model.detail == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
@@ -192,8 +211,52 @@ struct AdminSupportThreadView: View {
         .confirmationDialog("Закрыть тикет?", isPresented: $confirmResolve, titleVisibility: .visible) {
             Button("Закрыть", role: .destructive) { Task { await model.resolve() } }
         } message: { Text("Пользователь сможет написать снова, и тикет откроется.") }
-        .task { await model.load() }
+        .task {
+            await model.load()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 4 * 1_000_000_000)
+                if Task.isCancelled { break }
+                if !model.sending { await model.load() }
+            }
+        }
         .refreshable { await model.load() }
+    }
+}
+
+/// Cold-load placeholder for a support thread: a few chat bubbles +
+/// a composer bar, shimmering. Matches the RN thread skeleton.
+private struct AdmSupportThreadSkeleton: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                bubble(width: 230, mine: false)
+                bubble(width: 180, mine: true)
+                bubble(width: 210, mine: false)
+                bubble(width: 140, mine: true)
+                bubble(width: 250, mine: false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding()
+            .shimmering()
+            HStack(spacing: 8) {
+                SkeletonBar(height: 40, cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color(.systemGray5))
+                    .frame(width: 44, height: 44)
+            }
+            .padding(.horizontal).padding(.vertical, 8)
+            .shimmering()
+        }
+    }
+
+    private func bubble(width: CGFloat, mine: Bool) -> some View {
+        HStack {
+            if mine { Spacer(minLength: 0) }
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.systemGray5))
+                .frame(width: width, height: 52)
+            if !mine { Spacer(minLength: 0) }
+        }
     }
 }
 

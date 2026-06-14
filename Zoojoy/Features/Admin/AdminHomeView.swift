@@ -5,9 +5,14 @@ final class AdminHomeViewModel: ObservableObject {
     @Published var stats: AdminStats?
     @Published var error: String?
 
+    private let cacheKey = "admin.stats"
+
     func load() async {
-        do { stats = try await AdminAPI.stats() }
-        catch { self.error = zjErrorMessage(error) }
+        if stats == nil, let cached: AdminStats = ResponseCache.shared.object(for: cacheKey) {
+            stats = cached
+        }
+        do { stats = try await AdminAPI.stats(cacheKey: cacheKey) }
+        catch { if stats == nil { self.error = zjErrorMessage(error) } }
     }
 }
 
@@ -24,6 +29,21 @@ struct AdminHomeView: View {
     }
     private var isStaff: Bool { me?.isStaff == true }
 
+    /// Dynamic menu subtitles driven by the live stats, mirroring the RN
+    /// tiles' `sub` (e.g. "3 ожидает" / "Все обработаны").
+    private var reportsSubtitle: String {
+        let n = model.stats?.pendingReports ?? 0
+        return n > 0 ? "\(n) ожидает" : "Все обработаны"
+    }
+    private var chatSubtitle: String {
+        let n = model.stats?.spamConvos ?? 0
+        return n > 0 ? "\(n) помечено спамом" : "Переписки"
+    }
+    private var usersSubtitle: String {
+        let n = model.stats?.bannedUsers ?? 0
+        return n > 0 ? "\(n) забанено" : "Управление аккаунтами"
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -39,11 +59,24 @@ struct AdminHomeView: View {
             }
             .navigationTitle("Админ-панель")
         }
-        .task { if isStaff, model.stats == nil { await model.load() } }
+        .task {
+            guard isStaff else { return }
+            await model.load()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30 * 1_000_000_000)
+                if Task.isCancelled { break }
+                await model.load()
+            }
+        }
     }
 
     private var panel: some View {
         List {
+            Section {
+                AdmRoleBanner(user: me)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+            }
+
             if let s = model.stats {
                 Section {
                     HStack(spacing: 10) {
@@ -57,13 +90,15 @@ struct AdminHomeView: View {
 
             Section("Модерация") {
                 AdmMenuRow("Жалобы", systemImage: "flag.fill", tint: .red,
+                           subtitle: reportsSubtitle,
                            badge: model.stats?.pendingReports ?? 0) { AdminReportsView() }
                 AdmMenuRow("AI-флаги", systemImage: "shield.lefthalf.filled", tint: .orange,
                            subtitle: "Автоматические срабатывания фильтра") { AdminFlagsView() }
                 AdmMenuRow("Монитор чатов", systemImage: "message.fill", tint: .green,
+                           subtitle: chatSubtitle,
                            badge: model.stats?.spamConvos ?? 0) { AdminChatMonitorView() }
                 AdmMenuRow("Пользователи", systemImage: "person.2.fill", tint: .indigo,
-                           subtitle: "Управление аккаунтами") {
+                           subtitle: usersSubtitle) {
                     AdminUsersView(meId: me?.id ?? -1)
                 }
             }
@@ -94,6 +129,33 @@ struct AdminHomeView: View {
             }
         }
         .refreshable { await model.load() }
+    }
+}
+
+/// Role banner at the top of the panel — mirrors the RN admin home's
+/// "Администратор / Модератор + email" card. The shared `User` carries
+/// no `is_superuser`, so the role label is staff-generic.
+private struct AdmRoleBanner: View {
+    let user: User?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "shield.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 48, height: 48)
+                .background(
+                    LinearGradient(colors: [.orange, .red], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Модератор").font(.body.weight(.bold))
+                if let email = user?.email, !email.isEmpty {
+                    Text(email).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
     }
 }
 

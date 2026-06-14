@@ -10,11 +10,14 @@ final class SheltersMapViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if pinned.isEmpty, let cached: [Shelter] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.shelters) {
+            pinned = cached.filter { $0.hasCoordinate }
+        }
         do {
             let all = try await SheltersAPI.listShelters()
             pinned = all.filter { $0.hasCoordinate }
         } catch {
-            self.error = zjErrorMessage(error)
+            if pinned.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }

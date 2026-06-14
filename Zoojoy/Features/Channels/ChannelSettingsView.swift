@@ -14,10 +14,14 @@ final class ChannelSettingsViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if channel == nil,
+           let cached: Channel = ResponseCache.shared.object(for: ChannelsAPI.channelCacheKey(slug)) {
+            channel = cached
+        }
         do {
             channel = try await ChannelsAPI.fetchChannel(slug: slug)
         } catch {
-            self.error = zjErrorMessage(error)
+            if channel == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -51,7 +55,13 @@ struct ChannelSettingsView: View {
     var body: some View {
         Group {
             if model.loading && model.channel == nil {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                List {
+                    Section {
+                        ForEach(0..<3, id: \.self) { _ in SkeletonRow(avatar: false, lines: 1) }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .shimmering()
             } else if let error = model.error, model.channel == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let channel = model.channel, !channel.canPost {
@@ -109,9 +119,12 @@ struct ChannelSettingsView: View {
                     }
                 }
 
-                if channel.discussionGroup != nil {
-                    Label("Группа обсуждения привязана", systemImage: "bubble.left.and.bubble.right.fill")
-                        .foregroundStyle(.secondary)
+                if let groupId = channel.discussionGroup {
+                    NavigationLink {
+                        ConversationView(conversationId: groupId)
+                    } label: {
+                        Label("Открыть обсуждение", systemImage: "bubble.left.and.bubble.right.fill")
+                    }
                 } else {
                     Button {
                         confirmCreateGroup = true

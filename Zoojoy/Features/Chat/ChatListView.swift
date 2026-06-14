@@ -21,15 +21,54 @@ final class ChatListViewModel: ObservableObject {
 
     private var pollTask: Task<Void, Never>?
 
+    /// Stable cache key for the conversation list. Cache-then-fresh: the
+    /// cached rows paint instantly on appear, then a network fetch
+    /// overwrites them.
+    private let cacheKey = "chat.conversations"
+
+    /// Local pin overlay — keyed by conversation id. The backend persists
+    /// pins (`is_pinned_for_me`) and sorts them first, but this overlay
+    /// keeps a toggle instant + sticky even if a refresh is mid-flight or
+    /// the pin call hasn't round-tripped yet. Stored as a comma-joined id
+    /// list in @AppStorage.
+    @AppStorage("chat.pinnedConversationIds") private var pinnedIdsRaw: String = ""
+
+    private var pinnedIds: Set<Int> {
+        get { Set(pinnedIdsRaw.split(separator: ",").compactMap { Int($0) }) }
+        set { pinnedIdsRaw = newValue.map(String.init).joined(separator: ",") }
+    }
+
+    func isPinned(_ convo: Conversation) -> Bool {
+        convo.isPinnedForMe || pinnedIds.contains(convo.id)
+    }
+
     func load() async {
+        // Cache-then-fresh: paint the cached rows instantly so a cold open
+        // shows real chats (no skeleton) when we've loaded before.
+        if conversations.isEmpty,
+           let cached: [Conversation] = ResponseCache.shared.list(for: cacheKey) {
+            conversations = cached
+            reconcilePins()
+        }
         if conversations.isEmpty { loading = true }
         error = nil
         do {
-            conversations = try await ChatAPI.listConversations()
+            conversations = try await ChatAPI.listConversations(cacheKey: cacheKey)
+            reconcilePins()
         } catch {
-            self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            if conversations.isEmpty {
+                self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            }
         }
         loading = false
+    }
+
+    /// Reconcile the local pin overlay with the server truth so a pin
+    /// un-pinned on another device doesn't linger here forever.
+    private func reconcilePins() {
+        var ids = pinnedIds
+        for c in conversations where c.isPinnedForMe { ids.insert(c.id) }
+        pinnedIds = ids
     }
 
     /// 10s background refresh, matching the RN list's refetchInterval.
@@ -56,11 +95,22 @@ final class ChatListViewModel: ObservableObject {
 
     var filtered: [Conversation] {
         let visible = conversations.filter { !$0.isSavedMessages }
+        let scoped: [Conversation]
         switch tab {
-        case .all: return visible
-        case .privateChats: return visible.filter { !$0.isGroup }
-        case .groups: return visible.filter { $0.isGroup }
+        case .all: scoped = visible
+        case .privateChats: scoped = visible.filter { !$0.isGroup }
+        case .groups: scoped = visible.filter { $0.isGroup }
         }
+        // Telegram-style: pinned float to the very top, then by recency.
+        // Stable sort keyed on the (pinned, recency) pair.
+        return scoped.enumerated().sorted { a, b in
+            let pa = isPinned(a.element), pb = isPinned(b.element)
+            if pa != pb { return pa }
+            let da = a.element.lastMessage?.createdAt ?? a.element.updatedAt ?? .distantPast
+            let db = b.element.lastMessage?.createdAt ?? b.element.updatedAt ?? .distantPast
+            if da != db { return da > db }
+            return a.offset < b.offset
+        }.map(\.element)
     }
 
     func count(for tab: Tab) -> Int {
@@ -72,18 +122,48 @@ final class ChatListViewModel: ObservableObject {
     }
 
     func togglePin(_ convo: Conversation) async {
-        let newValue = !convo.isPinnedForMe
+        let newValue = !isPinned(convo)
+        // Optimistic: flip both the model flag and the local overlay so
+        // the row jumps to/from the top immediately.
         if let i = conversations.firstIndex(where: { $0.id == convo.id }) {
             conversations[i].isPinnedForMe = newValue
         }
+        var ids = pinnedIds
+        if newValue { ids.insert(convo.id) } else { ids.remove(convo.id) }
+        pinnedIds = ids
         do { try await ChatAPI.pinConversation(convo.id, pinned: newValue) }
         catch { await load() }
     }
 
     func hide(_ convo: Conversation) async {
         conversations.removeAll { $0.id == convo.id }
+        var ids = pinnedIds; ids.remove(convo.id); pinnedIds = ids
         do { try await ChatAPI.hideConversation(convo.id) }
         catch { await load() }
+    }
+
+    /// Mute / unmute the peer (1:1 only — the backend has no group mute).
+    /// Optimistically flips the local flag; reverts on failure.
+    func toggleMute(_ convo: Conversation) async {
+        guard !convo.isGroup, let username = convo.otherUser?.username, !username.isEmpty else { return }
+        let optimistic = !(convo.otherUser?.isMutedByMe ?? false)
+        if let i = conversations.firstIndex(where: { $0.id == convo.id }) {
+            conversations[i].otherUser?.isMutedByMe = optimistic
+        }
+        do {
+            let muted = try await ChatAPI.toggleMute(username: username)
+            if let i = conversations.firstIndex(where: { $0.id == convo.id }) {
+                conversations[i].otherUser?.isMutedByMe = muted
+            }
+        } catch { await load() }
+    }
+
+    func canMute(_ convo: Conversation) -> Bool {
+        !convo.isGroup && (convo.otherUser?.username?.isEmpty == false)
+    }
+
+    func isMuted(_ convo: Conversation) -> Bool {
+        convo.otherUser?.isMutedByMe ?? false
     }
 
     func openSavedMessages() async -> Int? {
@@ -94,8 +174,16 @@ final class ChatListViewModel: ObservableObject {
 
 struct ChatListView: View {
     @StateObject private var model = ChatListViewModel()
+    @EnvironmentObject private var auth: AuthStore
     @State private var path: [Int] = []
     @State private var showNewGroup = false
+
+    /// The signed-in user's id — used to render a read-receipt mark on a
+    /// row whose last message is mine (matching the RN list).
+    private var meId: Int? {
+        if case let .signedIn(user) = auth.phase { return user.id }
+        return nil
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -129,7 +217,13 @@ struct ChatListView: View {
     @ViewBuilder
     private var content: some View {
         if model.loading && model.conversations.isEmpty {
-            ProgressView("Загрузка…")
+            ScrollView {
+                tabPicker
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                SkeletonList(count: 9, style: .row)
+            }
+            .scrollDisabled(true)
         } else if let error = model.error, model.conversations.isEmpty {
             ContentUnavailableView {
                 Label("Не удалось загрузить", systemImage: "wifi.exclamationmark")
@@ -155,27 +249,51 @@ struct ChatListView: View {
 
                 ForEach(model.filtered) { convo in
                     NavigationLink(value: convo.id) {
-                        ConversationRow(conversation: convo)
+                        ConversationRow(conversation: convo,
+                                        pinned: model.isPinned(convo),
+                                        muted: model.isMuted(convo),
+                                        meId: meId)
                     }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            Task { await model.hide(convo) }
-                        } label: { Label("Удалить", systemImage: "trash") }
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         Button {
                             Task { await model.togglePin(convo) }
                         } label: {
-                            Label(convo.isPinnedForMe ? "Открепить" : "Закрепить", systemImage: "pin")
+                            Label(model.isPinned(convo) ? "Открепить" : "Закрепить",
+                                  systemImage: model.isPinned(convo) ? "pin.slash" : "pin")
                         }
                         .tint(.orange)
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            Task { await model.hide(convo) }
+                        } label: { Label("Удалить", systemImage: "trash") }
+                        if model.canMute(convo) {
+                            Button {
+                                Task { await model.toggleMute(convo) }
+                            } label: {
+                                Label(model.isMuted(convo) ? "Включить" : "Без звука",
+                                      systemImage: model.isMuted(convo) ? "bell" : "bell.slash")
+                            }
+                            .tint(.indigo)
+                        }
+                    }
                 }
 
-                if model.conversations.filter({ !$0.isSavedMessages }).isEmpty && !model.loading {
-                    Text("Пока нет переписок")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 40)
-                        .listRowSeparator(.hidden)
+                if model.filtered.isEmpty && !model.loading {
+                    VStack(spacing: 6) {
+                        Image(systemName: "bubble.left.and.bubble.right")
+                            .font(.system(size: 34))
+                            .foregroundStyle(.tertiary)
+                        Text("Нет чатов")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                        Text("Здесь появятся ваши переписки")
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 40)
+                    .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.plain)
@@ -198,6 +316,16 @@ struct ChatListView: View {
 
 struct ConversationRow: View {
     let conversation: Conversation
+    var pinned: Bool = false
+    var muted: Bool = false
+    var meId: Int? = nil
+
+    /// True when the row's last message was sent by me — drives the
+    /// read-receipt mark (matching the RN chat list).
+    private var lastIsMine: Bool {
+        guard let sid = conversation.lastMessage?.sender?.id, let meId else { return false }
+        return sid == meId
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -215,10 +343,10 @@ struct ConversationRow: View {
                     Text(conversation.displayTitle)
                         .font(.headline)
                         .lineLimit(1)
-                    if conversation.isPinnedForMe {
-                        Image(systemName: "pin.fill")
+                    if muted {
+                        Image(systemName: "bell.slash.fill")
                             .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 Text(conversation.subtitle)
@@ -237,7 +365,15 @@ struct ConversationRow: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .frame(minWidth: 20, minHeight: 20)
-                        .background(Color.pink, in: Capsule())
+                        .background(muted ? Color.secondary : Color.pink, in: Capsule())
+                } else if lastIsMine, conversation.lastMessage?.isDeleted != true {
+                    Image(systemName: conversation.lastMessage?.isRead == true ? "checkmark.circle.fill" : "checkmark")
+                        .font(.caption2)
+                        .foregroundStyle(conversation.lastMessage?.isRead == true ? Color.blue : .secondary)
+                } else if pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
                 }
             }
         }

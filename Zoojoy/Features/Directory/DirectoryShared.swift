@@ -103,6 +103,26 @@ struct DirEmptyState: View {
     }
 }
 
+/// Cold-load placeholder for one directory / clinic card — logo square
+/// plus name / city / description lines. Wrap a column of these in
+/// `.shimmering()` and show it instead of a spinner on a cache-cold load.
+var dirCardSkeleton: some View {
+    HStack(alignment: .top, spacing: 12) {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(Color(.systemGray5)).frame(width: 48, height: 48)
+        VStack(alignment: .leading, spacing: 7) {
+            SkeletonBar(width: 140, height: 14)
+            SkeletonBar(width: 80, height: 11)
+            SkeletonBar(height: 11)
+            SkeletonBar(width: 180, height: 11)
+        }
+        Spacer(minLength: 0)
+    }
+    .padding(12)
+    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
+}
+
 /// Renders an article's HTML body into an `AttributedString`. Uses the
 /// system NSAttributedString HTML importer (no WebView). On failure it
 /// strips tags into readable plain text so the reader never goes blank.

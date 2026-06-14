@@ -8,6 +8,7 @@ import PhotosUI
 struct ConversationView: View {
     @StateObject private var model: ConversationViewModel
     @EnvironmentObject private var auth: AuthStore
+    @Environment(\.dismiss) private var dismiss
 
     @State private var photoItem: PhotosPickerItem?
     @State private var showCircleRecorder = false
@@ -22,7 +23,13 @@ struct ConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             messageList
-            composerBar
+            if model.isIncomingRequest {
+                incomingRequestBar
+            } else if model.isOutgoingRequest {
+                outgoingRequestStrip
+            } else {
+                composerBar
+            }
         }
         .navigationTitle(model.headerTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -81,7 +88,7 @@ struct ConversationView: View {
             ScrollView {
                 LazyVStack(spacing: 4) {
                     if model.loading && model.messages.isEmpty {
-                        ProgressView().padding(.top, 40)
+                        MessageSkeletonList()
                     } else if model.messages.isEmpty {
                         emptyState
                     }
@@ -132,6 +139,60 @@ struct ConversationView: View {
                 .font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(.top, 60)
+    }
+
+    // MARK: - Message-request banners
+
+    /// Shown to the recipient of a pending request — Accept / Decline.
+    /// Declining pops the screen; the composer is hidden until accepted.
+    private var incomingRequestBar: some View {
+        VStack(spacing: 12) {
+            Text("\(model.headerTitle) хочет начать переписку")
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button {
+                    Task { if await model.declineRequest() { dismiss() } }
+                } label: {
+                    Text("Отклонить")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(model.requestBusy)
+
+                Button {
+                    model.acceptRequest()
+                } label: {
+                    Text("Принять")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color.pink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(model.requestBusy)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(.bar)
+    }
+
+    /// Shown to the initiator of a pending request — passive waiting state.
+    private var outgoingRequestStrip: some View {
+        Text("⏳ Запрос на переписку отправлен. Дождитесь подтверждения.")
+            .font(.subheadline)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
+            .background(.bar)
     }
 
     // MARK: - Composer
@@ -267,5 +328,36 @@ struct ConversationView: View {
             model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
             photoItem = nil
         }
+    }
+}
+
+// MARK: - Cold-load skeleton
+
+/// Chat-bubble skeleton shown only on a cold open (no cached thread).
+/// Alternating left/right capsules of varied widths read as a half-loaded
+/// conversation instead of a blank spinner.
+private struct MessageSkeletonList: View {
+    private let rows: [(mine: Bool, width: CGFloat)] = [
+        (false, 180), (false, 120), (true, 150), (false, 210),
+        (true, 90), (true, 170), (false, 140), (true, 110),
+    ]
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(rows.indices, id: \.self) { i in
+                let row = rows[i]
+                HStack {
+                    if row.mine { Spacer(minLength: 60) }
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color(.systemGray5))
+                        .frame(width: row.width, height: 34)
+                    if !row.mine { Spacer(minLength: 60) }
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 16)
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }

@@ -12,10 +12,14 @@ final class ChannelSubscribersViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if subscribers.isEmpty,
+           let cached: [ChannelSubscriber] = ResponseCache.shared.list(for: ChannelsAPI.subscribersCacheKey(slug)) {
+            subscribers = cached
+        }
         do {
             subscribers = try await ChannelsAPI.fetchChannelSubscribers(slug: slug)
         } catch {
-            self.error = zjErrorMessage(error)
+            if subscribers.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -35,7 +39,7 @@ struct ChannelSubscribersView: View {
     var body: some View {
         Group {
             if model.loading && model.subscribers.isEmpty {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView { SkeletonList(count: 8, style: .row).padding(.top, 4) }
             } else if let error = model.error, model.subscribers.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.subscribers.isEmpty {
@@ -44,7 +48,11 @@ struct ChannelSubscribersView: View {
                                        description: nil)
             } else {
                 List(model.subscribers) { sub in
-                    SubscriberRow(subscriber: sub)
+                    NavigationLink {
+                        UserProfileView(username: sub.username)
+                    } label: {
+                        SubscriberRow(subscriber: sub)
+                    }
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
@@ -68,17 +76,22 @@ struct SubscriberRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            avatar
-                .frame(width: 46, height: 46)
-                .clipShape(Circle())
+            SocRingedAvatar(url: subscriber.avatarURL,
+                            initials: String(subscriber.name.prefix(1)).uppercased(),
+                            size: 46,
+                            ring: subscriber.profileRing ?? "none")
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(subscriber.name)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
-                    if let emoji = subscriber.emojiStatus, !emoji.isEmpty,
-                       subscriber.emojiStatusIcon?.iconURL == nil {
+                    if let iconURL = subscriber.emojiStatusIcon?.iconURL {
+                        AsyncImage(url: iconURL) { image in
+                            image.resizable().scaledToFit()
+                        } placeholder: { Color.clear }
+                        .frame(width: 15, height: 15)
+                    } else if let emoji = subscriber.emojiStatus, !emoji.isEmpty {
                         Text(emoji).font(.subheadline)
                     }
                     if subscriber.hasVerifiedTick {
@@ -102,30 +115,7 @@ struct SubscriberRow: View {
             }
 
             Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
-    }
-
-    @ViewBuilder
-    private var avatar: some View {
-        if let url = subscriber.avatarURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: { fallback }
-        } else {
-            fallback
-        }
-    }
-
-    private var fallback: some View {
-        ZStack {
-            Color(red: 1.0, green: 0.55, blue: 0.38)
-            Text(String(subscriber.name.prefix(1)).uppercased())
-                .font(.headline)
-                .foregroundStyle(.white)
-        }
     }
 }

@@ -7,10 +7,18 @@ final class LostPetsViewModel: ObservableObject {
     @Published var error: String?
     @Published var city: String?   // nil == all cities
 
+    /// Only the all-cities default is cached for instant cold paint.
+    private var cacheKey: String { "lostpets." + (city ?? "all") }
+
     func load() async {
         loading = true; error = nil
-        do { reports = try await AnimalsAPI.listLostPets(city: city) }
-        catch { self.error = zjErrorMessage(error) }
+        if reports.isEmpty, let cached: [LostPetReport] = ResponseCache.shared.list(for: cacheKey) {
+            reports = cached
+        }
+        do {
+            reports = try await APIClient.shared.requestListCached(
+                "lost-pets/", query: ["city": city], cacheKey: cacheKey)
+        } catch { if reports.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -28,8 +36,8 @@ struct LostAnimalsView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.loading && model.reports.isEmpty {
-                    ProgressView("Загрузка…")
+                if model.reports.isEmpty && model.loading {
+                    ScrollView { SkeletonList(count: 6, style: .card) }
                 } else if let error = model.error, model.reports.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.reports.isEmpty {

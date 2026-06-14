@@ -4,48 +4,53 @@ import Foundation
 /// extra fields the detail page needs. Mirrors the RN `AnimalDetail`
 /// interface. Decoded with the global `.convertFromSnakeCase` strategy
 /// so properties stay camelCase.
+///
+/// Decoding is deliberately defensive: only `id`/`slug` are required, and
+/// every other field carries a default so a leaner-than-expected payload
+/// (or one field arriving in an unexpected type) never blanks out the
+/// detail screen.
 struct AnimalDetail: Codable, Identifiable, Equatable {
     let id: Int
     let slug: String
-    let title: String
-    let species: Species
-    let breed: String
-    let ageMonths: Int?
-    let gender: String
-    let listingType: ListingType
-    let price: Double?
-    let status: String
-    let city: String
-    let isVaccinated: Bool
-    let isSterilized: Bool
-    let viewsCount: Int
-    let primaryImage: String?
-    let isSaved: Bool
-    let owner: Animal.Owner
-    let createdAt: Date
-    let description: String
-    let specialNeeds: String
+    var title: String = ""
+    var species: Species = .other
+    var breed: String = ""
+    var ageMonths: Int? = nil
+    var gender: String = ""
+    var listingType: ListingType = .adoption
+    var price: Double? = nil
+    var status: String = ""
+    var city: String = ""
+    var isVaccinated: Bool = false
+    var isSterilized: Bool = false
+    var viewsCount: Int = 0
+    var primaryImage: String? = nil
+    var isSaved: Bool = false
+    var owner: Animal.Owner = .init(id: 0, displayName: "", avatarUrl: nil)
+    var createdAt: Date? = nil
+    var description: String = ""
+    var specialNeeds: String = ""
 
-    let images: [AnimalImage]
-    let updatedAt: Date?
-    let shelter: Shelter?
-    let interestedChatsCount: Int?
+    var images: [AnimalImage] = []
+    var updatedAt: Date? = nil
+    var shelter: Shelter? = nil
+    var interestedChatsCount: Int? = nil
     /// Active lost-pet report inlined on the detail payload when the
     /// pet is currently flagged lost. Drives the amber alert card.
-    let lostReport: LostPetReport?
+    var lostReport: LostPetReport? = nil
 
     struct AnimalImage: Codable, Equatable, Identifiable {
         let id: Int
-        let imageUrl: String
-        let isPrimary: Bool
-        var url: URL? { URL(string: imageUrl) }
+        var imageUrl: String = ""
+        var isPrimary: Bool = false
+        var url: URL? { imageUrl.isEmpty ? nil : URL(string: imageUrl) }
     }
 
     struct Shelter: Codable, Equatable {
         let id: Int
-        let slug: String
-        let name: String
-        let isVerified: Bool
+        var slug: String = ""
+        var name: String = ""
+        var isVerified: Bool = false
     }
 
     var imageURL: URL? { primaryImage.flatMap(URL.init(string:)) }
@@ -77,7 +82,7 @@ enum DiaryKind: String, Codable, CaseIterable {
     case vaccine, vet, weight, feeding, behavior, milestone, note
 
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = DiaryKind(rawValue: raw) ?? .note
     }
 
@@ -108,22 +113,22 @@ enum DiaryKind: String, Codable, CaseIterable {
 
 struct PetDiaryEntry: Codable, Identifiable, Equatable {
     let id: Int
-    let kind: DiaryKind
-    let kindLabel: String
-    let title: String
-    let body: String
-    let photoUrl: String?
-    let author: Author?
-    let happenedAt: Date
-    let nextReminderAt: Date?
-    let createdAt: Date
-    let updatedAt: Date?
+    var kind: DiaryKind = .note
+    var kindLabel: String = ""
+    var title: String = ""
+    var body: String = ""
+    var photoUrl: String? = nil
+    var author: Author? = nil
+    var happenedAt: Date = .distantPast
+    var nextReminderAt: Date? = nil
+    var createdAt: Date? = nil
+    var updatedAt: Date? = nil
 
     struct Author: Codable, Equatable {
         let id: Int
-        let username: String?
-        let displayName: String?
-        let avatarUrl: String?
+        var username: String? = nil
+        var displayName: String? = nil
+        var avatarUrl: String? = nil
     }
 
     var photoURL: URL? { photoUrl.flatMap(URL.init(string:)) }
@@ -134,42 +139,42 @@ struct PetDiaryEntry: Codable, Identifiable, Equatable {
 enum LostPetStatus: String, Codable {
     case active, found, cancelled
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = LostPetStatus(rawValue: raw) ?? .active
     }
 }
 
 struct LostPetReport: Codable, Identifiable, Equatable {
     let id: Int
-    let animal: LostAnimal
-    let reporter: Reporter?
-    let status: LostPetStatus
-    let lastSeenLabel: String
-    let lastSeenLat: Double?
-    let lastSeenLon: Double?
-    let lastSeenAt: Date?
-    let notes: String
-    let contact: String
-    let rewardSum: Double
-    let photoUrl: String?
-    let notifiedCount: Int
-    let createdAt: Date
-    let resolvedAt: Date?
+    var animal: LostAnimal = .init(id: 0)
+    var reporter: Reporter? = nil
+    var status: LostPetStatus = .active
+    var lastSeenLabel: String = ""
+    var lastSeenLat: Double? = nil
+    var lastSeenLon: Double? = nil
+    var lastSeenAt: Date? = nil
+    var notes: String = ""
+    var contact: String = ""
+    var rewardSum: Double = 0
+    var photoUrl: String? = nil
+    var notifiedCount: Int = 0
+    var createdAt: Date = .distantPast
+    var resolvedAt: Date? = nil
 
     struct LostAnimal: Codable, Equatable {
         let id: Int
-        let slug: String
-        let title: String
-        let species: String
-        let city: String
-        let primaryImageUrl: String?
+        var slug: String = ""
+        var title: String = ""
+        var species: String = ""
+        var city: String = ""
+        var primaryImageUrl: String? = nil
     }
 
     struct Reporter: Codable, Equatable {
         let id: Int
-        let username: String?
-        let displayName: String?
-        let avatarUrl: String?
+        var username: String? = nil
+        var displayName: String? = nil
+        var avatarUrl: String? = nil
     }
 
     var photoURL: URL? {
@@ -182,7 +187,7 @@ struct LostPetReport: Codable, Identifiable, Equatable {
 enum AdoptionPenalty: String, Codable {
     case green, yellow, orange, red
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = AdoptionPenalty(rawValue: raw) ?? .green
     }
     var label: String {
@@ -206,7 +211,7 @@ enum AdoptionPenalty: String, Codable {
 enum AdoptionStatus: String, Codable {
     case active, completed, abandoned
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = AdoptionStatus(rawValue: raw) ?? .active
     }
 }
@@ -214,75 +219,75 @@ enum AdoptionStatus: String, Codable {
 enum RecordingMode: String, Codable {
     case normal, selfie, gallery
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = RecordingMode(rawValue: raw) ?? .normal
     }
 }
 
 struct AdoptionDealUser: Codable, Equatable, Identifiable {
     let id: Int
-    let username: String
-    let displayName: String
-    let avatarUrl: String?
-    let verifiedTier: String?
+    var username: String = ""
+    var displayName: String = ""
+    var avatarUrl: String? = nil
+    var verifiedTier: String? = nil
 
     var name: String { displayName.isEmpty ? username : displayName }
 }
 
 struct AdoptionReport: Codable, Identifiable, Equatable {
     let id: Int
-    let videoUrl: String?
-    let caption: String
-    let recordingMode: RecordingMode
-    let isLiveRecorded: Bool
-    let aiPetVisible: Bool?
-    let aiOwnerVisible: Bool?
-    let aiSafetyOk: Bool?
-    let aiSummary: String
-    let aiFramesChecked: Int
-    let createdAt: Date
+    var videoUrl: String? = nil
+    var caption: String = ""
+    var recordingMode: RecordingMode = .normal
+    var isLiveRecorded: Bool = false
+    var aiPetVisible: Bool? = nil
+    var aiOwnerVisible: Bool? = nil
+    var aiSafetyOk: Bool? = nil
+    var aiSummary: String = ""
+    var aiFramesChecked: Int = 0
+    var createdAt: Date = .distantPast
 
     var videoURL: URL? { videoUrl.flatMap(URL.init(string:)) }
 }
 
 struct AdoptionConcern: Codable, Identifiable, Equatable {
     let id: Int
-    let raisedBy: AdoptionDealUser
-    let reason: String
-    let resolved: Bool
-    let createdAt: Date
+    var raisedBy: AdoptionDealUser = .init(id: 0)
+    var reason: String = ""
+    var resolved: Bool = false
+    var createdAt: Date = .distantPast
 }
 
 struct AdoptionDeal: Codable, Identifiable, Equatable {
     let id: Int
-    let animal: DealAnimal
-    let giver: AdoptionDealUser
-    let receiver: AdoptionDealUser
-    let status: AdoptionStatus
-    let penaltyLevel: AdoptionPenalty
-    let startedAt: Date
-    let lastReportAt: Date?
-    let completedAt: Date?
-    let vacationUntil: Date?
-    let vacationUsed: Bool
-    let reportsCount: Int
-    let daysSinceLastReport: Int
-    let isOnVacation: Bool
-    let lastReport: AdoptionReport?
+    var animal: DealAnimal = .init(id: 0)
+    var giver: AdoptionDealUser = .init(id: 0)
+    var receiver: AdoptionDealUser = .init(id: 0)
+    var status: AdoptionStatus = .active
+    var penaltyLevel: AdoptionPenalty = .green
+    var startedAt: Date = .distantPast
+    var lastReportAt: Date? = nil
+    var completedAt: Date? = nil
+    var vacationUntil: Date? = nil
+    var vacationUsed: Bool = false
+    var reportsCount: Int = 0
+    var daysSinceLastReport: Int = 0
+    var isOnVacation: Bool = false
+    var lastReport: AdoptionReport? = nil
 
     struct DealAnimal: Codable, Equatable {
         let id: Int
-        let slug: String
-        let title: String
-        let primaryImageUrl: String?
+        var slug: String = ""
+        var title: String = ""
+        var primaryImageUrl: String? = nil
         var imageURL: URL? { primaryImageUrl.flatMap(URL.init(string:)) }
     }
 }
 
 struct AdoptionDealDetail: Codable, Equatable {
-    let deal: AdoptionDeal
-    let reports: [AdoptionReport]
-    let concerns: [AdoptionConcern]
+    var deal: AdoptionDeal = .init(id: 0)
+    var reports: [AdoptionReport] = []
+    var concerns: [AdoptionConcern] = []
 }
 
 /// `markAdoptionComplete` returns either a deal or `{ awaiting: ... }`.
@@ -316,7 +321,7 @@ enum AdoptionRequestStatus: String, Codable {
     case infoRequired = "info_required"
 
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = AdoptionRequestStatus(rawValue: raw) ?? .pending
     }
 
@@ -336,89 +341,89 @@ enum AdoptionRequestStatus: String, Codable {
 
 struct AdoptionParty: Codable, Equatable, Identifiable {
     let id: Int
-    let username: String
-    let displayName: String
-    let avatarUrl: String?
-    let verifiedTier: String?
-    let dateJoined: Date?
-    let pawsBalance: Int?
+    var username: String = ""
+    var displayName: String = ""
+    var avatarUrl: String? = nil
+    var verifiedTier: String? = nil
+    var dateJoined: Date? = nil
+    var pawsBalance: Int? = nil
 
     var name: String { displayName.isEmpty ? username : displayName }
 }
 
 struct AdoptionAnimalSummary: Codable, Equatable {
     let id: Int
-    let slug: String
-    let title: String
-    let species: String
-    let primaryImageUrl: String?
+    var slug: String = ""
+    var title: String = ""
+    var species: String = ""
+    var primaryImageUrl: String? = nil
     var imageURL: URL? { primaryImageUrl.flatMap(URL.init(string:)) }
 }
 
 struct AdopterTrust: Codable, Equatable {
-    let completedDeals: Int
-    let activeDeals: Int
-    let abandonedDeals: Int
-    let isBlacklisted: Bool
+    var completedDeals: Int = 0
+    var activeDeals: Int = 0
+    var abandonedDeals: Int = 0
+    var isBlacklisted: Bool = false
 }
 
 struct AgreementObligation: Codable, Equatable, Identifiable {
     let key: String
-    let label: String
-    let confirmed: Bool?
+    var label: String = ""
+    var confirmed: Bool? = nil
     var id: String { key }
 }
 
 struct AdoptionAgreement: Codable, Equatable, Identifiable {
     let id: Int
-    let pdfUrl: String?
-    let signatureUrl: String?
-    let rulesVersion: String
-    let rulesTextRu: String
-    let rulesTextEn: String
-    let rulesTextUz: String
-    let obligationsJson: [AgreementObligation]
-    let ownerSignedAt: Date?
-    let createdAt: Date
+    var pdfUrl: String? = nil
+    var signatureUrl: String? = nil
+    var rulesVersion: String = ""
+    var rulesTextRu: String = ""
+    var rulesTextEn: String = ""
+    var rulesTextUz: String = ""
+    var obligationsJson: [AgreementObligation] = []
+    var ownerSignedAt: Date? = nil
+    var createdAt: Date? = nil
 
     var pdfURL: URL? { pdfUrl.flatMap(URL.init(string:)) }
 }
 
 struct AgreementContextAnimal: Codable, Equatable {
     let id: Int
-    let slug: String
-    let title: String
-    let species: String
-    let primaryImageUrl: String?
-    let gender: String
-    let owner: AdoptionParty
+    var slug: String = ""
+    var title: String = ""
+    var species: String = ""
+    var primaryImageUrl: String? = nil
+    var gender: String = ""
+    var owner: AdoptionParty = .init(id: 0)
     var imageURL: URL? { primaryImageUrl.flatMap(URL.init(string:)) }
 }
 
 struct AgreementContext: Codable, Equatable {
-    let animal: AgreementContextAnimal
-    let rulesVersion: String
-    let rulesTextRu: String
-    let rulesTextEn: String
-    let rulesTextUz: String
-    let obligations: [AgreementObligation]
-    let coolingOffHours: Int
+    var animal: AgreementContextAnimal = .init(id: 0)
+    var rulesVersion: String = ""
+    var rulesTextRu: String = ""
+    var rulesTextEn: String = ""
+    var rulesTextUz: String = ""
+    var obligations: [AgreementObligation] = []
+    var coolingOffHours: Int = 0
 }
 
 struct AdoptionRequest: Codable, Identifiable, Equatable {
     let id: Int
-    let animal: AdoptionAnimalSummary
-    let requester: AdoptionParty
-    let owner: AdoptionParty
-    let status: AdoptionRequestStatus
-    let introMessage: String
-    let ownerReplyNote: String
-    let createdAt: Date
-    let ownerRepliedAt: Date?
-    let signedAt: Date?
-    let revokedAt: Date?
-    let inCoolingOff: Bool
-    let agreement: AdoptionAgreement?
-    let adopterTrust: AdopterTrust
-    let agreementContext: AgreementContext?
+    var animal: AdoptionAnimalSummary = .init(id: 0)
+    var requester: AdoptionParty = .init(id: 0)
+    var owner: AdoptionParty = .init(id: 0)
+    var status: AdoptionRequestStatus = .pending
+    var introMessage: String = ""
+    var ownerReplyNote: String = ""
+    var createdAt: Date? = nil
+    var ownerRepliedAt: Date? = nil
+    var signedAt: Date? = nil
+    var revokedAt: Date? = nil
+    var inCoolingOff: Bool = false
+    var agreement: AdoptionAgreement? = nil
+    var adopterTrust: AdopterTrust = .init()
+    var agreementContext: AgreementContext? = nil
 }

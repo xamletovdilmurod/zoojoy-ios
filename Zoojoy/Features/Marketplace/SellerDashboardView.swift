@@ -10,18 +10,31 @@ final class SellerDashboardViewModel: ObservableObject {
     /// on 403 (not a seller) vs 404 (endpoint missing) vs generic.
     @Published var errorStatus: Int?
 
+    private let cacheKey = "marketplace.dashboard"
+    private let analyticsKey = "marketplace.analytics"
+
     func load() async {
         loading = true
         error = nil
         errorStatus = nil
+        if dashboard == nil, let cached: SellerDashboard = ResponseCache.shared.object(for: cacheKey) {
+            dashboard = cached
+        }
+        if analytics == nil, let cached: SellerAnalytics = ResponseCache.shared.object(for: analyticsKey) {
+            analytics = cached
+        }
         do {
-            dashboard = try await MarketplaceAPI.getSellerDashboard()
+            dashboard = try await MarketplaceAPI.getSellerDashboardCached(cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
-            self.errorStatus = mktStatus(error)
+            if dashboard == nil {
+                self.error = zjErrorMessage(error)
+                self.errorStatus = mktStatus(error)
+            }
         }
         // Analytics is best-effort — a failure here never blocks the page.
-        analytics = try? await MarketplaceAPI.getSellerAnalytics()
+        if let fresh = try? await MarketplaceAPI.getSellerAnalyticsCached(cacheKey: analyticsKey) {
+            analytics = fresh
+        }
         loading = false
     }
 }
@@ -35,7 +48,7 @@ struct SellerDashboardView: View {
             if let d = model.dashboard {
                 content(d)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                skeleton
             } else if model.errorStatus == 403 {
                 notSellerState
             } else if model.error != nil {
@@ -112,6 +125,35 @@ struct SellerDashboardView: View {
         }
         .background(Color(.systemGroupedBackground))
         .refreshable { await model.load() }
+    }
+
+    private var skeleton: some View {
+        let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Rectangle().fill(Color(.systemGray5)).frame(height: 130)
+                HStack(spacing: 8) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        SkeletonBar(height: 64, cornerRadius: 16)
+                    }
+                }
+                .padding(.horizontal, 16)
+                LazyVGrid(columns: cols, spacing: 8) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        SkeletonBar(height: 96, cornerRadius: 16)
+                    }
+                }
+                .padding(.horizontal, 16)
+                VStack(spacing: 8) {
+                    ForEach(0..<3, id: \.self) { _ in SkeletonCard() }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.bottom, 24)
+        }
+        .background(Color(.systemGroupedBackground))
+        .shimmering()
+        .disabled(true)
     }
 
     private func hero(_ seller: SellerDetail) -> some View {

@@ -10,6 +10,13 @@ final class PawsViewModel: ObservableObject {
 
     func load() async {
         loading = true; error = nil
+        if me == nil, let cached: PawsMe = ResponseCache.shared.object(for: ProfileCacheKey.pawsMe) {
+            me = cached
+        }
+        if history.isEmpty, let page: PawsHistory = ResponseCache.shared.object(for: ProfileCacheKey.pawsHistory) {
+            history = page.results
+            total = page.total
+        }
         async let meCall = ProfileAPI.getMyPaws()
         async let historyCall = ProfileAPI.getMyPawsHistory(page: 1)
         do {
@@ -18,7 +25,7 @@ final class PawsViewModel: ObservableObject {
             history = page.results
             total = page.total
         } catch {
-            self.error = zjErrorMessage(error)
+            if me == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -40,7 +47,7 @@ struct PawsView: View {
     var body: some View {
         ScrollView {
             if model.loading && model.me == nil {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, minHeight: 300)
+                PawsSkeleton()
             } else if let error = model.error, model.me == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }.frame(minHeight: 300)
             } else {
@@ -150,6 +157,46 @@ struct PawsView: View {
                 }
             }
         }
+    }
+}
+
+/// Cold-load placeholder for the Paws screen — balance card, tier card,
+/// earn-guide rows, and a few history rows so the layout doesn't pop.
+private struct PawsSkeleton: View {
+    var body: some View {
+        VStack(spacing: 18) {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(profileSkeletonFill).frame(height: 150)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(profileSkeletonFill).frame(height: 92)
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonBar(width: 150, height: 12)
+                VStack(spacing: 14) {
+                    ForEach(0..<5, id: \.self) { _ in
+                        HStack {
+                            SkeletonBar(width: 160, height: 14)
+                            Spacer()
+                            SkeletonBar(width: 36, height: 14)
+                        }
+                    }
+                }
+                .padding(16)
+                .background(Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonBar(width: 90, height: 12)
+                VStack(spacing: 0) {
+                    ForEach(0..<3, id: \.self) { _ in SkeletonRow(avatar: true, lines: 2) }
+                }
+                .padding(.horizontal, 12)
+                .background(Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+        .padding()
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }
 

@@ -71,7 +71,9 @@ struct SearchView: View {
                     Section { LoadFailureView(message: error) { model.queryChanged() } }
                 } else if model.fetching && model.results.isEmpty {
                     Section {
-                        HStack { Spacer(); ProgressView().tint(SocPalette.coral); Spacer() }
+                        SkeletonList(count: 6, style: .row)
+                            .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                            .listRowBackground(Color.clear)
                     }
                 } else if nothing {
                     nothingFound

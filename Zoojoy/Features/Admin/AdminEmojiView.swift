@@ -6,10 +6,15 @@ final class AdminEmojiViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
+    private let cacheKey = "admin.emojis"
+
     func load() async {
         loading = true; error = nil
-        do { emojis = try await AdminAPI.listAnimatedEmojis() }
-        catch { self.error = zjErrorMessage(error) }
+        if emojis.isEmpty, let cached: [AdminEmoji] = ResponseCache.shared.list(for: cacheKey) {
+            emojis = cached
+        }
+        do { emojis = try await AdminAPI.listAnimatedEmojis(cacheKey: cacheKey) }
+        catch { if emojis.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 }
@@ -26,7 +31,17 @@ struct AdminEmojiView: View {
     var body: some View {
         Group {
             if model.loading && model.emojis.isEmpty {
-                ProgressView("Загрузка…")
+                ScrollView {
+                    LazyVGrid(columns: grid, spacing: 12) {
+                        ForEach(0..<12, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 14)
+                                .fill(Color(.systemGray5))
+                                .frame(width: 84, height: 84)
+                        }
+                    }
+                    .padding()
+                    .shimmering()
+                }
             } else if let error = model.error, model.emojis.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.emojis.isEmpty {

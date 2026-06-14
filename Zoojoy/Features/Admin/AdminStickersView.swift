@@ -12,20 +12,33 @@ final class AdminStickersViewModel: ObservableObject {
     @Published var creating = false
     @Published var error: String?
 
+    private let packsKey = "admin.stickers.packs"
+    private func detailKey(_ slug: String) -> String { "admin.stickers.pack.\(slug)" }
+
     func loadPacks() async {
         loadingPacks = true; error = nil
-        do {
-            packs = try await AdminAPI.listStickerPacks()
+        if packs.isEmpty, let cached: [AdminStickerPack] = ResponseCache.shared.list(for: packsKey) {
+            packs = cached
             if activeSlug == nil, let first = packs.first { await select(first.slug) }
-        } catch { self.error = zjErrorMessage(error) }
+        }
+        do {
+            packs = try await AdminAPI.listStickerPacks(cacheKey: packsKey)
+            if activeSlug == nil, let first = packs.first { await select(first.slug) }
+        } catch { if packs.isEmpty { self.error = zjErrorMessage(error) } }
         loadingPacks = false
     }
 
     func select(_ slug: String) async {
+        let switching = activeSlug != slug
         activeSlug = slug
+        let key = detailKey(slug)
+        if switching { detail = nil }
+        if detail == nil, let cached: AdminStickerPackDetail = ResponseCache.shared.object(for: key) {
+            detail = cached
+        }
         loadingDetail = true
-        do { detail = try await AdminAPI.stickerPack(slug: slug) }
-        catch { self.error = zjErrorMessage(error) }
+        do { detail = try await AdminAPI.stickerPack(slug: slug, cacheKey: key) }
+        catch { if detail == nil { self.error = zjErrorMessage(error) } }
         loadingDetail = false
     }
 
@@ -92,8 +105,9 @@ struct AdminStickersView: View {
                         if model.loadingDetail && model.detail == nil {
                             ForEach(0..<8, id: \.self) { _ in
                                 RoundedRectangle(cornerRadius: 14)
-                                    .fill(Color(.secondarySystemBackground))
+                                    .fill(Color(.systemGray5))
                                     .frame(width: 88, height: 88)
+                                    .shimmering()
                             }
                         }
                         ForEach(model.detail?.stickers ?? []) { sticker in

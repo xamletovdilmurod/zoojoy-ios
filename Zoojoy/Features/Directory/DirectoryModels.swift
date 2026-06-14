@@ -10,10 +10,10 @@ import Foundation
 /// One emoji tile on the directory landing screen.
 struct DirectoryCategory: Decodable, Identifiable {
     let value: String
-    let label: String
-    let emoji: String
-    let sub: String
-    let count: Int
+    var label: String = ""
+    var emoji: String = ""
+    var sub: String = ""
+    var count: Int = 0
 
     var id: String { value }
 }
@@ -21,47 +21,47 @@ struct DirectoryCategory: Decodable, Identifiable {
 /// Compact directory entry shown in category / 24-7 lists.
 struct DirectoryCard: Decodable, Identifiable {
     let id: Int
-    let slug: String
-    let category: String
-    let name: String
-    let city: String
-    let isVerified: Bool
-    let isEmergency: Bool
-    let logoUrl: String
-    let description: String
+    var slug: String = ""
+    var category: String = ""
+    var name: String = ""
+    var city: String = ""
+    var isVerified: Bool = false
+    var isEmergency: Bool = false
+    var logoUrl: String = ""
+    var description: String = ""
 }
 
 /// A phone number with an optional moderator-supplied eyebrow
 /// ("регистратура", "WhatsApp", "экстренная"). Empty string when untagged.
 struct DirectoryPhone: Decodable, Hashable {
     let number: String
-    let label: String
+    var label: String = ""
 }
 
 /// Full directory entry shown on the detail screen.
 struct DirectoryDetail: Decodable, Identifiable {
     let id: Int
-    let slug: String
-    let category: String
-    let name: String
-    let city: String
-    let isVerified: Bool
-    let isEmergency: Bool
-    let logoUrl: String
-    let description: String
+    var slug: String = ""
+    var category: String = ""
+    var name: String = ""
+    var city: String = ""
+    var isVerified: Bool = false
+    var isEmergency: Bool = false
+    var logoUrl: String = ""
+    var description: String = ""
 
-    let address: String
-    let hoursText: String
+    var address: String = ""
+    var hoursText: String = ""
     /// New shape — one chip per row on the detail screen.
-    let phones: [DirectoryPhone]
+    var phones: [DirectoryPhone] = []
     /// Back-compat single number kept for older deploys.
-    let phone: String
-    let telegram: String
-    let instagram: String
-    let facebook: String
-    let website: String
-    let channelUrl: String
-    let coverUrl: String
+    var phone: String = ""
+    var telegram: String = ""
+    var instagram: String = ""
+    var facebook: String = ""
+    var website: String = ""
+    var channelUrl: String = ""
+    var coverUrl: String = ""
 
     /// Prefer the new `phones[]` array; fall back to the legacy single
     /// `phone` string so we don't break on older deploys.
@@ -138,8 +138,8 @@ let dirSubmitCategories: [(value: String, label: String)] = [
 /// Result of submitting a new directory entry.
 struct DirectorySubmitResult: Decodable {
     let id: Int
-    let slug: String
-    let status: String
+    var slug: String = ""
+    var status: String = ""
 }
 
 // MARK: - Articles
@@ -147,37 +147,37 @@ struct DirectorySubmitResult: Decodable {
 /// Blog card shown in the list.
 struct ArticleCard: Decodable, Identifiable {
     let id: Int
-    let slug: String
-    let category: String
-    let categoryLabel: String
-    let title: String
-    let summary: String
-    let coverUrl: String?
-    let readMinutes: Int
-    let viewCount: Int
-    let isFeatured: Bool
-    let publishedAt: Date?
-    let authorName: String?
+    var slug: String = ""
+    var category: String = ""
+    var categoryLabel: String = ""
+    var title: String = ""
+    var summary: String = ""
+    var coverUrl: String? = nil
+    var readMinutes: Int = 0
+    var viewCount: Int = 0
+    var isFeatured: Bool = false
+    var publishedAt: Date? = nil
+    var authorName: String? = nil
 }
 
 /// Full article — card fields plus the HTML body.
 struct ArticleDetail: Decodable, Identifiable {
     let id: Int
-    let slug: String
-    let category: String
-    let categoryLabel: String
-    let title: String
-    let summary: String
-    let coverUrl: String?
-    let readMinutes: Int
-    let viewCount: Int
-    let isFeatured: Bool
-    let publishedAt: Date?
-    let authorName: String?
+    var slug: String = ""
+    var category: String = ""
+    var categoryLabel: String = ""
+    var title: String = ""
+    var summary: String = ""
+    var coverUrl: String? = nil
+    var readMinutes: Int = 0
+    var viewCount: Int = 0
+    var isFeatured: Bool = false
+    var publishedAt: Date? = nil
+    var authorName: String? = nil
 
-    let bodyHtml: String
-    let sourceUrl: String?
-    let lang: String
+    var bodyHtml: String = ""
+    var sourceUrl: String? = nil
+    var lang: String = ""
 
     var shareURL: String { "https://www.zoojoy.uz/articles/\(slug)/" }
 }
@@ -185,14 +185,14 @@ struct ArticleDetail: Decodable, Identifiable {
 /// A blog category filter chip.
 struct ArticleCategory: Decodable, Identifiable {
     let key: String
-    let label: String
+    var label: String = ""
 
     var id: String { key }
 }
 
 /// Top-level shape of `GET /articles/`.
 struct ArticleListResponse: Decodable {
-    let items: [ArticleCard]
-    let categories: [ArticleCategory]
-    let lang: String
+    var items: [ArticleCard] = []
+    var categories: [ArticleCategory] = []
+    var lang: String = ""
 }

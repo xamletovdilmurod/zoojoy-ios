@@ -50,10 +50,13 @@ final class ShelterMessagesViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if conversations.isEmpty, let cached: [ShelterConversation] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.inbox) {
+            conversations = cached
+        }
         do {
             conversations = try await SheltersAPI.getShelterInbox()
         } catch {
-            self.error = zjErrorMessage(error)
+            if conversations.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -67,7 +70,7 @@ struct ShelterMessagesView: View {
     var body: some View {
         Group {
             if model.loading && model.conversations.isEmpty {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 8, style: .row).padding(.top, 8) }
             } else if let error = model.error, model.conversations.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

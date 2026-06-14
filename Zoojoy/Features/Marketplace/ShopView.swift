@@ -8,17 +8,24 @@ final class ShopViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
+    private var cacheKey: String { "marketplace.products.\(animalType.isEmpty ? "all" : animalType)" }
+
     func load() async {
         loading = true
         error = nil
+        let key = cacheKey
+        if products.isEmpty, let cached: ProductPage = ResponseCache.shared.object(for: key) {
+            products = cached.results
+            total = cached.total
+        }
         do {
-            let page = try await MarketplaceAPI.listProducts(
-                .init(animalType: animalType.isEmpty ? nil : animalType)
+            let page = try await MarketplaceAPI.listProductsCached(
+                .init(animalType: animalType.isEmpty ? nil : animalType), cacheKey: key
             )
             products = page.results
             total = page.total
         } catch {
-            self.error = zjErrorMessage(error)
+            if products.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -26,6 +33,11 @@ final class ShopViewModel: ObservableObject {
     func select(_ value: String) async {
         guard value != animalType else { return }
         animalType = value
+        // Drop the previous filter's rows so the new filter paints from its
+        // own cache (or a skeleton when uncached), mirroring per-filter query
+        // keys on the RN side.
+        products = []
+        total = 0
         await load()
     }
 }
@@ -85,7 +97,14 @@ struct ShopView: View {
     @ViewBuilder
     private var content: some View {
         if model.loading && model.products.isEmpty {
-            Spacer(); ProgressView("Загрузка…"); Spacer()
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(0..<6, id: \.self) { _ in ProductGridSkeleton() }
+                }
+                .padding(12)
+            }
+            .shimmering()
+            .disabled(true)
         } else if let error = model.error, model.products.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.products.isEmpty {
@@ -150,5 +169,28 @@ struct ProductGridCard: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.mktCoral.opacity(0.15), lineWidth: 1)
         )
+    }
+}
+
+/// Placeholder card matching `ProductGridCard`: square image, then title /
+/// seller / price filler bars. Shown in the cold-load grid.
+struct ProductGridSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle()
+                .fill(Color(.systemGray5))
+                .aspectRatio(1, contentMode: .fill)
+                .frame(maxWidth: .infinity)
+                .clipped()
+            VStack(alignment: .leading, spacing: 6) {
+                SkeletonBar(width: 110, height: 13)
+                SkeletonBar(width: 70, height: 10)
+                SkeletonBar(width: 60, height: 15)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

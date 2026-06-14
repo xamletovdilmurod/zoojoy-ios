@@ -11,13 +11,19 @@ final class ShelterSettingsViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if profile == nil, let cached: ShelterDashboard = ResponseCache.shared.object(for: SheltersAPI.CacheKey.dashboard) {
+            profile = cached.shelter
+        }
+        if members.isEmpty, let cached: [ShelterMember] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.members) {
+            members = cached
+        }
         do {
             async let d = SheltersAPI.getShelterDashboard()
             async let m = (try? await SheltersAPI.getShelterMembers()) ?? []
             profile = try await d.shelter
             members = await m
         } catch {
-            self.error = zjErrorMessage(error)
+            if profile == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -53,14 +59,12 @@ struct ShelterSettingsView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.profile == nil {
-                ProgressView("Загрузка…")
-            } else if let error = model.error, model.profile == nil {
-                LoadFailureView(message: error) { Task { await model.load() } }
-            } else if let profile = model.profile {
+            if let profile = model.profile {
                 content(profile)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
             } else {
-                ProgressView()
+                ScrollView { SkeletonList(count: 5, style: .row).padding(.top, 8) }
             }
         }
         .navigationTitle("Настройки приюта")

@@ -6,10 +6,20 @@ final class MyAnimalsViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
+    private let cacheKey = "animals.mine"
+
     func load() async {
         loading = true; error = nil
-        do { animals = try await AnimalsAPI.fetchMyAnimals().results }
-        catch { self.error = zjErrorMessage(error) }
+        if animals.isEmpty, let cached: [Animal] = ResponseCache.shared.list(for: cacheKey) {
+            animals = cached
+        }
+        do {
+            let rows = try await AnimalsAPI.fetchMyAnimals().results
+            animals = rows
+            if let bytes = try? CatalogViewModel.cacheEncoder.encode(rows) {
+                ResponseCache.shared.store(bytes, for: cacheKey)
+            }
+        } catch { if animals.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 }
@@ -22,8 +32,8 @@ struct MyAnimalsView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.loading && model.animals.isEmpty {
-                    ProgressView("Загрузка…")
+                if model.animals.isEmpty && model.loading {
+                    ScrollView { SkeletonList(count: 6, style: .card) }
                 } else if let error = model.error, model.animals.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.animals.isEmpty {

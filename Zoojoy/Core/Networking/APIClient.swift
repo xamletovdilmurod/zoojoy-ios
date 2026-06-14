@@ -92,6 +92,72 @@ actor APIClient {
         return data
     }
 
+    // MARK: - List endpoints (envelope-or-array tolerant, per-row safe)
+
+    /// Fetch a list endpoint that may return EITHER a bare JSON array or a
+    /// DRF paginated envelope {count,next,previous,results:[...]}. Rows are
+    /// decoded individually and any that fail are skipped — so one bad row
+    /// (or the wrong top-level shape) can never blank a whole screen.
+    /// Also returns the raw bytes so callers can persist them to the cache.
+    func requestList<T: Decodable>(
+        _ path: String,
+        query: [String: String?] = [:],
+        authed: Bool = true
+    ) async throws -> [T] {
+        let data = try await requestData(path, method: .get, query: query, authed: authed)
+        return Self.decodeList(data)
+    }
+
+    /// Decode a list payload (array or {results:[...]}) leniently, skipping
+    /// un-decodable rows. Static so cache reloads can reuse it synchronously.
+    static func decodeList<T: Decodable>(_ data: Data) -> [T] {
+        let rawRows: [Any]
+        if let arr = try? JSONSerialization.jsonObject(with: data) as? [Any] {
+            rawRows = arr
+        } else if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let results = obj["results"] as? [Any] {
+            rawRows = results
+        } else {
+            rawRows = []
+        }
+        return rawRows.compactMap { row in
+            guard let rowData = try? JSONSerialization.data(withJSONObject: row) else { return nil }
+            return try? decoder.decode(T.self, from: rowData)
+        }
+    }
+
+    /// Decode a single object from cached bytes (nil on failure).
+    static func decodeObject<T: Decodable>(_ data: Data) -> T? {
+        try? decoder.decode(T.self, from: data)
+    }
+
+    /// Cache-aware list fetch: hits the network, persists the raw bytes to
+    /// ResponseCache under `cacheKey`, returns the leniently-decoded rows.
+    /// Read the cached copy instantly on appear via `ResponseCache.shared.list(for:)`.
+    func requestListCached<T: Decodable>(
+        _ path: String,
+        query: [String: String?] = [:],
+        cacheKey: String,
+        authed: Bool = true
+    ) async throws -> [T] {
+        let data = try await requestData(path, method: .get, query: query, authed: authed)
+        ResponseCache.shared.store(data, for: cacheKey)
+        return Self.decodeList(data)
+    }
+
+    /// Cache-aware single-object fetch (persists raw bytes under `cacheKey`).
+    func requestObjectCached<T: Decodable>(
+        _ path: String,
+        query: [String: String?] = [:],
+        cacheKey: String,
+        authed: Bool = true
+    ) async throws -> T {
+        let data = try await requestData(path, method: .get, query: query, authed: authed)
+        ResponseCache.shared.store(data, for: cacheKey)
+        if let obj = Self.decodeObject(data) as T? { return obj }
+        throw APIError.decoding(NSError(domain: "decode", code: 0))
+    }
+
     // MARK: - Multipart upload (photos, voice, video, files)
 
     struct MultipartFile {

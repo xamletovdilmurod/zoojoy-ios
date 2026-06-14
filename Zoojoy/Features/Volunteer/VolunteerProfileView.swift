@@ -14,18 +14,31 @@ final class VolunteerProfileViewModel: ObservableObject {
     @Published var bio = ""
     @Published var skills: [MissionKind] = []
 
+    private let cacheKey = "volunteer.profile.me"
+    /// Local edits are hydrated only on the first profile we see, so a
+    /// background refresh never clobbers what the user is typing.
+    private var hydrated = false
+
+    private func hydrate(_ p: VolunteerProfile) {
+        profile = p
+        guard !hydrated else { return }
+        hydrated = true
+        isActive = p.isActive
+        city = p.city
+        bio = p.bio
+        skills = p.skills
+    }
+
     func load() async {
         loading = true
         error = nil
+        if profile == nil, let cached: VolunteerProfile = ResponseCache.shared.object(for: cacheKey) {
+            hydrate(cached)
+        }
         do {
-            let p = try await VolunteerAPI.getMyVolunteerProfile()
-            profile = p
-            isActive = p.isActive
-            city = p.city
-            bio = p.bio
-            skills = p.skills
+            hydrate(try await VolunteerAPI.getMyVolunteerProfile(cacheKey: cacheKey))
         } catch {
-            self.error = zjErrorMessage(error)
+            if profile == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -61,7 +74,7 @@ struct VolunteerProfileView: View {
     var body: some View {
         Group {
             if model.loading && model.profile == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                profileSkeleton
             } else if let error = model.error, model.profile == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let profile = model.profile {
@@ -89,6 +102,29 @@ struct VolunteerProfileView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(model.actionError ?? "") }
         .task { if model.profile == nil { await model.load() } }
+    }
+
+    /// Cold-load placeholder: tier card → toggle → skill chips → city +
+    /// bio inputs, so the form swaps in without a pop.
+    private var profileSkeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SkeletonBar(width: nil, height: 92, cornerRadius: 22)
+                SkeletonBar(width: nil, height: 74, cornerRadius: 16)
+                SkeletonBar(width: 160, height: 12)
+                FlowLayout(spacing: 8) {
+                    ForEach([112, 132, 96, 120, 104, 88], id: \.self) { w in
+                        SkeletonBar(width: CGFloat(w), height: 36, cornerRadius: 18)
+                    }
+                }
+                SkeletonBar(width: 80, height: 12)
+                SkeletonBar(width: nil, height: 46, cornerRadius: 14)
+                SkeletonBar(width: 80, height: 12)
+                SkeletonBar(width: nil, height: 90, cornerRadius: 14)
+            }
+            .padding(16)
+            .shimmering()
+        }
     }
 
     private func form(_ profile: VolunteerProfile) -> some View {

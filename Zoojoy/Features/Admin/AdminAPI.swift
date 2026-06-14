@@ -6,27 +6,29 @@ import Foundation
 ///
 /// Bodies are `Encodable` and encoded with the global
 /// `.convertToSnakeCase` strategy, so payloads stay camelCase here.
-/// List endpoints that return either a bare array OR a DRF page wrapper
-/// (`{results:[…]}`) are unwrapped by `ListOrPage` below — the RN code
-/// does `data.results ?? data` for exactly these.
+/// List endpoints go through `requestListCached`, which persists the raw
+/// bytes to `ResponseCache` and decodes leniently — tolerating a bare
+/// array OR a DRF page wrapper (`{results:[…]}`) and skipping bad rows
+/// (the RN code does `data.results ?? data` for exactly these).
 enum AdminAPI {
     private static var api: APIClient { .shared }
 
     // MARK: Dashboard
 
-    /// `GET /admin/stats/`.
-    static func stats() async throws -> AdminStats {
-        try await api.request("admin/stats/")
+    /// `GET /admin/stats/`. Cached so the dashboard paints instantly.
+    static func stats(cacheKey: String = "admin.stats") async throws -> AdminStats {
+        try await api.requestObjectCached("admin/stats/", cacheKey: cacheKey)
     }
 
     // MARK: Reports
 
     /// `GET /admin/reports/?status=<status>`. `status: nil` → "all".
-    static func listReports(status: AdminReportStatus? = .pending, all: Bool = false) async throws -> [AdminReport] {
+    /// `requestListCached` tolerates a bare array OR a DRF page wrapper and
+    /// skips bad rows, so no manual unwrap is needed.
+    static func listReports(status: AdminReportStatus? = .pending, all: Bool = false, cacheKey: String) async throws -> [AdminReport] {
         let statusParam = all ? "all" : (status?.rawValue ?? "all")
-        let page: ListOrPage<AdminReport> = try await api.request(
-            "admin/reports/", query: ["status": statusParam])
-        return page.items
+        return try await api.requestListCached(
+            "admin/reports/", query: ["status": statusParam], cacheKey: cacheKey)
     }
 
     /// `POST /admin/reports/<id>/action/`.
@@ -40,13 +42,12 @@ enum AdminAPI {
     // MARK: Users
 
     /// `GET /admin/users/?q=&filter=banned`.
-    static func listUsers(q: String? = nil, onlyBanned: Bool = false) async throws -> [AdminUser] {
-        let page: ListOrPage<AdminUser> = try await api.request(
+    static func listUsers(q: String? = nil, onlyBanned: Bool = false, cacheKey: String) async throws -> [AdminUser] {
+        try await api.requestListCached(
             "admin/users/", query: [
                 "q": (q?.isEmpty == false) ? q : nil,
                 "filter": onlyBanned ? "banned" : nil,
-            ])
-        return page.items
+            ], cacheKey: cacheKey)
     }
 
     /// `POST /admin/users/<id>/ban/`.
@@ -69,9 +70,8 @@ enum AdminAPI {
     // MARK: Chat monitor
 
     /// `GET /admin/chat/`.
-    static func listConversations() async throws -> [AdminConvo] {
-        let page: ListOrPage<AdminConvo> = try await api.request("admin/chat/")
-        return page.items
+    static func listConversations(cacheKey: String = "admin.chat") async throws -> [AdminConvo] {
+        try await api.requestListCached("admin/chat/", cacheKey: cacheKey)
     }
 
     /// `POST /admin/chat/<id>/spam/`.
@@ -87,13 +87,13 @@ enum AdminAPI {
     // MARK: Support (admin side)
 
     /// `GET /admin/support/threads/`.
-    static func listSupportThreads() async throws -> [AdminSupportThread] {
-        try await api.request("admin/support/threads/")
+    static func listSupportThreads(cacheKey: String = "admin.support.threads") async throws -> [AdminSupportThread] {
+        try await api.requestListCached("admin/support/threads/", cacheKey: cacheKey)
     }
 
     /// `GET /admin/support/threads/<id>/`.
-    static func supportThread(_ id: Int) async throws -> AdminSupportThreadDetail {
-        try await api.request("admin/support/threads/\(id)/")
+    static func supportThread(_ id: Int, cacheKey: String) async throws -> AdminSupportThreadDetail {
+        try await api.requestObjectCached("admin/support/threads/\(id)/", cacheKey: cacheKey)
     }
 
     /// `POST /admin/support/threads/<id>/reply/`.
@@ -124,8 +124,9 @@ enum AdminAPI {
     // MARK: Premium requests
 
     /// `GET /admin/premium-requests/?status=<status>`.
-    static func listPremiumRequests(status: AdminPremiumStatus = .pending) async throws -> [AdminPremiumRequest] {
-        try await api.request("admin/premium-requests/", query: ["status": status.rawValue])
+    static func listPremiumRequests(status: AdminPremiumStatus = .pending, cacheKey: String) async throws -> [AdminPremiumRequest] {
+        try await api.requestListCached(
+            "admin/premium-requests/", query: ["status": status.rawValue], cacheKey: cacheKey)
     }
 
     /// `POST /admin/premium-requests/<id>/approve/`.
@@ -145,8 +146,8 @@ enum AdminAPI {
     // MARK: Site settings
 
     /// `GET /admin/site/settings/`.
-    static func siteSettings() async throws -> SiteSettings {
-        try await api.request("admin/site/settings/")
+    static func siteSettings(cacheKey: String = "admin.site.settings") async throws -> SiteSettings {
+        try await api.requestObjectCached("admin/site/settings/", cacheKey: cacheKey)
     }
 
     /// `PATCH /admin/site/settings/`. Only the supplied keys are sent.
@@ -157,11 +158,11 @@ enum AdminAPI {
     // MARK: Content flags (AI / heuristic)
 
     /// `GET /admin/content-flags/?reviewed=true|false&rule=<rule>`.
-    static func listContentFlags(reviewed: Bool? = false, rule: String? = nil) async throws -> [ContentFlag] {
-        try await api.request("admin/content-flags/", query: [
+    static func listContentFlags(reviewed: Bool? = false, rule: String? = nil, cacheKey: String) async throws -> [ContentFlag] {
+        try await api.requestListCached("admin/content-flags/", query: [
             "reviewed": reviewed.map { $0 ? "true" : "false" },
             "rule": rule,
-        ])
+        ], cacheKey: cacheKey)
     }
 
     /// `POST /admin/content-flags/<id>/review/`. Plain "mark reviewed".
@@ -183,13 +184,13 @@ enum AdminAPI {
     // MARK: Sticker management
 
     /// `GET /stickers/packs/`.
-    static func listStickerPacks() async throws -> [AdminStickerPack] {
-        try await api.request("stickers/packs/")
+    static func listStickerPacks(cacheKey: String = "admin.stickers.packs") async throws -> [AdminStickerPack] {
+        try await api.requestListCached("stickers/packs/", cacheKey: cacheKey)
     }
 
     /// `GET /stickers/packs/<slug>/`.
-    static func stickerPack(slug: String) async throws -> AdminStickerPackDetail {
-        try await api.request("stickers/packs/\(esc(slug))/")
+    static func stickerPack(slug: String, cacheKey: String) async throws -> AdminStickerPackDetail {
+        try await api.requestObjectCached("stickers/packs/\(esc(slug))/", cacheKey: cacheKey)
     }
 
     /// `POST /stickers/packs/create/`.
@@ -216,8 +217,8 @@ enum AdminAPI {
     // MARK: Animated emojis
 
     /// `GET /emojis/`.
-    static func listAnimatedEmojis() async throws -> [AdminEmoji] {
-        try await api.request("emojis/")
+    static func listAnimatedEmojis(cacheKey: String = "admin.emojis") async throws -> [AdminEmoji] {
+        try await api.requestListCached("emojis/", cacheKey: cacheKey)
     }
 
     // MARK: Helpers
@@ -244,20 +245,4 @@ struct SiteSettingsPatch: Encodable {
     var mobileChangelogRu: String? = nil
     var mobileStoreUrlIos: String? = nil
     var mobileStoreUrlAndroid: String? = nil
-}
-
-/// Decodes a list endpoint that returns either a bare JSON array or a
-/// DRF page wrapper `{count,next,previous,results:[…]}`. Mirrors the
-/// RN `data.results ?? data` unwrap.
-struct ListOrPage<T: Decodable>: Decodable {
-    let items: [T]
-
-    init(from decoder: Decoder) throws {
-        if let array = try? [T](from: decoder) {
-            items = array
-            return
-        }
-        let page = try Paginated<T>(from: decoder)
-        items = page.results
-    }
 }

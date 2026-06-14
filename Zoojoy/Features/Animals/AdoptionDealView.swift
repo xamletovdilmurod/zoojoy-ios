@@ -15,10 +15,17 @@ final class AdoptionDealViewModel: ObservableObject {
     let dealId: Int
     init(dealId: Int) { self.dealId = dealId }
 
+    private var cacheKey: String { "adoption.deal.\(dealId)" }
+
     func load() async {
         loading = true; error = nil
-        do { detail = try await AnimalsAPI.getAdoptionDeal(dealId: dealId) }
-        catch { self.error = zjErrorMessage(error) }
+        if detail == nil, let cached: AdoptionDealDetail = ResponseCache.shared.object(for: cacheKey) {
+            detail = cached
+        }
+        do {
+            detail = try await APIClient.shared.requestObjectCached(
+                "adoption-deals/\(dealId)/", cacheKey: cacheKey)
+        } catch { if detail == nil { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -89,7 +96,7 @@ struct AdoptionDealView: View {
             if let d = model.detail {
                 content(d)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 5, style: .card) }
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

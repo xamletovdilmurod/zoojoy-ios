@@ -59,10 +59,13 @@ final class ShelterRequestsViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if requests.isEmpty, let cached: [ShelterRequest] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.requests) {
+            requests = cached
+        }
         do {
             requests = try await SheltersAPI.getMyShelterAdoptionRequests()
         } catch {
-            self.error = zjErrorMessage(error)
+            if requests.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -76,7 +79,7 @@ struct ShelterRequestsView: View {
     var body: some View {
         Group {
             if model.loading && model.requests.isEmpty {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 6, style: .row).padding(.top, 8) }
             } else if let error = model.error, model.requests.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

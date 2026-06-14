@@ -61,17 +61,84 @@ struct MeDetail: Codable, Identifiable, Equatable {
         let letters = parts.compactMap { $0.first }.map { String($0).uppercased() }
         return letters.isEmpty ? "?" : letters.joined()
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, email, username, fullName, displayName, avatarUrl
+        case isStaff, isSuperuser, city, bio, phone, isVerified, has2fa
+        case role, referralCode, backupEmail
+        case premiumUntil, isPremiumActive, verifiedTier
+        case emojiStatus, emojiStatusIcon
+        case profileBackgroundColor, profileBackgroundText
+        case dmPrivacy, profileRing
+        case pawsBalance, pawsTier
+        case referralsCount, listingsCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ProfileDecode.id(c, .id)
+        email = (try? c.decodeIfPresent(String.self, forKey: .email)) ?? nil
+        username = (try? c.decodeIfPresent(String.self, forKey: .username)) ?? nil
+        fullName = (try? c.decodeIfPresent(String.self, forKey: .fullName)) ?? nil
+        displayName = (try? c.decodeIfPresent(String.self, forKey: .displayName)) ?? nil
+        avatarUrl = (try? c.decodeIfPresent(String.self, forKey: .avatarUrl)) ?? nil
+        isStaff = (try? c.decodeIfPresent(Bool.self, forKey: .isStaff)) ?? nil
+        isSuperuser = (try? c.decodeIfPresent(Bool.self, forKey: .isSuperuser)) ?? nil
+        city = (try? c.decodeIfPresent(String.self, forKey: .city)) ?? nil
+        bio = (try? c.decodeIfPresent(String.self, forKey: .bio)) ?? nil
+        phone = (try? c.decodeIfPresent(String.self, forKey: .phone)) ?? nil
+        isVerified = (try? c.decodeIfPresent(Bool.self, forKey: .isVerified)) ?? nil
+        has2fa = (try? c.decodeIfPresent(Bool.self, forKey: .has2fa)) ?? nil
+        role = (try? c.decodeIfPresent(String.self, forKey: .role)) ?? nil
+        referralCode = (try? c.decodeIfPresent(String.self, forKey: .referralCode)) ?? nil
+        backupEmail = (try? c.decodeIfPresent(String.self, forKey: .backupEmail)) ?? nil
+        premiumUntil = (try? c.decodeIfPresent(Date.self, forKey: .premiumUntil)) ?? nil
+        isPremiumActive = (try? c.decodeIfPresent(Bool.self, forKey: .isPremiumActive)) ?? nil
+        verifiedTier = (try? c.decodeIfPresent(String.self, forKey: .verifiedTier)) ?? nil
+        emojiStatus = (try? c.decodeIfPresent(String.self, forKey: .emojiStatus)) ?? nil
+        emojiStatusIcon = (try? c.decodeIfPresent(EmojiStatusIcon.self, forKey: .emojiStatusIcon)) ?? nil
+        profileBackgroundColor = (try? c.decodeIfPresent(String.self, forKey: .profileBackgroundColor)) ?? nil
+        profileBackgroundText = (try? c.decodeIfPresent(String.self, forKey: .profileBackgroundText)) ?? nil
+        dmPrivacy = (try? c.decodeIfPresent(String.self, forKey: .dmPrivacy)) ?? nil
+        profileRing = (try? c.decodeIfPresent(String.self, forKey: .profileRing)) ?? nil
+        pawsBalance = (try? c.decodeIfPresent(Int.self, forKey: .pawsBalance)) ?? nil
+        pawsTier = (try? c.decodeIfPresent(PawsTier.self, forKey: .pawsTier)) ?? nil
+        referralsCount = (try? c.decodeIfPresent(Int.self, forKey: .referralsCount)) ?? nil
+        listingsCount = (try? c.decodeIfPresent(Int.self, forKey: .listingsCount)) ?? nil
+    }
 }
 
 // MARK: - Emoji status icon
 
 struct EmojiStatusIcon: Codable, Identifiable, Equatable {
     let id: Int
-    let slug: String
-    let name: String
-    let url: String
+    var slug: String = ""
+    var name: String = ""
+    var url: String = ""
 
     var imageURL: URL? { URL(string: url) }
+
+    private enum CodingKeys: String, CodingKey { case id, slug, name, url }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ProfileDecode.id(c, .id)
+        slug = (try? c.decode(String.self, forKey: .slug)) ?? ""
+        name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        url = (try? c.decode(String.self, forKey: .url)) ?? ""
+    }
+}
+
+/// Tolerant decode helpers shared by the Profile models. Mirrors the
+/// bulletproof pattern in `Core/Models/User.swift`.
+enum ProfileDecode {
+    /// Decode an `id` that may arrive as an Int or numeric String; never
+    /// fatal — yields 0 when absent/garbage.
+    static func id<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int {
+        if let i = try? c.decode(Int.self, forKey: key) { return i }
+        if let s = try? c.decode(String.self, forKey: key), let i = Int(s) { return i }
+        return 0
+    }
 }
 
 // MARK: - Paws (gamification)
@@ -97,27 +164,68 @@ enum PawsTier: String, Codable, CaseIterable {
 
 struct PawsAward: Codable, Identifiable, Equatable {
     let id: Int
-    let delta: Int
-    let reason: String
-    let reasonLabel: String
-    let note: String
-    let createdAt: Date
+    var delta: Int = 0
+    var reason: String = ""
+    var reasonLabel: String = ""
+    var note: String = ""
+    /// Non-optional so the `pawsRelative` formatter stays simple; falls
+    /// back to "now" when the field is missing/unparseable rather than
+    /// failing the whole award row.
+    var createdAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case id, delta, reason, reasonLabel, note, createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ProfileDecode.id(c, .id)
+        delta = (try? c.decode(Int.self, forKey: .delta)) ?? 0
+        reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+        reasonLabel = (try? c.decode(String.self, forKey: .reasonLabel)) ?? ""
+        note = (try? c.decode(String.self, forKey: .note)) ?? ""
+        createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
+    }
 }
 
 struct PawsMe: Codable, Equatable {
-    let balance: Int
-    let lifetimeEarned: Int
-    let tier: PawsTier
-    let recent: [PawsAward]
+    var balance: Int = 0
+    var lifetimeEarned: Int = 0
+    var tier: PawsTier = .newcomer
+    var recent: [PawsAward] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case balance, lifetimeEarned, tier, recent
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        balance = (try? c.decode(Int.self, forKey: .balance)) ?? 0
+        lifetimeEarned = (try? c.decode(Int.self, forKey: .lifetimeEarned)) ?? 0
+        tier = (try? c.decode(PawsTier.self, forKey: .tier)) ?? .newcomer
+        recent = (try? c.decode([PawsAward].self, forKey: .recent)) ?? []
+    }
 }
 
 /// `GET /paws/me/history/` page shape — note this is the bespoke
 /// `{ page, page_size, total, results }` wrapper, NOT DRF `Paginated`.
 struct PawsHistory: Codable, Equatable {
-    let page: Int
-    let pageSize: Int
-    let total: Int
-    let results: [PawsAward]
+    var page: Int = 1
+    var pageSize: Int = 20
+    var total: Int = 0
+    var results: [PawsAward] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case page, pageSize, total, results
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        page = (try? c.decode(Int.self, forKey: .page)) ?? 1
+        pageSize = (try? c.decode(Int.self, forKey: .pageSize)) ?? 20
+        total = (try? c.decode(Int.self, forKey: .total)) ?? 0
+        results = (try? c.decode([PawsAward].self, forKey: .results)) ?? []
+    }
 }
 
 // MARK: - Tier badges
@@ -132,11 +240,24 @@ enum TierKey: String, Codable {
 }
 
 struct TierBadge: Codable, Equatable {
-    let tier: TierKey
-    let url: String
-    let version: Int
-    let labelRu: String
-    let labelUz: String
+    var tier: TierKey = .verified
+    var url: String = ""
+    var version: Int = 0
+    var labelRu: String = ""
+    var labelUz: String = ""
+
+    private enum CodingKeys: String, CodingKey {
+        case tier, url, version, labelRu, labelUz
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tier = (try? c.decode(TierKey.self, forKey: .tier)) ?? .verified
+        url = (try? c.decode(String.self, forKey: .url)) ?? ""
+        version = (try? c.decode(Int.self, forKey: .version)) ?? 0
+        labelRu = (try? c.decode(String.self, forKey: .labelRu)) ?? ""
+        labelUz = (try? c.decode(String.self, forKey: .labelUz)) ?? ""
+    }
 }
 
 // MARK: - Devices (active sessions)
@@ -152,6 +273,25 @@ struct Device: Codable, Identifiable, Equatable {
     var requestCount: Int = 0
     var isCurrent: Bool = false
     var isPrimary: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case id, source, deviceLabel, ipAddress, firstSeen, lastSeen
+        case durationSeconds, requestCount, isCurrent, isPrimary
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ProfileDecode.id(c, .id)
+        source = (try? c.decode(String.self, forKey: .source)) ?? "mobile"
+        deviceLabel = (try? c.decode(String.self, forKey: .deviceLabel)) ?? ""
+        ipAddress = (try? c.decodeIfPresent(String.self, forKey: .ipAddress)) ?? nil
+        firstSeen = (try? c.decodeIfPresent(Date.self, forKey: .firstSeen)) ?? nil
+        lastSeen = (try? c.decodeIfPresent(Date.self, forKey: .lastSeen)) ?? nil
+        durationSeconds = (try? c.decode(Int.self, forKey: .durationSeconds)) ?? 0
+        requestCount = (try? c.decode(Int.self, forKey: .requestCount)) ?? 0
+        isCurrent = (try? c.decode(Bool.self, forKey: .isCurrent)) ?? false
+        isPrimary = (try? c.decode(Bool.self, forKey: .isPrimary)) ?? false
+    }
 }
 
 // MARK: - Blocked users
@@ -162,6 +302,19 @@ struct BlockedUser: Codable, Identifiable, Equatable {
     var email: String? = nil
     var avatarUrl: String? = nil
     var blockedAt: Date? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username, email, avatarUrl, blockedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ProfileDecode.id(c, .id)
+        username = (try? c.decode(String.self, forKey: .username)) ?? ""
+        email = (try? c.decodeIfPresent(String.self, forKey: .email)) ?? nil
+        avatarUrl = (try? c.decodeIfPresent(String.self, forKey: .avatarUrl)) ?? nil
+        blockedAt = (try? c.decodeIfPresent(Date.self, forKey: .blockedAt)) ?? nil
+    }
 }
 
 // MARK: - Premium request
@@ -182,6 +335,20 @@ struct PremiumRequest: Codable, Equatable {
     var decisionNote: String? = nil
     var createdAt: Date? = nil
     var reviewedAt: Date? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case status, id, reason, decisionNote, createdAt, reviewedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = (try? c.decodeIfPresent(PremiumRequestStatus.self, forKey: .status)) ?? nil
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil
+        reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil
+        decisionNote = (try? c.decodeIfPresent(String.self, forKey: .decisionNote)) ?? nil
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? nil
+        reviewedAt = (try? c.decodeIfPresent(Date.self, forKey: .reviewedAt)) ?? nil
+    }
 }
 
 // MARK: - Support chat
@@ -196,7 +363,28 @@ struct SupportMessage: Codable, Identifiable, Equatable {
 
     struct Sender: Codable, Equatable {
         let id: Int
+
+        private enum CodingKeys: String, CodingKey { case id }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = ProfileDecode.id(c, .id)
+        }
     }
 
     var imageURL: URL? { image.flatMap(URL.init(string:)) }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, image, isFromStaff, createdAt, sender
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ProfileDecode.id(c, .id)
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? nil
+        image = (try? c.decodeIfPresent(String.self, forKey: .image)) ?? nil
+        isFromStaff = (try? c.decode(Bool.self, forKey: .isFromStaff)) ?? false
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? nil
+        sender = (try? c.decodeIfPresent(Sender.self, forKey: .sender)) ?? nil
+    }
 }

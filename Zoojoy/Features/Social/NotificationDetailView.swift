@@ -53,8 +53,7 @@ struct NotificationDetailView: View {
             if let n = model.notification {
                 body(for: n)
             } else if model.loading {
-                ProgressView("Загрузка…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                detailSkeleton
             } else {
                 ContentUnavailableView {
                     Label("Не удалось загрузить", systemImage: "exclamationmark.circle")
@@ -66,6 +65,35 @@ struct NotificationDetailView: View {
         .navigationTitle("Уведомление")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
+    }
+
+    /// Cold-load skeleton — mirrors the detail layout (hero → title →
+    /// body → action buttons) so real data swaps in without a shift.
+    private var detailSkeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SkeletonBar(width: nil, height: 210, cornerRadius: 0)
+                VStack(alignment: .leading, spacing: 10) {
+                    SkeletonBar(width: 220, height: 24)
+                    VStack(alignment: .leading, spacing: 8) {
+                        SkeletonBar(height: 14)
+                        SkeletonBar(height: 14)
+                        SkeletonBar(width: 180, height: 14)
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+                VStack(spacing: 10) {
+                    SkeletonBar(width: nil, height: 52, cornerRadius: 16)
+                    SkeletonBar(width: nil, height: 52, cornerRadius: 16)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 24)
+            }
+            .padding(.bottom, 32)
+        }
+        .shimmering()
     }
 
     private func body(for n: AppNotification) -> some View {

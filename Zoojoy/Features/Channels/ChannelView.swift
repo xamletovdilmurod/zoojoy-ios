@@ -19,6 +19,14 @@ final class ChannelViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if channel == nil,
+           let cached: Channel = ResponseCache.shared.object(for: ChannelsAPI.channelCacheKey(slug)) {
+            channel = cached
+        }
+        if posts.isEmpty,
+           let cached: [ChannelPost] = ResponseCache.shared.list(for: ChannelsAPI.postsCacheKey(slug)) {
+            posts = cached
+        }
         async let channelTask = ChannelsAPI.fetchChannel(slug: slug)
         async let postsTask = ChannelsAPI.fetchChannelPosts(slug: slug)
         let ch = try? await channelTask
@@ -32,6 +40,30 @@ final class ChannelViewModel: ObservableObject {
     func refreshPosts() async {
         if let ps = try? await ChannelsAPI.fetchChannelPosts(slug: slug) { posts = ps }
         if let ch = try? await ChannelsAPI.fetchChannel(slug: slug) { channel = ch }
+    }
+
+    /// Background polling — the iOS app has no channel WebSocket yet, so we
+    /// mirror the RN feed's 5s `refetchInterval` fallback to surface new
+    /// posts and view-count bumps while the screen is open.
+    private var pollTask: Task<Void, Never>?
+
+    func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if Task.isCancelled { break }
+                guard let self else { break }
+                if let ps = try? await ChannelsAPI.fetchChannelPosts(slug: self.slug) {
+                    self.posts = ps
+                }
+            }
+        }
+    }
+
+    func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
     }
 
     func toggleSubscribe() async {
@@ -96,6 +128,7 @@ struct ChannelView: View {
     @State private var editingPost: ChannelPost?
     @State private var editText = ""
     @State private var pendingDelete: ChannelPost?
+    @State private var lightboxImage: ChannelLightboxItem?
 
     init(slug: String) {
         self.slug = slug
@@ -115,7 +148,14 @@ struct ChannelView: View {
     var body: some View {
         Group {
             if model.loading && model.channel == nil {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(0..<3, id: \.self) { _ in ChannelPostSkeleton() }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .shimmering()
+                }
             } else if let error = model.error, model.channel == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let channel = model.channel {
@@ -135,7 +175,14 @@ struct ChannelView: View {
                 }
             }
         }
-        .task { if model.channel == nil { await model.load() } }
+        .task {
+            if model.channel == nil { await model.load() }
+            model.startPolling()
+        }
+        .onDisappear { model.stopPolling() }
+        .fullScreenCover(item: $lightboxImage) { item in
+            ChannelImageLightbox(url: item.url) { lightboxImage = nil }
+        }
         .sheet(item: $editingPost) { post in
             EditPostSheet(initialText: post.text) { newText in
                 Task {
@@ -181,7 +228,8 @@ struct ChannelView: View {
                                             canManage: channel.canPost,
                                             onVote: { opts in Task { await model.vote(postId: post.id, options: opts) } },
                                             onEdit: { editingPost = post },
-                                            onDelete: { pendingDelete = post })
+                                            onDelete: { pendingDelete = post },
+                                            onImageTap: { url in lightboxImage = ChannelLightboxItem(url: url) })
                         }
                     }
                 }
@@ -209,7 +257,7 @@ struct ChannelView: View {
                 Button {
                     Task { await model.toggleSubscribe() }
                 } label: {
-                    Text(channel.isSubscribed ? "Вы подписаны" : "ПОДПИСАТЬСЯ")
+                    Text(channel.isSubscribed ? "Открыть уведомления" : "ПОДПИСАТЬСЯ")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -217,7 +265,7 @@ struct ChannelView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(channel.isSubscribed ? Color(.systemGray) : Color(red: 0.13, green: 0.62, blue: 0.85))
             } else {
-                Text("Войдите, чтобы подписаться")
+                Text("Войти, чтобы подписаться")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -237,18 +285,23 @@ struct ChannelPostCard: View {
     var onVote: ([Int]) -> Void = { _ in }
     var onEdit: () -> Void = {}
     var onDelete: () -> Void = {}
+    var onImageTap: (URL) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let url = post.imageURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Color(.tertiarySystemBackground)
+                Button { onImageTap(url) } label: {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Color(.tertiarySystemBackground)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 280)
+                    .clipped()
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 280)
-                .clipped()
+                .buttonStyle(.plain)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -411,5 +464,83 @@ struct EditPostSheet: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// Identifiable wrapper so a tapped post image can drive a
+/// `.fullScreenCover(item:)` without a global `URL: Identifiable` extension.
+struct ChannelLightboxItem: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// Full-screen, pinch-to-zoom viewer for a tapped post image. Mirrors the
+/// RN `ImageLightbox` the channel feed opens on image tap.
+struct ChannelImageLightbox: View {
+    let url: URL
+    var onClose: () -> Void
+
+    @State private var scale: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                ProgressView().tint(.white)
+            }
+            .scaleEffect(scale * pinch)
+            .gesture(
+                MagnificationGesture()
+                    .updating($pinch) { value, state, _ in state = value }
+                    .onEnded { value in
+                        scale = min(max(scale * value, 1), 4)
+                    }
+            )
+            .onTapGesture(count: 2) {
+                withAnimation(.spring) { scale = scale > 1 ? 1 : 2.5 }
+            }
+
+            VStack {
+                HStack {
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .padding()
+                }
+                Spacer()
+            }
+        }
+        .statusBarHidden()
+    }
+}
+
+/// Loading placeholder for one post bubble: square image block → two text
+/// lines → a trailing view-count/time bar, mirroring `ChannelPostCard`.
+struct ChannelPostSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle()
+                .fill(Color(.systemGray5))
+                .frame(maxWidth: .infinity)
+                .frame(height: 220)
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonBar(height: 14)
+                SkeletonBar(width: 200, height: 14)
+                SkeletonBar(width: 96, height: 11)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(12)
+        }
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }

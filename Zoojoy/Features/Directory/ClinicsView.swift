@@ -11,11 +11,18 @@ final class ClinicsViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        // Reuse the cached vet list (shared with the vet category screen)
+        // for an instant paint, filtered to the emergency clinics.
+        if clinics.isEmpty,
+           let cached: [DirectoryCard] = ResponseCache.shared.list(
+               for: DirectoryAPI.listCacheKey(category: "vet")) {
+            clinics = cached.filter { $0.isEmergency }
+        }
         do {
             let all = try await DirectoryAPI.list(category: "vet")
             clinics = all.filter { $0.isEmergency }
         } catch {
-            self.error = zjErrorMessage(error)
+            if clinics.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -40,7 +47,14 @@ struct ClinicsView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.clinics.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(0..<6, id: \.self) { _ in dirCardSkeleton }
+                }
+                .padding(16)
+                .shimmering()
+            }
+            .allowsHitTesting(false)
         } else if let error = model.error, model.clinics.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.clinics.isEmpty {

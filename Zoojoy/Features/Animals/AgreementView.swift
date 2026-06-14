@@ -71,7 +71,7 @@ struct AgreementView: View {
                     ProgressView("Загрузка…")
                 }
             } else if model.loading {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 4, style: .card) }
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

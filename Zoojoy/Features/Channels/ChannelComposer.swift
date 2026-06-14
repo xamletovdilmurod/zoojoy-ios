@@ -3,8 +3,10 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 /// Telegram-style composer at the bottom of an owner's channel feed.
-/// Supports text + a photo or video attachment (picked from the library)
-/// + an optional poll. Submission is awaited; the bar clears on success.
+/// Supports text + a photo or video attachment (picked from the library),
+/// a hold-to-record voice message, and an optional poll. When there's
+/// nothing to send the send button becomes a press-and-hold mic.
+/// Submission is awaited; the bar clears on success.
 struct ChannelComposer: View {
     let authorName: String
     var submit: (_ text: String, _ media: [ChannelUploadFile], _ poll: ChannelPollPayload?) async -> Bool
@@ -16,12 +18,20 @@ struct ChannelComposer: View {
     @State private var sending = false
     @State private var showPoll = false
     @State private var poll: ChannelPollPayload?
+    @StateObject private var recorder = VoiceRecorder()
+    @State private var micDenied = false
+    @State private var startingVoice = false
+    @State private var holdingMic = false
 
-    private var canSend: Bool {
-        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// True when there's text / an attachment / a poll to send. Drives the
+    /// send-vs-mic swap, mirroring the RN inline composer.
+    private var hasContent: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || attachment != nil
-            || (poll?.isValid ?? false)) && !sending
+            || (poll?.isValid ?? false)
     }
+
+    private var canSend: Bool { hasContent && !sending }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -50,27 +60,29 @@ struct ChannelComposer: View {
                         .frame(width: 32, height: 32)
                 }
 
-                TextField("Broadcast", text: $text, axis: .vertical)
+                TextField(recorder.isRecording ? "Запись…  \(timeString(recorder.elapsed))" : "Broadcast",
+                          text: $text, axis: .vertical)
                     .lineLimit(1...5)
+                    .disabled(recorder.isRecording)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-                Button {
-                    Task { await send() }
-                } label: {
-                    if sending {
-                        ProgressView()
-                            .frame(width: 36, height: 36)
-                    } else {
+                if sending {
+                    ProgressView().frame(width: 36, height: 36)
+                } else if hasContent {
+                    Button {
+                        Task { await send() }
+                    } label: {
                         Image(systemName: "arrow.up")
                             .font(.headline)
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
-                            .background(canSend ? Color(red: 0.13, green: 0.62, blue: 0.85) : Color(.systemGray3), in: Circle())
+                            .background(Color(red: 0.13, green: 0.62, blue: 0.85), in: Circle())
                     }
+                } else {
+                    micButton
                 }
-                .disabled(!canSend)
             }
         }
         .padding(.horizontal, 12)
@@ -84,11 +96,66 @@ struct ChannelComposer: View {
                 showPoll = false
             } onCancel: { showPoll = false }
         }
+        .alert("Микрофон", isPresented: $micDenied) {
+            Button("ОК", role: .cancel) {}
+        } message: {
+            Text("Разрешите доступ к микрофону в настройках, чтобы записать голосовое.")
+        }
+    }
+
+    /// Press-and-hold mic — records a voice clip on hold, attaches it on
+    /// release (drop too-short clips). Mirrors the RN inline composer's mic.
+    private var micButton: some View {
+        Image(systemName: "mic.fill")
+            .font(.headline)
+            .foregroundStyle(recorder.isRecording ? .white : Color.secondary)
+            .frame(width: 36, height: 36)
+            .background(recorder.isRecording ? Color(red: 1.0, green: 0.42, blue: 0.42) : Color.clear, in: Circle())
+            .scaleEffect(recorder.isRecording ? 1.15 : 1)
+            .animation(.spring(response: 0.25), value: recorder.isRecording)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        holdingMic = true
+                        if !recorder.isRecording && !startingVoice {
+                            startingVoice = true
+                            Task { await startVoice() }
+                        }
+                    }
+                    .onEnded { _ in
+                        holdingMic = false
+                        stopVoice()
+                    }
+            )
+    }
+
+    private func timeString(_ secs: Int) -> String {
+        String(format: "%d:%02d", secs / 60, secs % 60)
+    }
+
+    private func startVoice() async {
+        defer { startingVoice = false }
+        guard await recorder.requestPermission() else { micDenied = true; return }
+        // The finger may have lifted while the permission prompt was up —
+        // don't start a recording nobody is holding.
+        guard holdingMic else { return }
+        recorder.start()
+    }
+
+    private func stopVoice() {
+        startingVoice = false
+        guard recorder.isRecording else { return }
+        if let (data, _, _) = recorder.finish() {
+            attachment = ChannelUploadFile(field: "audio", data: data,
+                                           filename: "voice.m4a", mime: "audio/m4a")
+            attachmentLabel = "Голосовое"
+            pickerItem = nil
+        }
     }
 
     private func attachmentChip(_ file: ChannelUploadFile) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: file.field == "image" ? "photo" : "film")
+            Image(systemName: attachmentIcon(file.field))
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 1) {
                 Text(attachmentLabel).font(.caption.weight(.semibold))
@@ -101,6 +168,14 @@ struct ChannelComposer: View {
         }
         .padding(8)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func attachmentIcon(_ field: String) -> String {
+        switch field {
+        case "image": return "photo"
+        case "audio": return "waveform"
+        default: return "film"
+        }
     }
 
     private func pollChip(_ p: ChannelPollPayload) -> some View {

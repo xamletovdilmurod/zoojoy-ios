@@ -1,12 +1,21 @@
 import SwiftUI
 
+/// Sign-in screen — ports `app/(auth)/login.tsx`. Email + password with a
+/// coral identity, the cloud-password 2FA step surfaced as a sheet, and
+/// links out to Register / Forgot. The logo, title, fields and CTA cascade
+/// in on appear (staggered fade + slide-up spring); the active field lifts
+/// a coral glow and the primary button dips on press. All session calls go
+/// straight to `AuthStore` (login / verify2FA / cancel2FA) untouched.
 struct LoginView: View {
     @EnvironmentObject private var auth: AuthStore
     @State private var email = ""
     @State private var password = ""
     @State private var cloudPassword = ""
+    @State private var showPassword = false
     @State private var showRegister = false
     @State private var showForgot = false
+    @State private var showGoogle = false
+    @State private var appeared = false
     @FocusState private var focus: Field?
 
     private enum Field { case email, password }
@@ -17,64 +26,27 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                Spacer(minLength: 24)
+            ZStack {
+                AuthPawBackdrop()
 
-                Image(systemName: "pawprint.circle.fill")
-                    .font(.system(size: 64))
-                    .foregroundStyle(.tint)
-                Text("Zoojoy")
-                    .font(.largeTitle.bold())
-                Text("С возвращением")
-                    .foregroundStyle(.secondary)
-
-                VStack(spacing: 12) {
-                    TextField("Эл. почта", text: $email)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .email)
-                        .submitLabel(.next)
-                        .onSubmit { focus = .password }
-
-                    SecureField("Пароль", text: $password)
-                        .textContentType(.password)
-                        .focused($focus, equals: .password)
-                        .submitLabel(.go)
-                        .onSubmit(submit)
-                }
-                .textFieldStyle(.roundedBorder)
-
-                if auth.pending2FAToken == nil, let error = auth.pendingError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                }
-
-                Button(action: submit) {
-                    HStack {
-                        if auth.busy { ProgressView().tint(.white) }
-                        Text("Войти").bold()
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 28)
+                        hero
+                        card
+                        footer
+                        Spacer(minLength: 24)
                     }
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 24)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!canSubmit)
-
-                HStack(spacing: 14) {
-                    Button("Создать аккаунт") { showRegister = true }
-                    Text("·").foregroundStyle(.secondary)
-                    Button("Забыли пароль?") { showForgot = true }
-                }
-                .font(.footnote)
-                .padding(.top, 4)
-
-                Spacer()
+                .scrollDismissesKeyboard(.interactively)
             }
-            .padding(24)
+            .navigationBarHidden(true)
+        }
+        .onAppear {
+            guard !appeared else { return }
+            withAnimation { appeared = true }
         }
         .sheet(isPresented: Binding(
             get: { auth.pending2FAToken != nil },
@@ -86,50 +58,204 @@ struct LoginView: View {
             RegisterView().presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showForgot) {
-            ForgotPasswordView().presentationDragIndicator(.visible)
+            NavigationStack { ForgotPasswordView() }.presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showGoogle) { GoogleAuthView() }
+    }
+
+    private var hero: some View {
+        VStack(spacing: 14) {
+            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                .fill(AuthPalette.primaryGradient)
+                .frame(width: 108, height: 108)
+                .overlay(
+                    Text("Z")
+                        .font(.system(size: 60, weight: .black))
+                        .foregroundStyle(.white)
+                )
+                .shadow(color: AuthPalette.coral.opacity(0.45), radius: 26, y: 14)
+                .scaleEffect(appeared ? 1 : 0.6)
+                .opacity(appeared ? 1 : 0)
+                .animation(.spring(response: 0.6, dampingFraction: 0.62), value: appeared)
+
+            Text("ZOOJOY")
+                .font(.system(size: 12, weight: .black))
+                .tracking(4)
+                .foregroundStyle(AuthPalette.coral)
+                .authAppear(appeared, index: 1)
+
+            Text("С возвращением")
+                .font(.system(size: 28, weight: .black))
+                .foregroundStyle(.primary)
+                .authAppear(appeared, index: 2)
+            Text("Войди, чтобы продолжить заботиться о питомцах")
+                .font(.system(size: 15))
+                .foregroundStyle(AuthPalette.warm)
+                .multilineTextAlignment(.center)
+                .authAppear(appeared, index: 3)
+        }
+        .padding(.bottom, 28)
+    }
+
+    private var card: some View {
+        VStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                AuthFieldLabel(text: "Эл. почта")
+                AuthInputRow(icon: "envelope", isFocused: focus == .email) {
+                    TextField("you@example.com", text: $email)
+                        .textContentType(.emailAddress)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .email)
+                        .submitLabel(.next)
+                        .onSubmit { focus = .password }
+                }
+            }
+            .authAppear(appeared, index: 4)
+
+            VStack(alignment: .leading, spacing: 6) {
+                AuthFieldLabel(text: "Пароль")
+                AuthInputRow(
+                    icon: "lock",
+                    trailing: AnyView(eyeToggle),
+                    isFocused: focus == .password
+                ) {
+                    Group {
+                        if showPassword {
+                            TextField("••••••••", text: $password)
+                        } else {
+                            SecureField("••••••••", text: $password)
+                        }
+                    }
+                    .textContentType(.password)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .password)
+                    .submitLabel(.go)
+                    .onSubmit(submit)
+                }
+            }
+            .authAppear(appeared, index: 5)
+
+            HStack {
+                Spacer()
+                Button("Забыли пароль?") { showForgot = true }
+                    .font(.system(size: 12, weight: .black))
+                    .foregroundStyle(AuthPalette.coral)
+            }
+            .authAppear(appeared, index: 6)
+
+            if auth.pending2FAToken == nil, let error = auth.pendingError {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            AuthPrimaryButton(
+                title: "Войти",
+                busy: auth.busy,
+                disabled: !canSubmit,
+                action: submit
+            )
+            .authAppear(appeared, index: 7)
+
+            divider
+                .authAppear(appeared, index: 8)
+
+            AuthGoogleButton {
+                focus = nil
+                showGoogle = true
+            }
+            .authAppear(appeared, index: 9)
+        }
+        .padding(20)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .stroke(Color.white.opacity(0.25), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.08), radius: 24, y: 12)
+        .animation(.easeInOut(duration: 0.25), value: auth.pendingError)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 4) {
+                Text("Нет аккаунта?").foregroundStyle(AuthPalette.warm)
+                Button("Создать →") { showRegister = true }
+                    .font(.system(size: 14, weight: .black))
+                    .foregroundStyle(AuthPalette.coral)
+            }
+            .font(.system(size: 14))
+        }
+        .padding(.top, 22)
+        .authAppear(appeared, index: 10)
+    }
+
+    private var eyeToggle: some View {
+        Button { showPassword.toggle() } label: {
+            Image(systemName: showPassword ? "eye.slash" : "eye")
+                .foregroundStyle(AuthPalette.warm)
+        }
+    }
+
+    private var divider: some View {
+        HStack {
+            Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
+            Text("ИЛИ").font(.system(size: 10, weight: .black)).tracking(1.2)
+                .foregroundStyle(AuthPalette.warm).padding(.horizontal, 12)
+            Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
         }
     }
 
     private var twoFactorSheet: some View {
         VStack(spacing: 20) {
             Spacer(minLength: 8)
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 44))
-                .foregroundStyle(.tint)
-            Text("Двухэтапная проверка").font(.headline)
-            Text("Введите облачный пароль").foregroundStyle(.secondary).font(.footnote)
+            AuthIconHero(icon: "lock.shield.fill", size: 80)
+            Text("Двухэтапная проверка")
+                .font(.system(size: 22, weight: .black))
+            Text("Введите облачный пароль")
+                .foregroundStyle(AuthPalette.warm)
+                .font(.system(size: 14))
 
-            SecureField("Облачный пароль", text: $cloudPassword)
-                .textContentType(.password)
-                .textFieldStyle(.roundedBorder)
-                .submitLabel(.go)
-                .onSubmit(verify)
+            VStack(alignment: .leading, spacing: 6) {
+                AuthFieldLabel(text: "Облачный пароль")
+                AuthInputRow(icon: "shield") {
+                    SecureField("••••", text: $cloudPassword)
+                        .textContentType(.password)
+                        .submitLabel(.go)
+                        .onSubmit(verify)
+                }
+            }
 
             if let error = auth.pendingError {
                 Text(error).foregroundStyle(.red).font(.footnote).multilineTextAlignment(.center)
             }
 
-            Button(action: verify) {
-                HStack {
-                    if auth.busy { ProgressView().tint(.white) }
-                    Text("Подтвердить").bold()
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(auth.busy || cloudPassword.isEmpty)
+            AuthPrimaryButton(
+                title: "Подтвердить",
+                icon: nil,
+                busy: auth.busy,
+                disabled: cloudPassword.isEmpty,
+                action: verify
+            )
 
             Spacer()
         }
         .padding(24)
+        .background(AuthPalette.cream.ignoresSafeArea())
         .presentationDetents([.medium])
         .onDisappear { cloudPassword = "" }
     }
 
     private func submit() {
         guard canSubmit else { return }
-        Task { await auth.login(email: email.trimmingCharacters(in: .whitespaces), password: password) }
+        focus = nil
+        Task { await auth.login(email: email.trimmingCharacters(in: .whitespaces).lowercased(), password: password) }
     }
 
     private func verify() {

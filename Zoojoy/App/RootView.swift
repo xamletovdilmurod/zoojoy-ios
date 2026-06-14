@@ -4,20 +4,60 @@ import SwiftUI
 /// either the auth flow or the signed-in tab bar.
 struct RootView: View {
     @EnvironmentObject private var auth: AuthStore
+    /// Once the safety timer fires we stop showing the splash even if the
+    /// store is still `.loading`, so the app can never hang on launch.
+    @State private var bootTimedOut = false
 
     var body: some View {
-        switch auth.phase {
-        case .loading:
+        Group {
+            switch auth.phase {
+            case .loading:
+                if bootTimedOut {
+                    // Bootstrap stalled (slow/no network). AuthStore keeps the
+                    // session when offline, so fall back to whatever a stored
+                    // token implies: signed-in shell vs. the auth gate.
+                    if TokenStore.shared.isLoggedIn {
+                        SignedInView(user: User(id: -1))
+                    } else {
+                        AuthGateView()
+                    }
+                } else {
+                    SplashView()
+                }
+            case .signedOut:
+                AuthGateView()
+            case let .signedIn(user):
+                SignedInView(user: user)
+            }
+        }
+        .task(id: phaseIsLoading) {
+            // Arm a safety timeout only while we're on the splash. If the
+            // phase resolves the task is cancelled and the timeout never trips.
+            guard auth.phase == .loading else { return }
+            bootTimedOut = false
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if !Task.isCancelled { bootTimedOut = true }
+        }
+    }
+
+    /// Re-arms the safety timer task whenever we (re)enter the loading phase.
+    private var phaseIsLoading: Bool { auth.phase == .loading }
+}
+
+/// Launch splash. Kept lightweight so it renders instantly even before
+/// the session check finishes.
+struct SplashView: View {
+    var body: some View {
+        ZStack {
+            GlassBackdrop()
             VStack(spacing: 16) {
                 Image(systemName: "pawprint.fill")
                     .font(.system(size: 52))
                     .foregroundStyle(.tint)
                 ProgressView()
             }
-        case .signedOut:
-            AuthGateView()
-        case let .signedIn(user):
-            SignedInView(user: user)
+            .padding(28)
+            .glassCard()
         }
     }
 }
@@ -58,6 +98,23 @@ struct SignedInView: View {
             ProfileView()
                 .tabItem { Label("Профиль", systemImage: "person.crop.circle.fill") }
         }
+        .glassTabBar()
+    }
+}
+
+private extension View {
+    /// Liquid-glass bottom tab bar via system materials. Gated to iOS 16+
+    /// where the toolbar-background APIs exist; older systems get the
+    /// default opaque bar.
+    @ViewBuilder
+    func glassTabBar() -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
+        } else {
+            self
+        }
     }
 }
 
@@ -70,22 +127,26 @@ struct MoreMenuView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Сообщество") {
-                    row(.shelters); row(.lostPets); row(.volunteer); row(.curators); row(.channels)
+            ZStack {
+                GlassBackdrop()
+                List {
+                    Section("Сообщество") {
+                        row(.shelters); row(.lostPets); row(.volunteer); row(.curators); row(.channels)
+                    }
+                    Section("Магазин") {
+                        row(.shop); row(.sellers); row(.sellerDashboard)
+                    }
+                    Section("Информация") {
+                        row(.directory); row(.articles); row(.clinics); row(.contacts)
+                    }
+                    Section("Аккаунт") {
+                        row(.notifications); row(.search); row(.saved); row(.paws); row(.myAnimals); row(.settings)
+                    }
+                    if isStaff {
+                        Section("Администрирование") { row(.admin) }
+                    }
                 }
-                Section("Магазин") {
-                    row(.shop); row(.sellers); row(.becomeSeller); row(.sellerDashboard)
-                }
-                Section("Информация") {
-                    row(.directory); row(.articles); row(.clinics); row(.contacts)
-                }
-                Section("Аккаунт") {
-                    row(.notifications); row(.search); row(.saved); row(.premium); row(.paws); row(.myAnimals); row(.settings)
-                }
-                if isStaff {
-                    Section("Администрирование") { row(.admin) }
-                }
+                .glassListChrome()
             }
             .navigationTitle("Ещё")
             .sheet(item: $route) { r in
@@ -101,15 +162,22 @@ struct MoreMenuView: View {
         } label: {
             Label(route.title, systemImage: route.icon)
                 .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .glassRow()
         }
+        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 }
 
 enum MoreRoute: String, Identifiable {
     case shelters, lostPets, volunteer, curators, channels
-    case shop, sellers, becomeSeller, sellerDashboard
+    case shop, sellers, sellerDashboard
     case directory, articles, clinics, contacts
-    case notifications, search, saved, premium, paws, myAnimals, settings
+    case notifications, search, saved, paws, myAnimals, settings
     case admin
 
     var id: String { rawValue }
@@ -123,7 +191,6 @@ enum MoreRoute: String, Identifiable {
         case .channels: return "Каналы"
         case .shop: return "Магазин товаров"
         case .sellers: return "Продавцы"
-        case .becomeSeller: return "Стать продавцом"
         case .sellerDashboard: return "Кабинет продавца"
         case .directory: return "Справочник"
         case .articles: return "Статьи"
@@ -132,7 +199,6 @@ enum MoreRoute: String, Identifiable {
         case .notifications: return "Уведомления"
         case .search: return "Поиск"
         case .saved: return "Избранное"
-        case .premium: return "Премиум"
         case .paws: return "Лапки"
         case .myAnimals: return "Мои объявления"
         case .settings: return "Настройки"
@@ -149,7 +215,6 @@ enum MoreRoute: String, Identifiable {
         case .channels: return "megaphone.fill"
         case .shop: return "bag.fill"
         case .sellers: return "storefront.fill"
-        case .becomeSeller: return "person.badge.plus"
         case .sellerDashboard: return "chart.bar.fill"
         case .directory: return "book.closed.fill"
         case .articles: return "doc.richtext.fill"
@@ -158,7 +223,6 @@ enum MoreRoute: String, Identifiable {
         case .notifications: return "bell.fill"
         case .search: return "magnifyingglass"
         case .saved: return "heart.fill"
-        case .premium: return "crown.fill"
         case .paws: return "pawprint.circle.fill"
         case .myAnimals: return "list.bullet.rectangle.fill"
         case .settings: return "gearshape.fill"
@@ -175,7 +239,6 @@ enum MoreRoute: String, Identifiable {
         case .channels: ChannelsListView()
         case .shop: ShopView()
         case .sellers: SellersListView()
-        case .becomeSeller: BecomeSellerView()
         case .sellerDashboard: SellerDashboardView()
         case .directory: DirectoryView()
         case .articles: ArticlesView()
@@ -184,7 +247,6 @@ enum MoreRoute: String, Identifiable {
         case .notifications: NotificationsView()
         case .search: SearchView()
         case .saved: SavedView()
-        case .premium: PremiumView()
         case .paws: PawsView()
         case .myAnimals: MyAnimalsView()
         case .settings: SettingsView()

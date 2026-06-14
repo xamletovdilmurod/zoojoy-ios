@@ -77,12 +77,24 @@ final class ProductEditViewModel: ObservableObject {
 
     func submit() async {
         fieldErrors = [:]
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDesc = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let priceValue = Int(price.trimmingCharacters(in: .whitespaces)) ?? 0
+        // Surface the required-field problems inline before the round-trip —
+        // the server flattens its per-field errors into one alert string, so
+        // we catch the obvious cases here to keep the labels actionable.
+        var errs: [String: String] = [:]
+        if trimmedTitle.isEmpty { errs["title"] = "Укажите название." }
+        if priceValue <= 0 { errs["price_uzs"] = "Укажите цену больше нуля." }
+        if trimmedDesc.isEmpty { errs["description"] = "Добавьте описание." }
+        guard errs.isEmpty else { fieldErrors = errs; return }
+
         busy = true
         defer { busy = false }
         let input = MarketplaceAPI.ProductInput(
-            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-            description: description.trimmingCharacters(in: .whitespacesAndNewlines),
-            priceUzs: Int(price.trimmingCharacters(in: .whitespaces)) ?? 0,
+            title: trimmedTitle,
+            description: trimmedDesc,
+            priceUzs: priceValue,
             animalType: animalType,
             category: category,
             status: status,

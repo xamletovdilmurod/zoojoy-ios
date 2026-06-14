@@ -8,15 +8,22 @@ final class MyProductsViewModel: ObservableObject {
     @Published var errorStatus: Int?
     @Published var actionError: String?
 
+    private let cacheKey = "marketplace.myproducts"
+
     func load() async {
         loading = true
         error = nil
         errorStatus = nil
+        if products.isEmpty, let cached: [MyProduct] = ResponseCache.shared.list(for: cacheKey) {
+            products = cached
+        }
         do {
-            products = try await MarketplaceAPI.listMyProducts()
+            products = try await MarketplaceAPI.listMyProductsCached(cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
-            self.errorStatus = mktStatus(error)
+            if products.isEmpty {
+                self.error = zjErrorMessage(error)
+                self.errorStatus = mktStatus(error)
+            }
         }
         loading = false
     }
@@ -100,7 +107,7 @@ struct MyProductsView: View {
         ZStack(alignment: .bottomTrailing) {
             Group {
                 if model.loading && model.products.isEmpty {
-                    ProgressView("Загрузка…")
+                    ScrollView { SkeletonList(count: 5, style: .card).padding(.top, 12) }
                 } else if let error = model.error, model.products.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.products.isEmpty {

@@ -180,6 +180,35 @@ struct MissionUserMini: Codable, Identifiable, Equatable {
     var avatarURL: URL? { avatarUrl.flatMap(URL.init(string:)) }
     var name: String { displayName.isEmpty ? username : displayName }
     var initial: String { String((name.first ?? "?")).uppercased() }
+
+    init(id: Int = 0, username: String = "", displayName: String = "", avatarUrl: String? = nil) {
+        self.id = id
+        self.username = username
+        self.displayName = displayName
+        self.avatarUrl = avatarUrl
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, username, displayName, avatarUrl }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = VolunteerDecode.id(c, .id)
+        username = (try? c.decode(String.self, forKey: .username)) ?? ""
+        displayName = (try? c.decode(String.self, forKey: .displayName)) ?? ""
+        avatarUrl = (try? c.decodeIfPresent(String.self, forKey: .avatarUrl)) ?? nil
+    }
+}
+
+/// Tolerant decode helpers shared by the Volunteer models. Mirrors the
+/// bulletproof pattern in `Core/Models/User.swift`.
+enum VolunteerDecode {
+    /// Decode an `id` that may arrive as an Int or numeric String; never
+    /// fatal — yields 0 when absent/garbage.
+    static func id<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int {
+        if let i = try? c.decode(Int.self, forKey: key) { return i }
+        if let s = try? c.decode(String.self, forKey: key), let i = Int(s) { return i }
+        return 0
+    }
 }
 
 /// A volunteer mission. Mirrors RN `Mission` from `lib/api/volunteer.ts`,
@@ -218,23 +247,87 @@ struct Mission: Codable, Identifiable, Equatable {
 
     /// `is_featured` OR high urgency → renders in the "urgent" strip.
     var isHot: Bool { isFeatured || urgency == .high }
+
+    /// Empty placeholder used as a non-throwing fallback when an embedded
+    /// `mission` field is missing or malformed (keeps the row renderable).
+    init(id: Int = 0) {
+        self.id = id
+        self.createdAt = nil
+        self.updatedAt = nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, kindLabel, title, description, city
+        case urgency, urgencyLabel, deadline, status, statusLabel
+        case isFeatured, coverUrl, contactPhone, contactTelegram, externalUrl, rewardText
+        case createdBy, assignedTo, applicationsCount, hasApplied, canEdit
+        case animalSlug, animalTitle, shelterSlug, shelterName
+        case createdAt, updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = VolunteerDecode.id(c, .id)
+        kind = (try? c.decode(MissionKind.self, forKey: .kind)) ?? .other
+        kindLabel = (try? c.decode(String.self, forKey: .kindLabel)) ?? ""
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        description = (try? c.decode(String.self, forKey: .description)) ?? ""
+        city = (try? c.decode(String.self, forKey: .city)) ?? ""
+        urgency = (try? c.decode(MissionUrgency.self, forKey: .urgency)) ?? .medium
+        urgencyLabel = (try? c.decode(String.self, forKey: .urgencyLabel)) ?? ""
+        deadline = (try? c.decodeIfPresent(String.self, forKey: .deadline)) ?? nil
+        status = (try? c.decode(MissionStatus.self, forKey: .status)) ?? .open
+        statusLabel = (try? c.decode(String.self, forKey: .statusLabel)) ?? ""
+        isFeatured = (try? c.decode(Bool.self, forKey: .isFeatured)) ?? false
+        coverUrl = (try? c.decode(String.self, forKey: .coverUrl)) ?? ""
+        contactPhone = (try? c.decode(String.self, forKey: .contactPhone)) ?? ""
+        contactTelegram = (try? c.decode(String.self, forKey: .contactTelegram)) ?? ""
+        externalUrl = (try? c.decode(String.self, forKey: .externalUrl)) ?? ""
+        rewardText = (try? c.decode(String.self, forKey: .rewardText)) ?? ""
+        createdBy = (try? c.decodeIfPresent(MissionUserMini.self, forKey: .createdBy)) ?? nil
+        assignedTo = (try? c.decodeIfPresent(MissionUserMini.self, forKey: .assignedTo)) ?? nil
+        applicationsCount = (try? c.decode(Int.self, forKey: .applicationsCount)) ?? 0
+        hasApplied = (try? c.decode(Bool.self, forKey: .hasApplied)) ?? false
+        canEdit = (try? c.decode(Bool.self, forKey: .canEdit)) ?? false
+        animalSlug = (try? c.decodeIfPresent(String.self, forKey: .animalSlug)) ?? nil
+        animalTitle = (try? c.decodeIfPresent(String.self, forKey: .animalTitle)) ?? nil
+        shelterSlug = (try? c.decodeIfPresent(String.self, forKey: .shelterSlug)) ?? nil
+        shelterName = (try? c.decodeIfPresent(String.self, forKey: .shelterName)) ?? nil
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? nil
+        updatedAt = (try? c.decodeIfPresent(Date.self, forKey: .updatedAt)) ?? nil
+    }
 }
 
 /// One volunteer's response to a mission. Mirrors RN `MissionApplication`.
 struct MissionApplication: Codable, Identifiable, Equatable {
     let id: Int
-    let mission: Mission
-    let user: MissionUserMini
+    var mission: Mission = Mission()
+    var user: MissionUserMini = MissionUserMini()
     var message: String = ""
     var status: ApplicationStatus = .pending
     var statusLabel: String = ""
-    let createdAt: Date?
+    var createdAt: Date? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, mission, user, message, status, statusLabel, createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = VolunteerDecode.id(c, .id)
+        mission = (try? c.decode(Mission.self, forKey: .mission)) ?? Mission()
+        user = (try? c.decode(MissionUserMini.self, forKey: .user)) ?? MissionUserMini()
+        message = (try? c.decode(String.self, forKey: .message)) ?? ""
+        status = (try? c.decode(ApplicationStatus.self, forKey: .status)) ?? .pending
+        statusLabel = (try? c.decode(String.self, forKey: .statusLabel)) ?? ""
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? nil
+    }
 }
 
 /// The opt-in volunteer-pool profile. Mirrors RN `VolunteerProfile`.
 struct VolunteerProfile: Codable, Identifiable, Equatable {
     let id: Int
-    let user: MissionUserMini
+    var user: MissionUserMini = MissionUserMini()
     var isActive: Bool = false
     var city: String = ""
     var bio: String = ""
@@ -242,6 +335,24 @@ struct VolunteerProfile: Codable, Identifiable, Equatable {
     var missionsCompleted: Int = 0
     var lastMissionAt: String? = nil
     var tier: VolunteerTier = .rookie
+
+    private enum CodingKeys: String, CodingKey {
+        case id, user, isActive, city, bio, skills
+        case missionsCompleted, lastMissionAt, tier
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = VolunteerDecode.id(c, .id)
+        user = (try? c.decode(MissionUserMini.self, forKey: .user)) ?? MissionUserMini()
+        isActive = (try? c.decode(Bool.self, forKey: .isActive)) ?? false
+        city = (try? c.decode(String.self, forKey: .city)) ?? ""
+        bio = (try? c.decode(String.self, forKey: .bio)) ?? ""
+        skills = (try? c.decode([MissionKind].self, forKey: .skills)) ?? []
+        missionsCompleted = (try? c.decode(Int.self, forKey: .missionsCompleted)) ?? 0
+        lastMissionAt = (try? c.decodeIfPresent(String.self, forKey: .lastMissionAt)) ?? nil
+        tier = (try? c.decode(VolunteerTier.self, forKey: .tier)) ?? .rookie
+    }
 }
 
 /// Locally-encoded cover image ready for multipart upload.

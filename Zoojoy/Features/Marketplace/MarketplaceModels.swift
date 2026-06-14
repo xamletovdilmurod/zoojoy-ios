@@ -10,12 +10,12 @@ import Foundation
 
 struct SellerCard: Codable, Identifiable, Equatable {
     let id: Int
-    let storeName: String
-    let slug: String
-    let city: String
-    let isVerified: Bool
-    let logoUrl: String
-    let productsCount: Int
+    var storeName: String = ""
+    var slug: String = ""
+    var city: String = ""
+    var isVerified: Bool = false
+    var logoUrl: String = ""
+    var productsCount: Int = 0
 
     var logoURL: URL? { logoUrl.isEmpty ? nil : URL(string: logoUrl) }
     var initial: String { storeName.first.map(String.init)?.uppercased() ?? "?" }
@@ -23,22 +23,22 @@ struct SellerCard: Codable, Identifiable, Equatable {
 
 struct SellerDetail: Codable, Identifiable, Equatable {
     let id: Int
-    let storeName: String
-    let slug: String
-    let city: String
-    let isVerified: Bool
-    let logoUrl: String
-    let productsCount: Int
-    let bio: String
-    let address: String
-    let phone: String
-    let telegram: String
-    let instagram: String
-    let website: String
-    let coverUrl: String
-    let createdAt: Date
+    var storeName: String = ""
+    var slug: String = ""
+    var city: String = ""
+    var isVerified: Bool = false
+    var logoUrl: String = ""
+    var productsCount: Int = 0
+    var bio: String = ""
+    var address: String = ""
+    var phone: String = ""
+    var telegram: String = ""
+    var instagram: String = ""
+    var website: String = ""
+    var coverUrl: String = ""
+    var createdAt: Date? = nil
     /// Present only on the dashboard payload (`seller.is_active`).
-    let isActive: Bool?
+    var isActive: Bool? = nil
 
     var logoURL: URL? { logoUrl.isEmpty ? nil : URL(string: logoUrl) }
     var coverURL: URL? { coverUrl.isEmpty ? nil : URL(string: coverUrl) }
@@ -59,41 +59,41 @@ struct SellerDetail: Codable, Identifiable, Equatable {
 
 struct ProductImage: Codable, Identifiable, Equatable {
     let id: Int
-    let imageUrl: String
-    let order: Int
+    var imageUrl: String = ""
+    var order: Int = 0
     var url: URL? { imageUrl.isEmpty ? nil : URL(string: imageUrl) }
 }
 
 struct ProductCard: Codable, Identifiable, Equatable {
     let id: Int
-    let title: String
-    let slug: String
-    let priceUzs: Int
-    let animalType: String
-    let category: String
-    let inStock: Bool
-    let primaryImageUrl: String
-    let seller: SellerCard
-    let createdAt: Date
+    var title: String = ""
+    var slug: String = ""
+    var priceUzs: Int = 0
+    var animalType: String = ""
+    var category: String = ""
+    var inStock: Bool = false
+    var primaryImageUrl: String = ""
+    var seller: SellerCard = .init(id: 0)
+    var createdAt: Date? = nil
 
     var imageURL: URL? { primaryImageUrl.isEmpty ? nil : URL(string: primaryImageUrl) }
 }
 
 struct ProductDetail: Codable, Identifiable, Equatable {
     let id: Int
-    let title: String
-    let slug: String
-    let priceUzs: Int
-    let animalType: String
-    let category: String
-    let inStock: Bool
-    let primaryImageUrl: String
-    let createdAt: Date
-    let description: String
-    let status: String
-    let viewsCount: Int
-    let images: [ProductImage]
-    let seller: SellerDetail
+    var title: String = ""
+    var slug: String = ""
+    var priceUzs: Int = 0
+    var animalType: String = ""
+    var category: String = ""
+    var inStock: Bool = false
+    var primaryImageUrl: String = ""
+    var createdAt: Date? = nil
+    var description: String = ""
+    var status: String = ""
+    var viewsCount: Int = 0
+    var images: [ProductImage] = []
+    var seller: SellerDetail = .init(id: 0)
 
     /// Photo URLs in display order, falling back to the primary image.
     var gallery: [ProductImage] {
@@ -109,18 +109,18 @@ struct ProductDetail: Codable, Identifiable, Equatable {
 /// endpoints — richer than the public card.
 struct MyProduct: Codable, Identifiable, Equatable {
     let id: Int
-    let title: String
-    let slug: String
-    let description: String
-    let priceUzs: Int
-    let animalType: String
-    let category: String
-    let status: String
-    let inStock: Bool
-    let viewsCount: Int
-    let createdAt: Date
-    let updatedAt: Date?
-    let images: [ProductImage]
+    var title: String = ""
+    var slug: String = ""
+    var description: String = ""
+    var priceUzs: Int = 0
+    var animalType: String = ""
+    var category: String = ""
+    var status: String = ""
+    var inStock: Bool = false
+    var viewsCount: Int = 0
+    var createdAt: Date? = nil
+    var updatedAt: Date? = nil
+    var images: [ProductImage] = []
 }
 
 // MARK: - Role applications
@@ -129,7 +129,7 @@ enum MktRequestedRole: String, Codable, CaseIterable {
     case seller, shelterAdmin = "shelter_admin", volunteer
 
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = MktRequestedRole(rawValue: raw) ?? .seller
     }
 }
@@ -138,55 +138,55 @@ enum MktApplicationStatus: String, Codable {
     case pending, approved, rejected
 
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = MktApplicationStatus(rawValue: raw) ?? .pending
     }
 }
 
 struct RoleApplication: Codable, Identifiable, Equatable {
     let id: Int
-    let requestedRole: MktRequestedRole
-    let businessName: String
-    let contactPhone: String
-    let city: String
-    let reason: String
-    let acceptedRules: Bool
-    let status: MktApplicationStatus
-    let decisionNote: String
-    let createdAt: Date
-    let reviewedAt: Date?
+    var requestedRole: MktRequestedRole = .seller
+    var businessName: String = ""
+    var contactPhone: String = ""
+    var city: String = ""
+    var reason: String = ""
+    var acceptedRules: Bool = false
+    var status: MktApplicationStatus = .pending
+    var decisionNote: String = ""
+    var createdAt: Date? = nil
+    var reviewedAt: Date? = nil
 }
 
 // MARK: - Dashboard + analytics
 
 struct SellerStats: Codable, Equatable {
-    let activeProducts: Int
-    let hiddenProducts: Int
-    let totalViews: Int
-    let unreadChats: Int
+    var activeProducts: Int = 0
+    var hiddenProducts: Int = 0
+    var totalViews: Int = 0
+    var unreadChats: Int = 0
 }
 
 struct SellerDashboard: Codable, Equatable {
-    let seller: SellerDetail
-    let stats: SellerStats
-    let recentProducts: [ProductCard]
+    var seller: SellerDetail = .init(id: 0)
+    var stats: SellerStats = .init()
+    var recentProducts: [ProductCard] = []
 }
 
 struct MktChartItem: Codable, Identifiable, Equatable {
-    let label: String
-    let value: Int
+    var label: String = ""
+    var value: Int = 0
     var id: String { label }
 }
 
 struct SellerAnalytics: Codable, Equatable {
-    let topProducts: [MktChartItem]
-    let totals: Totals
+    var topProducts: [MktChartItem] = []
+    var totals: Totals = .init()
 
     struct Totals: Codable, Equatable {
-        let productsActive: Int
-        let productsHidden: Int
-        let totalViews: Int
-        let chats30d: Int
+        var productsActive: Int = 0
+        var productsHidden: Int = 0
+        var totalViews: Int = 0
+        var chats30d: Int = 0
     }
 }
 
@@ -194,12 +194,12 @@ struct SellerAnalytics: Codable, Equatable {
 
 struct TeamMember: Codable, Identifiable, Equatable {
     let id: Int
-    let userId: Int
-    let email: String
-    let displayName: String
-    let avatarUrl: String
-    let isOwner: Bool
-    let createdAt: Date
+    var userId: Int = 0
+    var email: String = ""
+    var displayName: String = ""
+    var avatarUrl: String = ""
+    var isOwner: Bool = false
+    var createdAt: Date? = nil
 
     var avatarURL: URL? { avatarUrl.isEmpty ? nil : URL(string: avatarUrl) }
     var initial: String { displayName.first.map(String.init)?.uppercased() ?? "?" }
@@ -210,11 +210,11 @@ struct TeamMember: Codable, Identifiable, Equatable {
 /// `listProducts` returns a custom page shape (NOT the DRF `Paginated`):
 /// `{ results, page, per_page, total, has_more }`.
 struct ProductPage: Codable, Equatable {
-    let results: [ProductCard]
-    let page: Int
-    let perPage: Int
-    let total: Int
-    let hasMore: Bool
+    var results: [ProductCard] = []
+    var page: Int = 1
+    var perPage: Int = 0
+    var total: Int = 0
+    var hasMore: Bool = false
 }
 
 // MARK: - Display option tables (mirror the RN constant arrays)

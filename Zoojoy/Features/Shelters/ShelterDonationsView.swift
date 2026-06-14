@@ -10,10 +10,13 @@ final class ShelterDonationsViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if response == nil, let cached: ShelterDonationsResponse = ResponseCache.shared.object(for: SheltersAPI.CacheKey.donations) {
+            response = cached
+        }
         do {
             response = try await SheltersAPI.getMyShelterDonations()
         } catch {
-            self.error = zjErrorMessage(error)
+            if response == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -57,19 +60,31 @@ struct ShelterDonationsView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.response == nil {
-                ProgressView("Загрузка…")
-            } else if let error = model.error, model.response == nil {
-                LoadFailureView(message: error) { Task { await model.load() } }
-            } else if let response = model.response {
+            if let response = model.response {
                 content(response)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
             } else {
-                ProgressView()
+                donationsSkeleton
             }
         }
         .navigationTitle("Донаты")
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.response == nil { await model.load() } }
+    }
+
+    private var donationsSkeleton: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.systemGray5)).frame(height: 88)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.systemGray5)).frame(height: 64)
+                SkeletonList(count: 5, style: .row)
+            }
+            .padding()
+            .shimmering()
+        }
     }
 
     private func content(_ response: ShelterDonationsResponse) -> some View {

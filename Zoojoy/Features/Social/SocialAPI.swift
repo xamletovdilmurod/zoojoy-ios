@@ -17,6 +17,12 @@ enum NotificationsAPI {
         try await api.request("notifications/", query: ["page": String(page)])
     }
 
+    /// Cache-aware first page: persists the raw envelope under
+    /// `cacheKey` so the inbox can paint instantly on the next open.
+    static func listCached(cacheKey: String) async throws -> NotificationPage {
+        try await api.requestObjectCached("notifications/", query: ["page": "1"], cacheKey: cacheKey)
+    }
+
     /// GET /users/me/notifications/<id>/ — the single rich row.
     static func get(id: Int) async throws -> AppNotification {
         try await api.request("users/me/notifications/\(id)/")
@@ -73,9 +79,25 @@ enum UsersAPI {
         return []
     }
 
+    /// Cache-aware people search. Persists the raw rows under `cacheKey`
+    /// so the discovery screen paints instantly on the next open. The
+    /// backend tolerates a bare array OR a `{results}` envelope and
+    /// `requestListCached` skips any bad row.
+    static func searchUsersCached(q: String, excludeTiers: [String] = [],
+                                  cacheKey: String) async throws -> [PublicProfile] {
+        var query: [String: String?] = ["q": q]
+        if !excludeTiers.isEmpty { query["exclude_tiers"] = excludeTiers.joined(separator: ",") }
+        return try await api.requestListCached("users/", query: query, cacheKey: cacheKey)
+    }
+
     /// GET /users/<username>/ — another user's full public profile.
     static func fetchPublicProfile(username: String) async throws -> PublicProfile {
         try await api.request("users/\(esc(username))/")
+    }
+
+    /// Cache-aware public profile fetch (persists raw bytes under `cacheKey`).
+    static func fetchPublicProfileCached(username: String, cacheKey: String) async throws -> PublicProfile {
+        try await api.requestObjectCached("users/\(esc(username))/", cacheKey: cacheKey)
     }
 
     /// POST /users/<username>/mute/ → { muted }.

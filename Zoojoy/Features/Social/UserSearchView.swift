@@ -7,7 +7,40 @@ final class UserSearchViewModel: ObservableObject {
     @Published var fetching = false
     @Published var error: String?
 
+    /// Channels + groups are loaded once (server-side has no text filter
+    /// for them) and filtered client-side — mirrors the RN screen.
+    @Published var channels: [Channel] = []
+    @Published var channelsLoading = false
+    @Published var channelsError: String?
+    @Published var groups: [Conversation] = []
+    @Published var groupsLoading = false
+    @Published var groupsError: String?
+
     private var task: Task<Void, Never>?
+    private var channelsLoaded = false
+    private var groupsLoaded = false
+
+    /// Cache only the default (empty-query) verified-users list — that's
+    /// the screen's resting state, so it should paint instantly. Live
+    /// query results are transient and not worth persisting.
+    private let verifiedCacheKey = "users.search.verified"
+
+    /// Filtered views applied over the loaded lists (RN `filteredChannels`
+    /// / `filteredGroups`). Empty needle returns everything.
+    func filteredChannels(_ needle: String) -> [Channel] {
+        guard !needle.isEmpty else { return channels }
+        let n = needle.lowercased()
+        return channels.filter { "\($0.title) \($0.description)".lowercased().contains(n) }
+    }
+
+    func filteredGroups(_ needle: String) -> [Conversation] {
+        let base = groups.filter { $0.isGroup && !$0.isSavedMessages }
+        guard !needle.isEmpty else { return base }
+        let n = needle.lowercased()
+        return base.filter { ($0.title ?? "").lowercased().contains(n) }
+    }
+
+    // MARK: People (debounced server search)
 
     /// Re-run the people search whenever the query changes. Empty query
     /// still queries — the backend returns verified users (RN behaviour).
@@ -22,19 +55,68 @@ final class UserSearchViewModel: ObservableObject {
     }
 
     func loadInitial() async {
-        if people.isEmpty { await run("") }
+        guard people.isEmpty else { return }
+        // Cache-then-fresh for the default verified list.
+        if let cached: [PublicProfile] = ResponseCache.shared.list(for: verifiedCacheKey) {
+            people = cached
+        }
+        await run("")
     }
 
     private func run(_ q: String) async {
         fetching = true
         error = nil
         do {
-            let r = try await UsersAPI.searchUsers(q: q)
+            // Persist only the resting (empty-query) list to the cache.
+            let r: [PublicProfile] = q.isEmpty
+                ? try await UsersAPI.searchUsersCached(q: "", cacheKey: verifiedCacheKey)
+                : try await UsersAPI.searchUsers(q: q)
             if !Task.isCancelled { people = r }
         } catch {
-            if !Task.isCancelled { self.error = zjErrorMessage(error) }
+            if !Task.isCancelled, people.isEmpty { self.error = zjErrorMessage(error) }
         }
         fetching = false
+    }
+
+    // MARK: Channels (load-once, client filter)
+
+    func loadChannels() async {
+        guard !channelsLoaded else { return }
+        channelsLoaded = true
+        channelsLoading = true
+        channelsError = nil
+        // Reuse the Channels domain's own list cache key for an instant paint.
+        if channels.isEmpty, let cached: [Channel] = ResponseCache.shared.list(for: ChannelsAPI.listCacheKey) {
+            channels = cached
+        }
+        do {
+            channels = try await ChannelsAPI.listChannels()
+        } catch {
+            if channels.isEmpty { channelsError = zjErrorMessage(error) }
+            channelsLoaded = false   // allow a retry
+        }
+        channelsLoading = false
+    }
+
+    // MARK: Groups (user's own group conversations, client filter)
+
+    func loadGroups() async {
+        guard !groupsLoaded else { return }
+        groupsLoaded = true
+        groupsLoading = true
+        groupsError = nil
+        // Reuse the chat-list cache so groups paint instantly if the user
+        // visited the chat tab already.
+        if groups.isEmpty, let cached: [Conversation] = ResponseCache.shared.list(for: "chat.conversations") {
+            groups = cached
+        }
+        do {
+            groups = try await ChatAPI.listConversations()
+        } catch {
+            if groups.isEmpty { groupsError = zjErrorMessage(error) }
+            groupsLoaded = false   // allow a retry
+        }
+        groupsLoading = false
     }
 }
 
@@ -86,6 +168,15 @@ struct UserSearchView: View {
             .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: placeholder)
             .onChange(of: model.query) { _, _ in if tab == .people { model.queryChanged() } }
+            .onChange(of: tab) { _, newTab in
+                Task {
+                    switch newTab {
+                    case .channels: await model.loadChannels()
+                    case .groups:   await model.loadGroups()
+                    case .people:   break
+                    }
+                }
+            }
         }
         .task { await model.loadInitial() }
     }
@@ -118,10 +209,8 @@ struct UserSearchView: View {
     private var content: some View {
         switch tab {
         case .people:   peopleResults
-        case .channels: crossDomainPlaceholder(symbol: "dot.radiowaves.left.and.right",
-                                               text: "Поиск каналов")
-        case .groups:   crossDomainPlaceholder(symbol: "person.3",
-                                               text: "Поиск групп")
+        case .channels: channelsResults
+        case .groups:   groupsResults
         }
     }
 
@@ -129,7 +218,8 @@ struct UserSearchView: View {
         List {
             Section(trimmed.isEmpty ? "Верифицированные пользователи" : "Результаты для «\(trimmed)»") {
                 if model.fetching && model.people.isEmpty {
-                    HStack { Spacer(); ProgressView().tint(SocPalette.coral); Spacer() }
+                    SkeletonList(count: 7, style: .row)
+                        .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
                 } else if let error = model.error, model.people.isEmpty {
                     LoadFailureView(message: error) { model.queryChanged() }
                 } else if model.people.isEmpty {
@@ -151,20 +241,58 @@ struct UserSearchView: View {
         .listStyle(.plain)
     }
 
-    private func crossDomainPlaceholder(symbol: String, text: String) -> some View {
-        VStack(spacing: 10) {
-            Spacer()
-            Image(systemName: symbol).font(.system(size: 36)).foregroundStyle(.tertiary)
-            Text(text).font(.subheadline.weight(.semibold))
-            Button("Скоро") {
-                // TODO: cross-domain — listChannels() / listConversations()
+    private var channelsResults: some View {
+        let list = model.filteredChannels(trimmed)
+        return List {
+            Section(trimmed.isEmpty ? "Все каналы" : "Каналы — «\(trimmed)»") {
+                if model.channelsLoading && model.channels.isEmpty {
+                    SkeletonList(count: 7, style: .row)
+                        .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                } else if let error = model.channelsError, model.channels.isEmpty {
+                    LoadFailureView(message: error) { Task { await model.loadChannels() } }
+                } else if list.isEmpty {
+                    Text(trimmed.isEmpty ? "Каналов пока нет." : "Каналов не найдено.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    ForEach(list) { channel in
+                        Button {
+                            // TODO: cross-domain — открыть канал /channels/\(channel.slug)
+                        } label: {
+                            ChannelSearchRow(channel: channel)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
-            .buttonStyle(.bordered)
-            .tint(SocPalette.coral)
-            .disabled(true)
-            Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .listStyle(.plain)
+    }
+
+    private var groupsResults: some View {
+        let list = model.filteredGroups(trimmed)
+        return List {
+            Section(trimmed.isEmpty ? "Ваши группы" : "Группы — «\(trimmed)»") {
+                if model.groupsLoading && model.groups.isEmpty {
+                    SkeletonList(count: 7, style: .row)
+                        .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                } else if let error = model.groupsError, model.groups.isEmpty {
+                    LoadFailureView(message: error) { Task { await model.loadGroups() } }
+                } else if list.isEmpty {
+                    Text(trimmed.isEmpty ? "Вы пока не в группах." : "Групп не найдено.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    ForEach(list) { group in
+                        Button {
+                            // TODO: cross-domain — открыть группу /conversation/\(group.id)
+                        } label: {
+                            GroupSearchRow(group: group)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
     }
 }
 
@@ -196,6 +324,80 @@ private struct UserSearchRow: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// One channel-search row — rounded avatar + title + tick + subscriber
+/// count (· вы подписаны when subscribed). Mirrors RN `ChannelsResults`.
+private struct ChannelSearchRow: View {
+    let channel: Channel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                SocPalette.coral.opacity(0.12)
+                if let url = channel.avatarURL {
+                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
+                        Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(SocPalette.coral)
+                    }
+                } else {
+                    Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(SocPalette.coral)
+                }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(channel.title).font(.subheadline.weight(.heavy)).lineLimit(1)
+                    if channel.isVerified { SocVerifiedTick(tier: .verified, size: 13) }
+                }
+                Text("\(channel.subscribersCount) подписчиков"
+                     + (channel.isSubscribed ? " · вы подписаны" : ""))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// One group-conversation row — rounded avatar (or title initial) + title
+/// + last-message preview. Mirrors RN `GroupsResults`.
+private struct GroupSearchRow: View {
+    let group: Conversation
+
+    private var title: String { (group.title?.isEmpty == false ? group.title! : "Группа") }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                SocPalette.coral.opacity(0.12)
+                if let url = group.avatarURL {
+                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
+                        Text(String(title.prefix(1)).uppercased())
+                            .font(.headline).foregroundStyle(SocPalette.coral)
+                    }
+                } else {
+                    Text(String(title.prefix(1)).uppercased())
+                        .font(.headline).foregroundStyle(SocPalette.coral)
+                }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.heavy)).lineLimit(1)
+                if let preview = group.lastMessage?.text, !preview.isEmpty {
+                    Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(.vertical, 2)
     }

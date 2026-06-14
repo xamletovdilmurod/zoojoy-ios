@@ -12,10 +12,13 @@ final class ShelterViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if shelter == nil, let cached: Shelter = ResponseCache.shared.object(for: SheltersAPI.CacheKey.shelter(slug)) {
+            shelter = cached
+        }
         do {
             shelter = try await SheltersAPI.getShelter(slug: slug)
         } catch {
-            self.error = zjErrorMessage(error)
+            if shelter == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -39,7 +42,7 @@ struct ShelterView: View {
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
-                ProgressView("Загрузка…")
+                detailSkeleton
             }
         }
         .navigationTitle(model.shelter?.name ?? "Приют")
@@ -52,14 +55,45 @@ struct ShelterView: View {
         }
     }
 
+    /// Tab title with a trailing count when non-zero (mirrors the RN
+    /// `Питомцы · N` / `Истории · N` tab pills).
+    private func tabLabel(_ title: String, _ count: Int) -> String {
+        count > 0 ? "\(title) · \(count)" : title
+    }
+
+    /// Cold-load placeholder: a faux cover + header card + tab strip so the
+    /// detail looks already-built before the payload lands.
+    private var detailSkeleton: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Rectangle().fill(Color(.systemGray5)).frame(height: 160)
+                HStack(alignment: .top, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color(.systemGray5)).frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 8) {
+                        SkeletonBar(width: 160, height: 18)
+                        SkeletonBar(width: 100, height: 12)
+                        SkeletonBar(width: 130, height: 12)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal)
+                SkeletonBar(height: 32).padding(.horizontal)
+                SkeletonList(count: 4, style: .card)
+            }
+            .padding(.vertical)
+            .shimmering()
+        }
+    }
+
     private func content(_ shelter: Shelter) -> some View {
         ScrollView {
             VStack(spacing: 16) {
                 header(shelter)
 
                 Picker("", selection: $tab) {
-                    Text("Питомцы").tag(Tab.animals)
-                    Text("Истории").tag(Tab.stories)
+                    Text(tabLabel("Питомцы", shelter.animalsCount)).tag(Tab.animals)
+                    Text(tabLabel("Истории", shelter.storiesCount ?? 0)).tag(Tab.stories)
                     Text("О приюте").tag(Tab.about)
                 }
                 .pickerStyle(.segmented)

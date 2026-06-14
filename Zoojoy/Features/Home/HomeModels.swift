@@ -34,14 +34,73 @@ struct HomeShortcut: Identifiable {
 }
 
 /// Cross-domain targets the home shortcuts open. All of these live in
-/// OTHER feature folders, so navigation is left as a placeholder here and
-/// connected during the main integration step.
+/// OTHER feature folders. Each owns its own `NavigationStack`, so the home
+/// surface presents them as a sheet (the same pattern `MoreMenuView` uses)
+/// rather than pushing into Home's stack — that avoids nested navigation
+/// containers fighting over the title bar.
 enum HomeShortcutDestination {
     case shelters
     case directory
     case volunteer
     case clinics247
     case lostPets
+}
+
+/// Identifiable wrapper so a tapped destination can drive a single
+/// `.sheet(item:)` on the home screen. Covers the shortcut row plus the
+/// header bell, the profile avatar, the adoption banner, the "Все" CTA,
+/// and the search bar.
+enum HomeRoute: Identifiable, Hashable {
+    case shelters
+    case directory
+    case volunteer
+    case clinics247
+    case lostPets
+    case notifications
+    case profile
+    case adoption
+    case catalog
+
+    var id: String {
+        switch self {
+        case .shelters:     return "shelters"
+        case .directory:    return "directory"
+        case .volunteer:    return "volunteer"
+        case .clinics247:   return "clinics247"
+        case .lostPets:     return "lostPets"
+        case .notifications: return "notifications"
+        case .profile:      return "profile"
+        case .adoption:     return "adoption"
+        case .catalog:      return "catalog"
+        }
+    }
+
+    init(_ destination: HomeShortcutDestination) {
+        switch destination {
+        case .shelters:   self = .shelters
+        case .directory:  self = .directory
+        case .volunteer:  self = .volunteer
+        case .clinics247: self = .clinics247
+        case .lostPets:   self = .lostPets
+        }
+    }
+
+    /// The cross-domain screen this route presents. Every case targets a
+    /// view that already exists in another Features/ folder; Home only
+    /// references them, never edits them.
+    @ViewBuilder var destination: some View {
+        switch self {
+        case .shelters:     SheltersListView()
+        case .directory:    DirectoryView()
+        case .volunteer:    VolunteerView()
+        case .clinics247:   ClinicsView()
+        case .lostPets:     LostAnimalsView()
+        case .notifications: NotificationsView()
+        case .profile:      ProfileView()
+        case .adoption:     AdoptionListView()
+        case .catalog:      CatalogView()
+        }
+    }
 }
 
 extension HomeShortcut {

@@ -6,13 +6,18 @@ final class SellersListViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
+    private let cacheKey = "marketplace.sellers"
+
     func load() async {
         loading = true
         error = nil
+        if sellers.isEmpty, let cached: [SellerCard] = ResponseCache.shared.list(for: cacheKey) {
+            sellers = cached
+        }
         do {
-            sellers = try await MarketplaceAPI.listSellers()
+            sellers = try await MarketplaceAPI.listSellersCached(cacheKey: cacheKey)
         } catch {
-            self.error = zjErrorMessage(error)
+            if sellers.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -44,7 +49,10 @@ struct SellersListView: View {
     @ViewBuilder
     private var content: some View {
         if model.loading && model.sellers.isEmpty {
-            ProgressView("Загрузка…")
+            ScrollView {
+                SkeletonList(count: 6, style: .row)
+                    .padding(.top, 12)
+            }
         } else if let error = model.error, model.sellers.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.sellers.isEmpty {

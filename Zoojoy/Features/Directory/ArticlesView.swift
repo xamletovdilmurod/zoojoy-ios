@@ -14,6 +14,13 @@ final class ArticlesViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        // Instant paint from the cached envelope for this category chip.
+        if items.isEmpty,
+           let cached: ArticleListResponse = ResponseCache.shared.object(
+               for: ArticlesAPI.listCacheKey(category: selectedCategory.isEmpty ? nil : selectedCategory)) {
+            items = cached.items
+            if categories.isEmpty { categories = cached.categories }
+        }
         do {
             let res = try await ArticlesAPI.list(
                 category: selectedCategory.isEmpty ? nil : selectedCategory,
@@ -22,13 +29,18 @@ final class ArticlesViewModel: ObservableObject {
             items = res.items
             categories = res.categories
         } catch {
-            self.error = zjErrorMessage(error)
+            if items.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
 
     func select(_ key: String) async {
+        guard key != selectedCategory else { return }
         selectedCategory = key
+        // Clear the previous chip's rows so the new chip can paint from its
+        // own cache (or a skeleton) rather than showing stale items.
+        items = []
+        error = nil
         await load()
     }
 }
@@ -81,7 +93,14 @@ struct ArticlesView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.items.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    ForEach(0..<4, id: \.self) { _ in articleCardSkeleton }
+                }
+                .padding(.horizontal, 16).padding(.top, 6)
+                .shimmering()
+            }
+            .allowsHitTesting(false)
         } else if let error = model.error, model.items.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.items.isEmpty {
@@ -105,6 +124,26 @@ struct ArticlesView: View {
             .refreshable { await model.load() }
         }
     }
+}
+
+/// Cold-load placeholder mirroring `ArticleCardCell` — 16:9 cover band
+/// plus eyebrow / title / summary / meta lines.
+private var articleCardSkeleton: some View {
+    VStack(alignment: .leading, spacing: 0) {
+        Color(.systemGray5)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        VStack(alignment: .leading, spacing: 8) {
+            SkeletonBar(width: 80, height: 10)
+            SkeletonBar(height: 16)
+            SkeletonBar(width: 220, height: 16)
+            SkeletonBar(width: 120, height: 11)
+        }
+        .padding(14)
+    }
+    .background(Color(.secondarySystemGroupedBackground))
+    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.1), lineWidth: 1))
 }
 
 /// One article cover card in the list.

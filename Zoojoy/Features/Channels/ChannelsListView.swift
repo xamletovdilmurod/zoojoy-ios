@@ -9,10 +9,14 @@ final class ChannelsListViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if channels.isEmpty,
+           let cached: [Channel] = ResponseCache.shared.list(for: ChannelsAPI.listCacheKey) {
+            channels = cached
+        }
         do {
             channels = try await ChannelsAPI.listChannels()
         } catch {
-            self.error = zjErrorMessage(error)
+            if channels.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -29,12 +33,43 @@ struct ChannelsListView: View {
         return false
     }
 
+    /// Standalone "Создать канал" banner used in the cold-load skeleton
+    /// (the loaded state renders the same affordance as a List section).
+    private var createBanner: some View {
+        NavigationLink {
+            NewChannelView()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Создать канал")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text("Только для модераторов")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                Spacer()
+            }
+            .padding(12)
+            .background(Color(red: 0.13, green: 0.62, blue: 0.85),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+
     var body: some View {
         NavigationStack {
             Group {
                 if model.loading && model.channels.isEmpty {
-                    ProgressView("Загрузка…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ScrollView {
+                        if isStaff { createBanner }
+                        SkeletonList(count: 7, style: .row)
+                            .padding(.top, 4)
+                    }
                 } else if let error = model.error, model.channels.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else {

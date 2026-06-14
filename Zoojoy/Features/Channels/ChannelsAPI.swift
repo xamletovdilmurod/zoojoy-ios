@@ -11,25 +11,29 @@ import Foundation
 enum ChannelsAPI {
     private static var api: APIClient { .shared }
 
+    // MARK: - Cache keys
+
+    /// Stable per-screen cache keys, so a screen can read the last response
+    /// synchronously on appear for an instant paint.
+    static let listCacheKey = "channels.list"
+    static func channelCacheKey(_ slug: String) -> String { "channel.\(slug)" }
+    static func postsCacheKey(_ slug: String) -> String { "channel.posts.\(slug)" }
+    static func subscribersCacheKey(_ slug: String) -> String { "channel.subs.\(slug)" }
+
     // MARK: - Channels
 
     static func listChannels() async throws -> [Channel] {
-        try await api.request("channels/")
+        try await api.requestListCached("channels/", cacheKey: listCacheKey)
     }
 
     static func fetchChannel(slug: String) async throws -> Channel {
-        try await api.request("channels/\(esc(slug))/")
+        try await api.requestObjectCached("channels/\(esc(slug))/", cacheKey: channelCacheKey(slug))
     }
 
+    /// Posts come back as a bare array or a DRF page wrapper; `requestListCached`
+    /// tolerates both and skips any un-decodable row.
     static func fetchChannelPosts(slug: String) async throws -> [ChannelPost] {
-        // The endpoint returns either a bare array or a DRF page wrapper;
-        // try the array first and fall back to `.results`.
-        do {
-            return try await api.request("channels/\(esc(slug))/posts/")
-        } catch APIError.decoding {
-            let page: Paginated<ChannelPost> = try await api.request("channels/\(esc(slug))/posts/")
-            return page.results
-        }
+        try await api.requestListCached("channels/\(esc(slug))/posts/", cacheKey: postsCacheKey(slug))
     }
 
     @discardableResult
@@ -38,12 +42,7 @@ enum ChannelsAPI {
     }
 
     static func fetchChannelSubscribers(slug: String) async throws -> [ChannelSubscriber] {
-        do {
-            return try await api.request("channels/\(esc(slug))/subscribers/")
-        } catch APIError.decoding {
-            let page: Paginated<ChannelSubscriber> = try await api.request("channels/\(esc(slug))/subscribers/")
-            return page.results
-        }
+        try await api.requestListCached("channels/\(esc(slug))/subscribers/", cacheKey: subscribersCacheKey(slug))
     }
 
     // MARK: - Create / edit channel

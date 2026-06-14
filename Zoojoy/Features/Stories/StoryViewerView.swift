@@ -374,6 +374,9 @@ struct StoryViewerView: View {
         guard let story = model.story else { return }
         if let updated = try? await StoriesAPI.voteOnPoll(storyId: story.id, optionIndex: optionIndex) {
             model.replaceCurrent(with: updated)
+            // Mirror RN's mergeStoryIntoCaches so the rail's cache-backed
+            // read shows the fresh counts without a refetch.
+            StoriesAPI.mergeIntoCache(updated)
         }
     }
 
@@ -381,6 +384,7 @@ struct StoryViewerView: View {
         guard let story = model.story else { return }
         if let updated = try? await StoriesAPI.react(storyId: story.id, emoji: emoji) {
             model.replaceCurrent(with: updated)
+            StoriesAPI.mergeIntoCache(updated)
         }
     }
 
@@ -390,6 +394,7 @@ struct StoryViewerView: View {
         defer { deleting = false }
         do {
             try await StoriesAPI.delete(storyId: story.id)
+            StoriesAPI.removeFromCache(storyId: story.id)
             model.removeCurrentAfterDelete()
         } catch {
             // Silent — viewer stays put on failure.
@@ -425,7 +430,7 @@ struct StoryViewerByUsername: View {
                     Button("Закрыть") { onClose() }.tint(.white)
                 }
             } else {
-                ProgressView().tint(.white)
+                StoryViewerLoadingSkeleton()
             }
         }
         .statusBarHidden(true)
@@ -433,11 +438,18 @@ struct StoryViewerByUsername: View {
     }
 
     private func load() async {
+        // Cache-then-fresh: open instantly off the persisted feed if it's
+        // already there (mirrors the RN route reading the shared
+        // react-query ["stories"] cache), then refresh from the network.
+        if bundles == nil, let cached = StoriesAPI.cachedStories() {
+            let filtered = StoriesAPI.bundle(cached).filter { $0.author.username == username }
+            if !filtered.isEmpty { bundles = filtered }
+        }
         do {
             let stories = try await StoriesAPI.listStories()
             bundles = StoriesAPI.bundle(stories).filter { $0.author.username == username }
         } catch {
-            self.error = zjErrorMessage(error)
+            if bundles == nil { self.error = zjErrorMessage(error) }
         }
     }
 }
@@ -447,5 +459,41 @@ extension StoryViewerView {
     /// route. Returns the loading-wrapped `StoryViewerByUsername`.
     static func forUsername(_ username: String, onClose: @escaping () -> Void) -> some View {
         StoryViewerByUsername(username: username, onClose: onClose)
+    }
+}
+
+/// Cold-load placeholder for the full-screen viewer — mirrors the RN
+/// route skeleton: shimmering progress bars + author row over the black
+/// canvas while the media fills in.
+private struct StoryViewerLoadingSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Capsule().fill(Color.white.opacity(0.22)).frame(height: 3)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+
+            HStack(spacing: 10) {
+                Circle().fill(Color.white.opacity(0.18)).frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 6) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white.opacity(0.18)).frame(width: 130, height: 13)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.white.opacity(0.18)).frame(width: 72, height: 10)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+
+            Spacer()
+        }
+        .padding(.top, 44)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }

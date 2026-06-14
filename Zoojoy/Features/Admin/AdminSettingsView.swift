@@ -9,12 +9,18 @@ final class AdminSettingsViewModel: ObservableObject {
     @Published var savedToast = false
     private var loaded = false
 
+    private let cacheKey = "admin.site.settings"
+
     func load() async {
         loading = true; error = nil
-        do {
-            draft = try await AdminAPI.siteSettings()
+        if !loaded, let cached: SiteSettings = ResponseCache.shared.object(for: cacheKey) {
+            draft = cached
             loaded = true
-        } catch { self.error = zjErrorMessage(error) }
+        }
+        do {
+            draft = try await AdminAPI.siteSettings(cacheKey: cacheKey)
+            loaded = true
+        } catch { if !loaded { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -62,7 +68,27 @@ struct AdminSettingsView: View {
     var body: some View {
         Group {
             if model.loading && !model.isReady {
-                ProgressView("Загрузка…")
+                ScrollView {
+                    VStack(spacing: 16) {
+                        ForEach(0..<2, id: \.self) { _ in
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack(spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 8).fill(Color(.systemGray5)).frame(width: 28, height: 28)
+                                    SkeletonBar(width: 150, height: 14)
+                                }
+                                SkeletonBar(width: 60, height: 11)
+                                SkeletonBar(height: 44, cornerRadius: 10)
+                                SkeletonBar(width: 60, height: 11)
+                                SkeletonBar(height: 88, cornerRadius: 10)
+                                SkeletonBar(height: 44, cornerRadius: 12)
+                            }
+                            .padding()
+                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                        }
+                    }
+                    .padding()
+                    .shimmering()
+                }
             } else if let error = model.error, !model.isReady {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

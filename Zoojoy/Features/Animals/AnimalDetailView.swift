@@ -12,11 +12,25 @@ final class AnimalDetailViewModel: ObservableObject {
     let slug: String
     init(slug: String) { self.slug = slug }
 
+    private var cacheKey: String { "animal.\(slug)" }
+
     func load() async {
         loading = true; error = nil
-        do { detail = try await AnimalsAPI.fetchAnimal(slug: slug) }
-        catch { self.error = zjErrorMessage(error) }
+        if detail == nil, let cached: AnimalDetail = ResponseCache.shared.object(for: cacheKey) {
+            detail = cached
+        }
+        do {
+            detail = try await APIClient.shared.requestObjectCached(
+                "animals/\(slug)/", cacheKey: cacheKey)
+        } catch { if detail == nil { self.error = zjErrorMessage(error) } }
         loading = false
+    }
+
+    /// Opens (or resumes) the animal-anchored chat with the owner.
+    func startConversation() async -> Int? {
+        actionBusy = true; defer { actionBusy = false }
+        do { return try await ChatAPI.startConversation(animalSlug: slug).id }
+        catch { actionError = zjErrorMessage(error); return nil }
     }
 
     func toggleSave() async {
@@ -38,12 +52,6 @@ final class AnimalDetailViewModel: ObservableObject {
         do { try await AnimalsAPI.deleteAnimal(slug: slug); return true }
         catch { actionError = zjErrorMessage(error); return false }
     }
-
-    func sendAdoptionRequest(_ message: String) async -> AdoptionRequest? {
-        actionBusy = true; defer { actionBusy = false }
-        do { return try await AnimalsAPI.createAdoptionRequest(animalSlug: slug, introMessage: message) }
-        catch { actionError = zjErrorMessage(error); return nil }
-    }
 }
 
 private extension AnimalDetail {
@@ -64,10 +72,10 @@ struct AnimalDetailView: View {
     @StateObject private var model: AnimalDetailViewModel
     @EnvironmentObject private var auth: AuthStore
 
-    @State private var requestSheet = false
     @State private var showDeleteConfirm = false
     @State private var showCloseConfirm = false
     @State private var deleted = false
+    @State private var openConversationId: Int?
     @Environment(\.dismiss) private var dismiss
 
     init(slug: String) {
@@ -84,12 +92,21 @@ struct AnimalDetailView: View {
         return currentUserId == d.owner.id
     }
 
+    private var shareURL: URL {
+        URL(string: "https://www.zoojoy.uz/animals/\(slug)/")
+            ?? URL(string: "https://www.zoojoy.uz")!
+    }
+    private func shareMessage(_ d: AnimalDetail) -> String {
+        let tail = d.description.isEmpty ? "" : "\n" + String(d.description.prefix(120))
+        return "🐾 \(d.title) ищет дом!" + tail
+    }
+
     var body: some View {
         Group {
             if let d = model.detail {
                 content(d)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                detailSkeleton
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
@@ -99,11 +116,33 @@ struct AnimalDetailView: View {
         .navigationTitle(model.detail?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.detail == nil { await model.load() } }
+        .navigationDestination(item: $openConversationId) { id in
+            ConversationView(conversationId: id)
+        }
         .alert("Ошибка", isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
         .onChange(of: deleted) { _, gone in if gone { dismiss() } }
+    }
+
+    private var detailSkeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                RoundedRectangle(cornerRadius: 0).fill(Color(.systemGray5)).frame(height: 320)
+                VStack(alignment: .leading, spacing: 12) {
+                    SkeletonBar(width: 220, height: 26)
+                    HStack(spacing: 8) {
+                        SkeletonBar(width: 90, height: 28); SkeletonBar(width: 90, height: 28)
+                    }
+                    SkeletonBar(height: 14); SkeletonBar(height: 14); SkeletonBar(width: 200, height: 14)
+                    SkeletonBar(height: 72)
+                }
+                .padding(.horizontal)
+            }
+            .shimmering()
+        }
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -142,6 +181,12 @@ struct AnimalDetailView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: shareURL, subject: Text(d.title),
+                          message: Text(shareMessage(d))) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+            }
             if !isOwner && !d.isClosed {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await model.toggleSave() } } label: {
@@ -149,12 +194,6 @@ struct AnimalDetailView: View {
                             .foregroundStyle(d.isSaved ? .pink : .secondary)
                     }
                 }
-            }
-        }
-        .sheet(isPresented: $requestSheet) {
-            AdoptionRequestComposer(animalTitle: d.title) { message in
-                let req = await model.sendAdoptionRequest(message)
-                return req != nil
             }
         }
         .confirmationDialog("Удалить объявление?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
@@ -253,14 +292,20 @@ struct AnimalDetailView: View {
                 .frame(maxWidth: .infinity).padding()
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
             } else if currentUserId != nil, currentUserId != d.owner.id {
-                Button { requestSheet = true } label: {
-                    Label("Подать заявку на усыновление", systemImage: "heart.text.square")
-                        .font(.headline).frame(maxWidth: .infinity).padding()
-                        .background(.tint, in: RoundedRectangle(cornerRadius: 16))
-                        .foregroundStyle(.white)
+                Button {
+                    Task { if let id = await model.startConversation() { openConversationId = id } }
+                } label: {
+                    HStack {
+                        if model.actionBusy { ProgressView().tint(.white) }
+                        else { Label("Написать владельцу", systemImage: "message") }
+                    }
+                    .font(.headline).frame(maxWidth: .infinity).padding()
+                    .background(.tint, in: RoundedRectangle(cornerRadius: 16))
+                    .foregroundStyle(.white)
                 }
+                .disabled(model.actionBusy)
                 if let n = d.interestedChatsCount, n > 0 {
-                    Text("🐾 \(n) \(pluralRu(n, "человек", "человека", "человек")) уже интересуются")
+                    Text("🐾 \(n) \(pluralRu(n, "человек", "человека", "человек")) уже общается с владельцем")
                         .font(.caption.bold()).foregroundStyle(.pink)
                         .frame(maxWidth: .infinity)
                 }
@@ -440,48 +485,5 @@ private struct ActionRow: View {
         .padding()
         .frame(maxWidth: .infinity)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
-    }
-}
-
-// MARK: - Adoption request composer
-
-private struct AdoptionRequestComposer: View {
-    let animalTitle: String
-    let submit: (String) async -> Bool
-
-    @State private var message = ""
-    @State private var busy = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Сообщение владельцу") {
-                    TextField("Расскажите, почему хотите усыновить…",
-                              text: $message, axis: .vertical)
-                        .lineLimit(4...8)
-                }
-                Section {
-                    Button {
-                        busy = true
-                        Task {
-                            let ok = await submit(message.trimmingCharacters(in: .whitespacesAndNewlines))
-                            busy = false
-                            if ok { dismiss() }
-                        }
-                    } label: {
-                        if busy { ProgressView() } else { Text("Отправить заявку").bold() }
-                    }
-                    .disabled(busy || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .navigationTitle("Усыновить «\(animalTitle)»")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
-                }
-            }
-        }
     }
 }

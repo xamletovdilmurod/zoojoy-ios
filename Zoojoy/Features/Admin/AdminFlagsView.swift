@@ -8,10 +8,16 @@ final class AdminFlagsViewModel: ObservableObject {
     @Published var showReviewed = false
     @Published var busyId: Int?
 
+    private var cacheKey: String { "admin.flags.\(showReviewed ? "reviewed" : "new")" }
+
     func load() async {
         loading = true; error = nil
-        do { flags = try await AdminAPI.listContentFlags(reviewed: showReviewed) }
-        catch { self.error = zjErrorMessage(error) }
+        let key = cacheKey
+        if flags.isEmpty, let cached: [ContentFlag] = ResponseCache.shared.list(for: key) {
+            flags = cached
+        }
+        do { flags = try await AdminAPI.listContentFlags(reviewed: showReviewed, cacheKey: key) }
+        catch { if flags.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -45,11 +51,14 @@ struct AdminFlagsView: View {
             }
             .pickerStyle(.segmented)
             .padding()
-            .onChange(of: model.showReviewed) { Task { await model.load() } }
+            .onChange(of: model.showReviewed) {
+                model.flags = []
+                Task { await model.load() }
+            }
 
             Group {
                 if model.loading && model.flags.isEmpty {
-                    ProgressView("Загрузка…").frame(maxHeight: .infinity)
+                    ScrollView { SkeletonList(count: 5, style: .card).padding(.top, 8) }
                 } else if let error = model.error, model.flags.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.flags.isEmpty {
@@ -78,6 +87,26 @@ private struct FlagCard: View {
     let onReview: () -> Void
     let onVerdict: (FlagVerdict) -> Void
 
+    /// The offending user's row. Taps through to their public profile —
+    /// mirrors the RN flags screen routing to `/u/{username}`.
+    @ViewBuilder private var flaggedUserRow: some View {
+        let username = flag.user.username ?? ""
+        let inner = HStack(spacing: 6) {
+            AdmAvatar(url: flag.user.avatarURL, initial: flag.user.initial, size: 18)
+            Text("@\(username)").font(.caption2.bold())
+            if let date = flag.createdAt {
+                Text("·").foregroundStyle(.tertiary)
+                Text(date.ruShort).font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+        if username.isEmpty {
+            inner
+        } else {
+            NavigationLink { UserProfileView(username: username) } label: { inner }
+                .buttonStyle(.plain)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
@@ -105,15 +134,8 @@ private struct FlagCard: View {
                         Text("Совпадение: «\(flag.matchedTerm)»")
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    HStack(spacing: 6) {
-                        AdmAvatar(url: flag.user.avatarURL, initial: flag.user.initial, size: 18)
-                        Text("@\(flag.user.username ?? "")").font(.caption2.bold())
-                        if let date = flag.createdAt {
-                            Text("·").foregroundStyle(.tertiary)
-                            Text(date.ruShort).font(.caption2).foregroundStyle(.tertiary)
-                        }
-                    }
-                    .padding(.top, 2)
+                    flaggedUserRow
+                        .padding(.top, 2)
                 }
                 Spacer(minLength: 0)
             }

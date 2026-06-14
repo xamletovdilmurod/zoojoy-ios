@@ -35,20 +35,110 @@ struct ChatUser: Codable, Identifiable, Equatable, Hashable {
     var emojiStatusIcon: EmojiStatusIcon? = nil
     var verifiedTier: String? = nil
     var isOnline: Bool? = nil
+    var isMutedByMe: Bool? = nil
     var lastSeen: Date? = nil
 
     struct EmojiStatusIcon: Codable, Equatable, Hashable {
         let id: Int
         var slug: String? = nil
         var name: String? = nil
-        let url: String
+        var url: String = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = ChatDecode.intID(c, .id)
+            slug = try? c.decodeIfPresent(String.self, forKey: .slug)
+            name = try? c.decodeIfPresent(String.self, forKey: .name)
+            url = ChatDecode.string(c, .url) ?? ""
+        }
+    }
+
+    init(id: Int,
+         username: String? = nil,
+         displayName: String? = nil,
+         avatarUrl: String? = nil,
+         profileRing: String? = nil,
+         emojiStatus: String? = nil,
+         emojiStatusIcon: EmojiStatusIcon? = nil,
+         verifiedTier: String? = nil,
+         isOnline: Bool? = nil,
+         isMutedByMe: Bool? = nil,
+         lastSeen: Date? = nil) {
+        self.id = id
+        self.username = username
+        self.displayName = displayName
+        self.avatarUrl = avatarUrl
+        self.profileRing = profileRing
+        self.emojiStatus = emojiStatus
+        self.emojiStatusIcon = emojiStatusIcon
+        self.verifiedTier = verifiedTier
+        self.isOnline = isOnline
+        self.isMutedByMe = isMutedByMe
+        self.lastSeen = lastSeen
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username, displayName, avatarUrl, profileRing, emojiStatus,
+             emojiStatusIcon, verifiedTier, isOnline, isMutedByMe, lastSeen
+    }
+
+    /// Bulletproof decode: only `id` is required (and even that is
+    /// tolerant of Int-or-String); every other field soft-decodes to nil
+    /// so a leaner / differently-typed payload never blanks the row.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id              = ChatDecode.intID(c, .id)
+        username        = ChatDecode.string(c, .username)
+        displayName     = ChatDecode.string(c, .displayName)
+        avatarUrl       = ChatDecode.string(c, .avatarUrl)
+        profileRing     = ChatDecode.string(c, .profileRing)
+        emojiStatus     = ChatDecode.string(c, .emojiStatus)
+        emojiStatusIcon = try? c.decodeIfPresent(EmojiStatusIcon.self, forKey: .emojiStatusIcon)
+        verifiedTier    = ChatDecode.string(c, .verifiedTier)
+        isOnline        = ChatDecode.bool(c, .isOnline)
+        isMutedByMe     = ChatDecode.bool(c, .isMutedByMe)
+        lastSeen        = try? c.decodeIfPresent(Date.self, forKey: .lastSeen)
     }
 
     var name: String { displayName ?? username ?? "Пользователь" }
     var avatarURL: URL? { avatarUrl.flatMap(URL.init(string:)) }
     var emojiStatusIconURL: URL? {
-        guard let s = emojiStatusIcon?.url else { return nil }
+        guard let s = emojiStatusIcon?.url, !s.isEmpty else { return nil }
         return URL(string: s)
+    }
+}
+
+// MARK: - Defensive decode helpers
+
+/// Shared tolerant readers so chat models never throw on a single field.
+/// Mirrors the bulletproof pattern in Core/Models/User.swift.
+enum ChatDecode {
+    /// id tolerant of Int or numeric String; 0 if absent/unparseable.
+    static func intID<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int {
+        if let i = try? c.decode(Int.self, forKey: key) { return i }
+        if let s = try? c.decode(String.self, forKey: key), let i = Int(s) { return i }
+        if let d = try? c.decode(Double.self, forKey: key) { return Int(d) }
+        return 0
+    }
+
+    static func string<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> String? {
+        if let s = try? c.decodeIfPresent(String.self, forKey: key) { return s }
+        if let i = try? c.decodeIfPresent(Int.self, forKey: key) { return String(i) }
+        if let d = try? c.decodeIfPresent(Double.self, forKey: key) { return String(d) }
+        return nil
+    }
+
+    static func bool<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Bool? {
+        if let b = try? c.decodeIfPresent(Bool.self, forKey: key) { return b }
+        if let i = try? c.decodeIfPresent(Int.self, forKey: key) { return i != 0 }
+        return nil
+    }
+
+    static func int<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int? {
+        if let i = try? c.decodeIfPresent(Int.self, forKey: key) { return i }
+        if let s = try? c.decodeIfPresent(String.self, forKey: key), let i = Int(s) { return i }
+        if let d = try? c.decodeIfPresent(Double.self, forKey: key) { return Int(d) }
+        return nil
     }
 }
 
@@ -97,6 +187,19 @@ struct Reaction: Codable, Equatable, Hashable, Identifiable {
     var mine: Bool
 
     var id: String { emoji }
+
+    init(emoji: String, count: Int, mine: Bool) {
+        self.emoji = emoji; self.count = count; self.mine = mine
+    }
+
+    private enum CodingKeys: String, CodingKey { case emoji, count, mine }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        emoji = ChatDecode.string(c, .emoji) ?? ""
+        count = ChatDecode.int(c, .count) ?? 0
+        mine  = ChatDecode.bool(c, .mine) ?? false
+    }
 }
 
 /// `POST /chat/messages/{id}/react/` response shape.
@@ -187,7 +290,21 @@ struct Message: Codable, Identifiable, Equatable {
 
     enum SendState: Equatable { case sent, sending, failed }
 
-    // The server never sends these — keep them out of decode/encode.
+    init(id: Int,
+         sender: ChatUser? = nil,
+         text: String = "",
+         createdAt: Date? = nil,
+         clientId: String? = nil,
+         sendState: SendState = .sent) {
+        self.id = id
+        self.sender = sender
+        self.text = text
+        self.createdAt = createdAt
+        self.clientId = clientId
+        self.sendState = sendState
+    }
+
+    // The server never sends the client-only fields — keep them out of decode/encode.
     private enum CodingKeys: String, CodingKey {
         case id, sender, text, imageUrl, imageUploadUrl, attachmentUrl,
              attachmentName, attachmentSize, voiceUrl, voiceDuration,
@@ -196,6 +313,45 @@ struct Message: Codable, Identifiable, Equatable {
              locationLiveUntil, locationUpdatedAt, adoptionAgreement,
              adoptionRequest, reactions, replyTo, isSystem, isRead,
              isDeleted, editedAt, readAt, createdAt
+    }
+
+    /// Bulletproof decode: only `id` is required (tolerant of Int-or-String).
+    /// Every other field soft-decodes — one bad/missing/odd-typed field can
+    /// never throw and blank the whole message (and, with per-row decoding,
+    /// the whole conversation).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id               = ChatDecode.intID(c, .id)
+        sender           = try? c.decodeIfPresent(ChatUser.self, forKey: .sender)
+        text             = ChatDecode.string(c, .text) ?? ""
+        imageUrl         = ChatDecode.string(c, .imageUrl)
+        imageUploadUrl   = ChatDecode.string(c, .imageUploadUrl)
+        attachmentUrl    = ChatDecode.string(c, .attachmentUrl)
+        attachmentName   = ChatDecode.string(c, .attachmentName)
+        attachmentSize   = ChatDecode.int(c, .attachmentSize)
+        voiceUrl         = ChatDecode.string(c, .voiceUrl)
+        voiceDuration    = ChatDecode.int(c, .voiceDuration)
+        circleVideoUrl   = ChatDecode.string(c, .circleVideoUrl)
+        circleDuration   = ChatDecode.int(c, .circleDuration)
+        isGif            = ChatDecode.bool(c, .isGif)
+        sticker          = try? c.decodeIfPresent(Sticker.self, forKey: .sticker)
+        taggedSticker    = try? c.decodeIfPresent(StickerThumb.self, forKey: .taggedSticker)
+        mediaGroupId     = ChatDecode.string(c, .mediaGroupId)
+        locationLat      = try? c.decodeIfPresent(FlexibleDouble.self, forKey: .locationLat)
+        locationLon      = try? c.decodeIfPresent(FlexibleDouble.self, forKey: .locationLon)
+        locationLabel    = ChatDecode.string(c, .locationLabel)
+        locationLiveUntil = try? c.decodeIfPresent(Date.self, forKey: .locationLiveUntil)
+        locationUpdatedAt = try? c.decodeIfPresent(Date.self, forKey: .locationUpdatedAt)
+        adoptionAgreement = try? c.decodeIfPresent(ChatAdoptionAgreement.self, forKey: .adoptionAgreement)
+        adoptionRequest   = try? c.decodeIfPresent(ChatAdoptionRequest.self, forKey: .adoptionRequest)
+        reactions        = ((try? c.decodeIfPresent([Reaction].self, forKey: .reactions)) ?? nil) ?? []
+        replyTo          = ChatDecode.int(c, .replyTo)
+        isSystem         = ChatDecode.bool(c, .isSystem)
+        isRead           = ChatDecode.bool(c, .isRead)
+        isDeleted        = ChatDecode.bool(c, .isDeleted)
+        editedAt         = try? c.decodeIfPresent(Date.self, forKey: .editedAt)
+        readAt           = try? c.decodeIfPresent(Date.self, forKey: .readAt)
+        createdAt        = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
     }
 }
 
@@ -283,6 +439,58 @@ struct Conversation: Codable, Identifiable, Equatable {
         var title: String? = nil
         var ownerId: Int? = nil
         var status: String? = nil
+
+        private enum CodingKeys: String, CodingKey { case id, slug, title, ownerId, status }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id      = ChatDecode.intID(c, .id)
+            slug    = ChatDecode.string(c, .slug)
+            title   = ChatDecode.string(c, .title)
+            ownerId = ChatDecode.int(c, .ownerId)
+            status  = ChatDecode.string(c, .status)
+        }
+    }
+
+    init(id: Int) { self.id = id }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, otherUser, animal, lastMessage, unreadCount, isGroup, title,
+             avatarUrl, participants, isRequest, requestInitiator, pinnedMessage,
+             pinnedMessages, isPinnedForMe, isSavedMessages, personalWallpaperUrl,
+             globalWallpaperUrl, globalWallpaperCaption, globalWallpaperStatus,
+             globalWallpaperProposedById, createdById, isSpam, createdAt, updatedAt
+    }
+
+    /// Bulletproof decode: only `id` is required (tolerant of Int-or-String).
+    /// Every other field soft-decodes so a single odd field never blanks the
+    /// row — and, decoded per-row, never blanks the whole chat list.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id                = ChatDecode.intID(c, .id)
+        otherUser         = try? c.decodeIfPresent(ChatUser.self, forKey: .otherUser)
+        animal            = try? c.decodeIfPresent(AnimalAnchor.self, forKey: .animal)
+        lastMessage       = try? c.decodeIfPresent(Message.self, forKey: .lastMessage)
+        unreadCount       = ChatDecode.int(c, .unreadCount) ?? 0
+        isGroup           = ChatDecode.bool(c, .isGroup) ?? false
+        title             = ChatDecode.string(c, .title)
+        avatarUrl         = ChatDecode.string(c, .avatarUrl)
+        participants      = ((try? c.decodeIfPresent([ChatUser].self, forKey: .participants)) ?? nil) ?? []
+        isRequest         = ChatDecode.bool(c, .isRequest) ?? false
+        requestInitiator  = ChatDecode.int(c, .requestInitiator)
+        pinnedMessage     = try? c.decodeIfPresent(Message.self, forKey: .pinnedMessage)
+        pinnedMessages    = ((try? c.decodeIfPresent([Message].self, forKey: .pinnedMessages)) ?? nil) ?? []
+        isPinnedForMe     = ChatDecode.bool(c, .isPinnedForMe) ?? false
+        isSavedMessages   = ChatDecode.bool(c, .isSavedMessages) ?? false
+        personalWallpaperUrl   = ChatDecode.string(c, .personalWallpaperUrl)
+        globalWallpaperUrl     = ChatDecode.string(c, .globalWallpaperUrl)
+        globalWallpaperCaption = ChatDecode.string(c, .globalWallpaperCaption)
+        globalWallpaperStatus  = ChatDecode.string(c, .globalWallpaperStatus)
+        globalWallpaperProposedById = ChatDecode.int(c, .globalWallpaperProposedById)
+        createdById       = ChatDecode.int(c, .createdById)
+        isSpam            = ChatDecode.bool(c, .isSpam)
+        createdAt         = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
+        updatedAt         = try? c.decodeIfPresent(Date.self, forKey: .updatedAt)
     }
 
     var avatarURL: URL? {
@@ -357,5 +565,59 @@ struct FlexibleDouble: Codable, Equatable, Hashable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
         try c.encode(value)
+    }
+}
+
+// MARK: - Tolerant list envelope
+
+/// Decodes a list endpoint that may arrive either as a bare JSON array
+/// `[ … ]` OR wrapped in DRF's PageNumberPagination envelope
+/// `{count, next, previous, results: [ … ]}`. Mirrors the RN
+/// `data.results ?? data` shim.
+///
+/// Crucially, rows are decoded ONE AT A TIME: a single malformed row is
+/// skipped instead of failing the entire payload — so one bad chat can
+/// never blank the whole list. (`Conversation`/`Message` are already
+/// bulletproof per-field, so a skip here is only the last-resort guard.)
+struct TolerantList<Element: Decodable>: Decodable {
+    let items: [Element]
+
+    private enum Envelope: String, CodingKey { case results }
+
+    init(from decoder: Decoder) throws {
+        // Bare array first.
+        if var unkeyed = try? decoder.unkeyedContainer() {
+            self.items = TolerantList.drain(&unkeyed)
+            return
+        }
+        // Paginated envelope: { results: [ … ] }.
+        if let keyed = try? decoder.container(keyedBy: Envelope.self),
+           var unkeyed = try? keyed.nestedUnkeyedContainer(forKey: .results) {
+            self.items = TolerantList.drain(&unkeyed)
+            return
+        }
+        self.items = []
+    }
+
+    private static func drain(_ unkeyed: inout UnkeyedDecodingContainer) -> [Element] {
+        var out: [Element] = []
+        if let n = unkeyed.count { out.reserveCapacity(n) }
+        while !unkeyed.isAtEnd {
+            if let row = try? unkeyed.decode(Element.self) {
+                out.append(row)
+            } else {
+                // Skip the malformed element so the rest still decodes.
+                _ = try? unkeyed.decode(AnyJunk.self)
+            }
+        }
+        return out
+    }
+
+    /// Consumes exactly one value of unknown shape to advance the cursor
+    /// past a row that failed to decode as `Element`.
+    private struct AnyJunk: Decodable {
+        init(from decoder: Decoder) throws {
+            _ = try? decoder.singleValueContainer()
+        }
     }
 }

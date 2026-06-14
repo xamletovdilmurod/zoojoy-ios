@@ -12,8 +12,11 @@ final class PremiumViewModel: ObservableObject {
 
     func load() async {
         loading = true; defer { loading = false }
-        request = try? await ProfileAPI.fetchPremiumRequest()
-        if let existing = request?.reason, !existing.isEmpty { reason = existing }
+        if request == nil, let cached: PremiumRequest = ResponseCache.shared.object(for: ProfileCacheKey.premiumRequest) {
+            request = cached
+        }
+        if let fresh = try? await ProfileAPI.fetchPremiumRequest() { request = fresh }
+        if let existing = request?.reason, !existing.isEmpty, reason.isEmpty { reason = existing }
     }
 
     func submit() async {
@@ -49,13 +52,17 @@ struct PremiumView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                hero
-                if let status { statusPill(status) }
-                benefitsCard
-                if canRequest, status != .pending, status != .approved { requestForm }
+            if model.loading && model.request == nil {
+                PremiumSkeleton()
+            } else {
+                VStack(spacing: 16) {
+                    hero
+                    if let status { statusPill(status) }
+                    benefitsCard
+                    if canRequest, status != .pending, status != .approved { requestForm }
+                }
+                .padding()
             }
-            .padding()
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Premium-доступ")
@@ -160,5 +167,43 @@ struct PremiumView: View {
             .disabled(model.submitting || model.reason.trimmingCharacters(in: .whitespaces).count < 20)
             .opacity(model.reason.trimmingCharacters(in: .whitespaces).count < 20 ? 0.5 : 1)
         }
+    }
+}
+
+/// Cold-load placeholder for the Premium screen — hero badge, title,
+/// subtitle, status pill, benefits card, and form, mirroring RN's
+/// skeleton so the screen doesn't pop.
+private struct PremiumSkeleton: View {
+    var body: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 12) {
+                Circle().fill(profileSkeletonFill).frame(width: 88, height: 88)
+                SkeletonBar(width: 170, height: 22)
+                SkeletonBar(width: 220, height: 13)
+                SkeletonBar(width: 160, height: 13)
+            }
+            .padding(.vertical, 18)
+
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(profileSkeletonFill).frame(height: 72)
+
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonBar(width: 90, height: 11)
+                VStack(spacing: 0) {
+                    ForEach(0..<4, id: \.self) { _ in SkeletonRow(avatar: true, lines: 2) }
+                }
+                .padding(.horizontal, 12)
+                .background(Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(profileSkeletonFill).frame(height: 140)
+            RoundedRectangle(cornerRadius: 999, style: .continuous)
+                .fill(profileSkeletonFill).frame(height: 48)
+        }
+        .padding()
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }

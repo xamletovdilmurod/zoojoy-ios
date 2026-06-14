@@ -20,10 +20,13 @@ final class SheltersListViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if shelters.isEmpty, let cached: [Shelter] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.shelters) {
+            shelters = cached
+        }
         do {
             shelters = try await SheltersAPI.listShelters()
         } catch {
-            self.error = zjErrorMessage(error)
+            if shelters.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -36,7 +39,7 @@ struct SheltersListView: View {
         NavigationStack {
             Group {
                 if model.loading && model.shelters.isEmpty {
-                    ProgressView("Загрузка…")
+                    ScrollView { SkeletonList(count: 6, style: .card).padding(.top, 8) }
                 } else if let error = model.error, model.shelters.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else {

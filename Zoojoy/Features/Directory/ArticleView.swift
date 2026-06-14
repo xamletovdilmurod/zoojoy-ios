@@ -15,6 +15,12 @@ final class ArticleViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if article == nil,
+           let cached: ArticleDetail = ResponseCache.shared.object(
+               for: ArticlesAPI.detailCacheKey(slug: slug)) {
+            article = cached
+            body = DirHTML.attributed(cached.bodyHtml)
+        }
         do {
             let detail = try await ArticlesAPI.get(slug: slug, lang: lang)
             article = detail
@@ -22,7 +28,7 @@ final class ArticleViewModel: ObservableObject {
             // the importer is fast for article-sized bodies.
             body = DirHTML.attributed(detail.bodyHtml)
         } catch {
-            self.error = zjErrorMessage(error)
+            if article == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -56,7 +62,7 @@ struct ArticleView: View {
 
     @ViewBuilder private var content: some View {
         if model.loading && model.article == nil {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            skeleton
         } else if let error = model.error, model.article == nil {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if let article = model.article {
@@ -98,6 +104,32 @@ struct ArticleView: View {
                 .padding(.bottom, 28)
             }
         }
+    }
+
+    /// Cold-load placeholder — eyebrow → title → summary → author/meta →
+    /// 16:9 cover → body lines, matching the loaded reader layout.
+    private var skeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                SkeletonBar(width: 110, height: 11)
+                SkeletonBar(height: 26)
+                SkeletonBar(width: 220, height: 26)
+                SkeletonBar(width: 260, height: 15)
+                HStack(spacing: 8) {
+                    Circle().fill(Color(.systemGray5)).frame(width: 30, height: 30)
+                    SkeletonBar(width: 130, height: 12)
+                }
+                Color(.systemGray5)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                ForEach(0..<6, id: \.self) { _ in SkeletonBar(height: 14) }
+                SkeletonBar(width: 200, height: 14)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .shimmering()
+        }
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder private func meta(_ article: ArticleDetail) -> some View {

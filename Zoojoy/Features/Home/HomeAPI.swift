@@ -6,20 +6,41 @@ import Foundation
 /// thin facade over `AnimalsAPI` so the home view-model reads from one
 /// place and stays decoupled from the Animals call signatures.
 enum HomeAPI {
+    /// Stable cache keys for the home surface. Read these synchronously on
+    /// appear (`ResponseCache.shared.list(for:)`) for an instant first paint.
+    static let feedCacheKey = "home.feed"
+    static let adoptionRequestsCacheKey = "home.adoptionRequests"
+    static let unreadCacheKey = "home.unread"
+
     /// The public landing feed: active listings, optionally scoped to a
     /// city. Page 1 only — the home shows a hero + a short "Новые"
-    /// carousel; the full list lives in the catalog.
-    static func fetchFeed(city: String? = nil) async throws -> Paginated<Animal> {
-        try await AnimalsAPI.fetchAnimals(.init(
-            city: city,
-            status: "active",
-            page: 1
-        ))
+    /// carousel; the full list lives in the catalog. Persisted to the
+    /// cache so the hero + rail repaint instantly on the next launch.
+    static func fetchFeed(city: String? = nil) async throws -> [Animal] {
+        try await APIClient.shared.requestListCached(
+            "animals/",
+            query: [
+                "city": city,
+                "status": "active",
+                "page": "1",
+            ],
+            cacheKey: feedCacheKey
+        )
     }
 
     /// All adoption requests visible to the current user, used to derive
     /// the actionable "Заявки на питомцев" banner badge.
     static func fetchAdoptionRequests() async throws -> [AdoptionRequest] {
-        try await AnimalsAPI.listAdoptionRequests(role: "all")
+        try await APIClient.shared.requestListCached(
+            "adoption-requests/",
+            query: ["role": "all"],
+            cacheKey: adoptionRequestsCacheKey
+        )
+    }
+
+    /// Unread-notification counter that feeds the header bell badge,
+    /// mirroring RN's `getUnreadCount` poll.
+    static func fetchUnreadCount() async throws -> Int {
+        try await SocialAPI.unreadCount().count
     }
 }

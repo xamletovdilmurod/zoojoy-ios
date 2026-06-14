@@ -15,8 +15,13 @@ final class GuardianViewModel: ObservableObject {
 
     func load() async {
         loading = true; loadError = nil
-        do { animal = try await AnimalsAPI.fetchAnimal(slug: slug) }
-        catch { loadError = zjErrorMessage(error) }
+        if animal == nil, let cached: AnimalDetail = ResponseCache.shared.object(for: "animal.\(slug)") {
+            animal = cached
+        }
+        do {
+            animal = try await APIClient.shared.requestObjectCached(
+                "animals/\(slug)/", cacheKey: "animal.\(slug)")
+        } catch { if animal == nil { loadError = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -44,7 +49,7 @@ struct GuardianView: View {
             if let animal = model.animal {
                 form(animal)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 4, style: .row) }
             } else if let error = model.loadError {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

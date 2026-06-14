@@ -13,26 +13,49 @@ enum ChatAPI {
 
     // MARK: - Conversations
 
-    /// `GET /chat/conversations/` — returns a bare array (DRF
-    /// `data.results ?? data` in RN; this endpoint is unpaginated).
-    static func listConversations() async throws -> [Conversation] {
-        try await api.request("chat/conversations/")
+    /// `GET /chat/conversations/` — the global DRF config paginates list
+    /// views (PageNumberPagination), so this lands wrapped in a
+    /// `{count, next, previous, results: [...]}` envelope.
+    /// `requestListCached` persists the raw bytes under `cacheKey` (so the
+    /// list paints instantly on the next cold open) and leniently decodes
+    /// either a bare array OR the DRF envelope, skipping any single
+    /// un-decodable row so one bad chat can't blank the whole list.
+    static func listConversations(cacheKey: String = "chat.conversations") async throws -> [Conversation] {
+        try await api.requestListCached("chat/conversations/", cacheKey: cacheKey)
     }
 
-    /// `GET /chat/conversations/{id}/`
-    static func fetchConversation(_ id: Int) async throws -> Conversation {
-        try await api.request("chat/conversations/\(id)/")
+    /// `GET /chat/conversations/{id}/`. Pass `cacheKey` to persist the raw
+    /// bytes so the header (title / avatar / request banner) paints
+    /// instantly on the next cold open.
+    static func fetchConversation(_ id: Int, cacheKey: String? = nil) async throws -> Conversation {
+        if let cacheKey {
+            return try await api.requestObjectCached("chat/conversations/\(id)/", cacheKey: cacheKey)
+        }
+        return try await api.request("chat/conversations/\(id)/")
     }
 
     /// `GET /chat/conversations/{id}/messages/` — bare array, oldest
-    /// first. Fetching it also marks the peer's messages read server-side.
+    /// first (this is a plain APIView, not paginated). Fetching it also
+    /// marks the peer's messages read server-side. Leniently decoded so it
+    /// survives either shape and skips a single un-decodable message rather
+    /// than blanking the thread.
+    ///
+    /// Pass `cacheKey` on a FULL load (no `afterId`/`taggedSticker`) to
+    /// persist the raw bytes so the thread paints instantly on the next
+    /// cold open. Incremental/tagged fetches skip the cache so they never
+    /// overwrite the full-thread snapshot with a partial slice.
     static func getMessages(_ conversationId: Int,
                             afterId: Int? = nil,
-                            taggedSticker: Int? = nil) async throws -> [Message] {
+                            taggedSticker: Int? = nil,
+                            cacheKey: String? = nil) async throws -> [Message] {
         var query: [String: String?] = [:]
         if let afterId { query["after_id"] = String(afterId) }
         if let taggedSticker { query["tagged_sticker"] = String(taggedSticker) }
-        return try await api.request("chat/conversations/\(conversationId)/messages/", query: query)
+        let path = "chat/conversations/\(conversationId)/messages/"
+        if let cacheKey, afterId == nil, taggedSticker == nil {
+            return try await api.requestListCached(path, query: query, cacheKey: cacheKey)
+        }
+        return try await api.requestList(path, query: query)
     }
 
     /// `GET /chat/saved/` — lazy-creates + returns the user's
@@ -281,6 +304,19 @@ enum ChatAPI {
 
     static func unblockUser(_ userId: Int) async throws {
         try await api.requestData("chat/blocked/\(userId)/", method: .delete)
+    }
+
+    // MARK: - Mute (per-user, not per-conversation)
+
+    struct MuteResult: Decodable { let muted: Bool }
+
+    /// `POST /users/{username}/mute/` — toggles mute on the peer and
+    /// returns the new state. The backend has no per-conversation mute;
+    /// for a 1:1 chat we mute the other participant by username.
+    @discardableResult
+    static func toggleMute(username: String) async throws -> Bool {
+        let r: MuteResult = try await api.request("users/\(username)/mute/", method: .post)
+        return r.muted
     }
 
     // MARK: - Groups

@@ -25,6 +25,15 @@ final class ShelterDashboardViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if dashboard == nil, let cached: ShelterDashboard = ResponseCache.shared.object(for: SheltersAPI.CacheKey.dashboard) {
+            dashboard = cached
+        }
+        if requests.isEmpty, let cached: [ShelterRequest] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.requests) {
+            requests = cached
+        }
+        if inbox.isEmpty, let cached: [ShelterConversation] = ResponseCache.shared.list(for: SheltersAPI.CacheKey.inbox) {
+            inbox = cached
+        }
         do {
             async let d = SheltersAPI.getShelterDashboard()
             async let r = (try? await SheltersAPI.getMyShelterAdoptionRequests()) ?? []
@@ -33,7 +42,7 @@ final class ShelterDashboardViewModel: ObservableObject {
             requests = await r
             inbox = await i
         } catch {
-            self.error = zjErrorMessage(error)
+            if dashboard == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -49,19 +58,35 @@ struct ShelterDashboardView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.loading && model.dashboard == nil {
-                    ProgressView("Загрузка…")
-                } else if let dashboard = model.dashboard {
+                if let dashboard = model.dashboard {
                     content(dashboard)
                 } else if let error = model.error {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else {
-                    ProgressView()
+                    dashboardSkeleton
                 }
             }
             .navigationTitle("Кабинет")
         }
         .task { if model.dashboard == nil { await model.load() } }
+    }
+
+    private var dashboardSkeleton: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.systemGray5)).frame(height: 96)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 12) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color(.systemGray5)).frame(height: 56)
+                    }
+                }
+                SkeletonList(count: 4, style: .row)
+            }
+            .padding()
+            .shimmering()
+        }
     }
 
     private func content(_ dashboard: ShelterDashboard) -> some View {

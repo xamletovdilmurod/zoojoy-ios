@@ -30,11 +30,17 @@ final class AdminReportsViewModel: ObservableObject {
         }
     }
 
+    private var cacheKey: String { "admin.reports.\(filter.rawValue)" }
+
     func load() async {
         loading = true; error = nil
+        let key = cacheKey
+        if reports.isEmpty, let cached: [AdminReport] = ResponseCache.shared.list(for: key) {
+            reports = cached
+        }
         do {
-            reports = try await AdminAPI.listReports(status: filter.apiStatus, all: filter == .all)
-        } catch { self.error = zjErrorMessage(error) }
+            reports = try await AdminAPI.listReports(status: filter.apiStatus, all: filter == .all, cacheKey: key)
+        } catch { if reports.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }
 
@@ -59,11 +65,14 @@ struct AdminReportsView: View {
             AdmChips(values: AdminReportsViewModel.ReportFilter.allCases,
                      label: { $0.label },
                      selection: $model.filter)
-                .onChange(of: model.filter) { Task { await model.load() } }
+                .onChange(of: model.filter) {
+                    model.reports = []
+                    Task { await model.load() }
+                }
 
             Group {
                 if model.loading && model.reports.isEmpty {
-                    ProgressView("Загрузка…").frame(maxHeight: .infinity)
+                    ScrollView { SkeletonList(count: 6, style: .card).padding(.top, 8) }
                 } else if let error = model.error, model.reports.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.reports.isEmpty {

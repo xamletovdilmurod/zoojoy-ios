@@ -28,8 +28,24 @@ enum MarketplaceAPI {
         ])
     }
 
+    /// Cache-then-fresh variant: persists the whole `{results,total,…}`
+    /// page envelope under `cacheKey` so the shop repaints instantly on
+    /// reopen and `total` survives the round-trip.
+    static func listProductsCached(_ f: ProductFilters = ProductFilters(),
+                                   cacheKey: String) async throws -> ProductPage {
+        try await api.requestObjectCached("marketplace/products/", query: [
+            "animal_type": f.animalType,
+            "category": f.category,
+            "page": f.page.map(String.init),
+        ], cacheKey: cacheKey)
+    }
+
     static func getProduct(slug: String) async throws -> ProductDetail {
         try await api.request("marketplace/products/\(esc(slug))/")
+    }
+
+    static func getProductCached(slug: String, cacheKey: String) async throws -> ProductDetail {
+        try await api.requestObjectCached("marketplace/products/\(esc(slug))/", cacheKey: cacheKey)
     }
 
     /// POST /marketplace/products/<slug>/chat/ → { conversation_id }.
@@ -44,6 +60,10 @@ enum MarketplaceAPI {
         try await api.request("marketplace/sellers/")
     }
 
+    static func listSellersCached(cacheKey: String) async throws -> [SellerCard] {
+        try await api.requestListCached("marketplace/sellers/", cacheKey: cacheKey)
+    }
+
     struct SellerWithProducts: Decodable {
         let seller: SellerDetail
         let products: [ProductCard]
@@ -51,6 +71,10 @@ enum MarketplaceAPI {
 
     static func getSeller(slug: String) async throws -> SellerWithProducts {
         try await api.request("marketplace/sellers/\(esc(slug))/")
+    }
+
+    static func getSellerCached(slug: String, cacheKey: String) async throws -> SellerWithProducts {
+        try await api.requestObjectCached("marketplace/sellers/\(esc(slug))/", cacheKey: cacheKey)
     }
 
     // MARK: Role applications
@@ -119,8 +143,16 @@ enum MarketplaceAPI {
         try await api.request("marketplace/seller/me/dashboard/")
     }
 
+    static func getSellerDashboardCached(cacheKey: String) async throws -> SellerDashboard {
+        try await api.requestObjectCached("marketplace/seller/me/dashboard/", cacheKey: cacheKey)
+    }
+
     static func getSellerAnalytics() async throws -> SellerAnalytics {
         try await api.request("marketplace/seller/me/analytics/")
+    }
+
+    static func getSellerAnalyticsCached(cacheKey: String) async throws -> SellerAnalytics {
+        try await api.requestObjectCached("marketplace/seller/me/analytics/", cacheKey: cacheKey)
     }
 
     // MARK: Seller product CRUD
@@ -168,6 +200,10 @@ enum MarketplaceAPI {
         try await api.request("marketplace/seller/me/products/")
     }
 
+    static func listMyProductsCached(cacheKey: String) async throws -> [MyProduct] {
+        try await api.requestListCached("marketplace/seller/me/products/", cacheKey: cacheKey)
+    }
+
     static func getMyProduct(id: Int) async throws -> MyProduct {
         try await api.request("marketplace/seller/me/products/\(id)/")
     }
@@ -196,6 +232,10 @@ enum MarketplaceAPI {
 
     static func listTeam() async throws -> [TeamMember] {
         try await api.request("marketplace/seller/me/team/")
+    }
+
+    static func listTeamCached(cacheKey: String) async throws -> [TeamMember] {
+        try await api.requestListCached("marketplace/seller/me/team/", cacheKey: cacheKey)
     }
 
     static func inviteTeamMember(email: String) async throws -> TeamMember {

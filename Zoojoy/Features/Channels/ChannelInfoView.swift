@@ -12,10 +12,14 @@ final class ChannelInfoViewModel: ObservableObject {
     func load() async {
         loading = true
         error = nil
+        if channel == nil,
+           let cached: Channel = ResponseCache.shared.object(for: ChannelsAPI.channelCacheKey(slug)) {
+            channel = cached
+        }
         do {
             channel = try await ChannelsAPI.fetchChannel(slug: slug)
         } catch {
-            self.error = zjErrorMessage(error)
+            if channel == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -35,7 +39,7 @@ struct ChannelInfoView: View {
     var body: some View {
         Group {
             if model.loading && model.channel == nil {
-                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                infoSkeleton
             } else if let error = model.error, model.channel == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let channel = model.channel {
@@ -118,6 +122,14 @@ struct ChannelInfoView: View {
                     }
                 }
 
+                if let groupId = channel.discussionGroup {
+                    NavigationLink {
+                        ConversationView(conversationId: groupId)
+                    } label: {
+                        Label("Открыть обсуждение", systemImage: "bubble.left.and.bubble.right.fill")
+                    }
+                }
+
                 if channel.canPost {
                     NavigationLink {
                         ChannelSettingsView(slug: slug)
@@ -128,5 +140,28 @@ struct ChannelInfoView: View {
             }
         }
         .listStyle(.insetGrouped)
+    }
+
+    private var infoSkeleton: some View {
+        List {
+            Section {
+                VStack(spacing: 12) {
+                    Circle().fill(Color(.systemGray5)).frame(width: 120, height: 120)
+                    SkeletonBar(width: 180, height: 24)
+                    SkeletonBar(width: 110, height: 14)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            .listRowBackground(Color.clear)
+
+            Section { SkeletonBar(height: 18) }
+            Section {
+                SkeletonRow(avatar: false, lines: 1)
+                SkeletonRow(avatar: false, lines: 1)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .shimmering()
     }
 }

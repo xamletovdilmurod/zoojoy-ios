@@ -17,6 +17,15 @@ enum SocPalette {
     static let coral   = Color(red: 1.0, green: 0x6B / 255, blue: 0x6B / 255)         // #FF6B6B
 }
 
+// MARK: - Skeleton fill
+
+extension Color {
+    /// Neutral skeleton fill for the Social-domain placeholders, matching
+    /// the shared `SkeletonKit` tone. Named `…Soc` to avoid colliding with
+    /// the file-private `skeletonBase` inside SkeletonKit.
+    static var skeletonBaseSoc: Color { Color(.systemGray5) }
+}
+
 // MARK: - Verified tick
 
 /// Blue/gold verification check next to a name — the SwiftUI stand-in

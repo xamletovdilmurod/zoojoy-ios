@@ -29,7 +29,7 @@ struct StoryViewersSheet: View {
         NavigationStack {
             Group {
                 if model.loading && model.data == nil {
-                    ProgressView("Загрузка…")
+                    StoryViewersSkeleton()
                 } else if let error = model.error, model.data == nil {
                     LoadFailureView(message: error) { Task { await model.load(storyId: storyId) } }
                 } else if let data = model.data {
@@ -125,5 +125,32 @@ struct StoryViewersSheet: View {
                     .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
             }
         }
+    }
+}
+
+/// Cold-load placeholder for the viewers sheet — two stat-tile blanks over
+/// a list of shimmering viewer rows, matching the loaded layout's geometry.
+private struct StoryViewersSkeleton: View {
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 16) {
+                ForEach(0..<2, id: \.self) { _ in
+                    VStack(spacing: 6) {
+                        Circle().fill(Color(.systemGray5)).frame(width: 26, height: 26)
+                        SkeletonBar(width: 36, height: 18)
+                        SkeletonBar(width: 64, height: 10)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top, 12)
+
+            SkeletonList(count: 6, style: .row)
+            Spacer()
+        }
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }

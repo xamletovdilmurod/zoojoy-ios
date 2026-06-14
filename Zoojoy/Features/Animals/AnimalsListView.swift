@@ -6,16 +6,19 @@ final class AnimalsViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
-    private let api = APIClient.shared
+    private let cacheKey = "animals.feed"
 
     func load() async {
         loading = true
         error = nil
+        if animals.isEmpty, let cached: [Animal] = ResponseCache.shared.list(for: cacheKey) {
+            animals = cached
+        }
         do {
-            let page: Paginated<Animal> = try await api.request("animals/", query: ["page": "1"])
-            animals = page.results
+            animals = try await APIClient.shared.requestListCached(
+                "animals/", query: ["page": "1"], cacheKey: cacheKey)
         } catch {
-            self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            if animals.isEmpty { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -27,16 +30,12 @@ struct AnimalsListView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.loading && model.animals.isEmpty {
-                    ProgressView("Загрузка…")
+                if model.animals.isEmpty && model.loading {
+                    ScrollView { SkeletonList(count: 8, style: .card) }
                 } else if let error = model.error, model.animals.isEmpty {
-                    ContentUnavailableView {
-                        Label("Не удалось загрузить", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text(error)
-                    } actions: {
-                        Button("Повторить") { Task { await model.load() } }
-                    }
+                    LoadFailureView(message: error) { Task { await model.load() } }
+                } else if model.animals.isEmpty {
+                    ContentUnavailableView("Пока ничего нет", systemImage: "pawprint")
                 } else {
                     List(model.animals) { animal in
                         NavigationLink {

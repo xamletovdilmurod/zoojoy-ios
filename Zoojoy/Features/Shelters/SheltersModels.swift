@@ -68,7 +68,7 @@ struct ShelterAnimal: Codable, Identifiable, Equatable {
 enum ShelterStoryKind: String, Codable {
     case update, adoption, memory, help
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = ShelterStoryKind(rawValue: raw) ?? .update
     }
 }
@@ -98,8 +98,8 @@ struct ShelterStory: Codable, Identifiable, Equatable {
 
     struct AnimalRef: Codable, Equatable {
         let id: Int
-        let slug: String
-        let title: String
+        var slug: String = ""
+        var title: String = ""
     }
 
     /// Image preview, falling back to the video poster URL.
@@ -111,7 +111,7 @@ struct ShelterStory: Codable, Identifiable, Equatable {
 
 /// `GET /shelter/me/dashboard/` payload. Mirrors RN `ShelterDashboard`.
 struct ShelterDashboard: Codable, Equatable {
-    let shelter: Profile
+    var shelter: Profile = .init(id: 0)
     var stats: Stats = .init()
     var recentAnimals: [DashboardAnimal] = []
     /// Optional 30-day analytics block. The backend may omit it.
@@ -167,7 +167,7 @@ struct ShelterDashboard: Codable, Equatable {
 enum ShelterMemberRole: String, Codable {
     case manager, volunteer
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = ShelterMemberRole(rawValue: raw) ?? .volunteer
     }
     var label: String {
@@ -200,7 +200,7 @@ struct ShelterMember: Codable, Identifiable, Equatable {
 enum DonationStatus: String, Codable {
     case pending, received, refunded, cancelled, other
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = DonationStatus(rawValue: raw) ?? .other
     }
 }
@@ -273,7 +273,7 @@ enum ShelterRequestStatus: String, Codable {
     case infoRequired = "info_required"
 
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = ShelterRequestStatus(rawValue: raw) ?? .pending
     }
 
@@ -295,7 +295,7 @@ enum ShelterRequestStatus: String, Codable {
 enum ShelterDocumentStatus: String, Codable {
     case pending, approved, rejected
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = ShelterDocumentStatus(rawValue: raw) ?? .pending
     }
     var label: String {
@@ -356,8 +356,8 @@ struct ShelterRequestAnimal: Codable, Equatable {
 /// tolerantly so consumer-side fields it doesn't need don't break it.
 struct ShelterRequest: Codable, Identifiable, Equatable {
     let id: Int
-    var animal: ShelterRequestAnimal
-    var requester: ShelterRequestParty
+    var animal: ShelterRequestAnimal = .init(id: 0)
+    var requester: ShelterRequestParty = .init(id: 0)
     var status: ShelterRequestStatus = .pending
     var introMessage: String = ""
     var ownerReplyNote: String = ""
@@ -388,7 +388,7 @@ enum CuratorReason: String, Codable {
     case dispute
     case other
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = CuratorReason(rawValue: raw) ?? .other
     }
     var label: String {
@@ -404,7 +404,7 @@ enum CuratorReason: String, Codable {
 enum CuratorStatus: String, Codable {
     case open, assigned, resolved, closed
     init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
         self = CuratorStatus(rawValue: raw) ?? .open
     }
     var label: String {
@@ -447,7 +447,7 @@ struct CuratorAnimalSummary: Codable, Equatable {
 /// (DRF SlugRelatedField), the resolved detail lives in `animalDetail`.
 struct CuratorRequest: Codable, Identifiable, Equatable {
     let id: Int
-    var requester: CuratorParty
+    var requester: CuratorParty = .init(id: 0)
     var shelter: Int? = nil
     var shelterDetail: CuratorShelterSummary? = nil
     var animal: String? = nil

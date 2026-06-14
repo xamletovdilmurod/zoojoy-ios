@@ -96,7 +96,7 @@ struct EditAnimalView: View {
             if let d = model.detail {
                 form(d)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                ScrollView { SkeletonList(count: 5, style: .row) }
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {

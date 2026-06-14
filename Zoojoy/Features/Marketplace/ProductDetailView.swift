@@ -12,13 +12,19 @@ final class ProductDetailViewModel: ObservableObject {
 
     init(slug: String) { self.slug = slug }
 
+    private var cacheKey: String { "marketplace.product.\(slug)" }
+
     func load() async {
         loading = true
         error = nil
+        let key = cacheKey
+        if detail == nil, let cached: ProductDetail = ResponseCache.shared.object(for: key) {
+            detail = cached
+        }
         do {
-            detail = try await MarketplaceAPI.getProduct(slug: slug)
+            detail = try await MarketplaceAPI.getProductCached(slug: slug, cacheKey: key)
         } catch {
-            self.error = zjErrorMessage(error)
+            if detail == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
     }
@@ -39,6 +45,7 @@ final class ProductDetailViewModel: ObservableObject {
 struct ProductDetailView: View {
     @StateObject private var model: ProductDetailViewModel
     @EnvironmentObject private var auth: AuthStore
+    @State private var lightboxIndex: Int?
 
     init(slug: String) {
         _model = StateObject(wrappedValue: ProductDetailViewModel(slug: slug))
@@ -54,7 +61,7 @@ struct ProductDetailView: View {
             if let d = model.detail {
                 content(d)
             } else if model.loading {
-                ProgressView("Загрузка…")
+                skeleton
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
@@ -64,6 +71,14 @@ struct ProductDetailView: View {
         .navigationTitle("Товар")
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.detail == nil { await model.load() } }
+        .fullScreenCover(item: Binding(
+            get: { lightboxIndex.map { LightboxStart(index: $0) } },
+            set: { lightboxIndex = $0?.index }
+        )) { start in
+            if let d = model.detail {
+                MktImageLightbox(images: d.gallery, start: start.index) { lightboxIndex = nil }
+            }
+        }
         .alert("Не удалось открыть чат", isPresented: Binding(
             get: { model.chatError != nil },
             set: { if !$0 { model.chatError = nil } }
@@ -80,7 +95,7 @@ struct ProductDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if !d.gallery.isEmpty {
-                    MktImageCarousel(images: d.gallery)
+                    MktImageCarousel(images: d.gallery) { lightboxIndex = $0 }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
@@ -144,6 +159,34 @@ struct ProductDetailView: View {
             .padding(.vertical, 4)
             .background(Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private var skeleton: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Rectangle().fill(Color(.systemGray5))
+                    .aspectRatio(1, contentMode: .fit)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        SkeletonBar(width: 80, height: 22)
+                        SkeletonBar(width: 70, height: 22)
+                    }
+                    SkeletonBar(width: 220, height: 24)
+                    SkeletonBar(width: 140, height: 30)
+                    VStack(alignment: .leading, spacing: 8) {
+                        SkeletonBar(height: 14)
+                        SkeletonBar(width: 250, height: 14)
+                        SkeletonBar(width: 180, height: 14)
+                    }
+                    SkeletonBar(height: 72, cornerRadius: 16).padding(.top, 4)
+                    SkeletonBar(height: 52, cornerRadius: 16)
+                }
+                .padding(20)
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .shimmering()
+        .disabled(true)
     }
 
     private func sellerCard(_ seller: SellerDetail) -> some View {
@@ -211,6 +254,7 @@ struct ProductDetailView: View {
 /// detail page.
 struct MktImageCarousel: View {
     let images: [ProductImage]
+    var onTap: ((Int) -> Void)? = nil
     @State private var index = 0
 
     var body: some View {
@@ -222,6 +266,8 @@ struct MktImageCarousel: View {
                         MktProductThumb(url: img.url)
                             .frame(width: side, height: side)
                             .clipped()
+                            .contentShape(Rectangle())
+                            .onTapGesture { onTap?(i) }
                             .tag(i)
                     }
                 }
@@ -240,5 +286,63 @@ struct MktImageCarousel: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// `Identifiable` wrapper so a tapped carousel index can drive an
+/// `item:`-bound `fullScreenCover` (a bare `Int?` of value 0 is falsy).
+private struct LightboxStart: Identifiable {
+    let index: Int
+    var id: Int { index }
+}
+
+/// Full-screen, swipeable, pinch-to-zoom gallery. The local Marketplace
+/// stand-in for the RN `<ImageLightbox>` — Core has no shared viewer.
+struct MktImageLightbox: View {
+    let images: [ProductImage]
+    let start: Int
+    let onClose: () -> Void
+    @State private var index: Int
+    @State private var scale: CGFloat = 1
+
+    init(images: [ProductImage], start: Int, onClose: @escaping () -> Void) {
+        self.images = images
+        self.start = start
+        self.onClose = onClose
+        _index = State(initialValue: min(max(0, start), max(0, images.count - 1)))
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+
+            TabView(selection: $index) {
+                ForEach(Array(images.enumerated()), id: \.offset) { i, img in
+                    AsyncImage(url: img.url) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        ProgressView().tint(.white)
+                    }
+                    .scaleEffect(i == index ? scale : 1)
+                    .gesture(
+                        MagnificationGesture()
+                            .onChanged { scale = max(1, $0) }
+                            .onEnded { _ in withAnimation(.spring) { scale = 1 } }
+                    )
+                    .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: images.count > 1 ? .automatic : .never))
+            .ignoresSafeArea()
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .padding(20)
+        }
     }
 }

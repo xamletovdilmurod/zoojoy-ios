@@ -12,6 +12,7 @@ import SwiftUI
 struct ContactsView: View {
     @EnvironmentObject private var auth: AuthStore
     @State private var query = ""
+    @State private var helpURL: URL?
 
     private var me: User? {
         if case let .signedIn(user) = auth.phase, user.id > 0 { return user }
@@ -26,6 +27,7 @@ struct ContactsView: View {
             }
             .navigationTitle("Контакты")
             .navigationBarTitleDisplayMode(.large)
+            .inAppBrowser(url: $helpURL)
         }
     }
 
@@ -69,13 +71,14 @@ struct ContactsView: View {
 
     @ViewBuilder private var content: some View {
         if me == nil {
-            VStack {
+            VStack(spacing: 14) {
                 Spacer()
                 DirEmptyState(
                     icon: "person.2",
                     title: "Войдите в аккаунт",
                     subtitle: "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
                 )
+                communityLink
                 Spacer()
             }
         } else {
@@ -84,15 +87,31 @@ struct ContactsView: View {
             // through ChatAPI.startDirect(username:) → ConversationView,
             // and remove via SocialAPI.unsaveContact(username:). The Chat
             // domain owns SavedContact + ConversationView.
-            VStack {
+            VStack(spacing: 14) {
                 Spacer()
                 DirEmptyState(
                     icon: "person.2",
                     title: "Здесь пока пусто",
                     subtitle: "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
                 )
+                communityLink
                 Spacer()
             }
         }
+    }
+
+    private var communityLink: some View {
+        Button {
+            helpURL = URL(string: "https://www.zoojoy.uz/directory/")
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "globe").font(.system(size: 13))
+                Text("Найти людей и организации").font(.system(size: 13, weight: .heavy))
+            }
+            .foregroundStyle(Color.dirCoral)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(Color.dirCoral.opacity(0.10), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
