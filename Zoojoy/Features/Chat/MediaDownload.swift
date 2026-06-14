@@ -231,6 +231,46 @@ struct DownloadRing: View {
     }
 }
 
+// MARK: - Upload progress ring overlay
+
+/// The dot + filling arc shown over my OWN media while it uploads — the
+/// send-side twin of `DownloadRing`. Same dark dot + filling arc visual
+/// language, but with an upward arrow and a blue accent so the user can
+/// tell at a glance that bytes are LEAVING the device, not arriving.
+/// Mirrors the RN `UploadOverlay`. Pure visual.
+struct UploadRing: View {
+    /// Fraction in [0, 1]. Fills a clockwise arc starting at 12 o'clock.
+    let progress: Double
+    var size: CGFloat = 52
+    /// Dim the media behind the dot while it uploads (Telegram does).
+    var dims: Bool = true
+
+    private static let accent = Color(red: 0x0A / 255, green: 0x84 / 255, blue: 1.0)
+
+    var body: some View {
+        ZStack {
+            if dims { Color.black.opacity(0.22) }
+            ZStack {
+                Circle().fill(Color.black.opacity(0.6))
+                Image(systemName: "arrow.up")
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundStyle(.white)
+                let line = max(2, size * 0.06)
+                Circle()
+                    .stroke(Color.white.opacity(0.18), lineWidth: line)
+                    .padding(line / 2)
+                Circle()
+                    .trim(from: 0, to: max(0.02, min(1, progress)))
+                    .stroke(Self.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(line / 2)
+                    .animation(.linear(duration: 0.12), value: progress)
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
 // MARK: - Downloadable image bubble
 
 /// A chat photo that downloads through `MediaDownloadModel` so the bubble
@@ -242,6 +282,9 @@ struct DownloadableImage: View {
     let remoteURL: URL?
     let localURL: URL?
     var uploading: Bool = false
+    /// Bytes-sent fraction (0…1) for my own in-flight upload — fills the
+    /// send-side ring. Ignored unless `uploading` is true.
+    var uploadProgress: Double = 0
     let width: CGFloat
     let height: CGFloat
     let onOpen: () -> Void
@@ -261,11 +304,10 @@ struct DownloadableImage: View {
             } else {
                 Image(systemName: "photo").foregroundStyle(.secondary)
             }
-            // Upload-in-flight spinner for my own optimistic send.
+            // Upload-in-flight ring for my own optimistic send — fills as
+            // bytes leave the device (Telegram-style "dot fillings").
             if uploading {
-                ProgressView().tint(.white)
-                    .padding(10)
-                    .background(.black.opacity(0.35), in: Circle())
+                UploadRing(progress: uploadProgress, size: 46)
             }
         }
         .frame(width: width, height: height)

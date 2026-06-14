@@ -106,7 +106,9 @@ struct MessageBubble: View {
             VoiceMessageView(url: voiceURLForDisplay,
                              duration: message.voiceDuration ?? 0,
                              mine: mine,
-                             remoteURL: message.voiceURL)
+                             remoteURL: message.voiceURL,
+                             uploading: isUploading,
+                             uploadProgress: message.uploadProgress ?? 0)
 
         case .circle:
             CircleVideoBubble(url: message.circleVideoURL,
@@ -114,7 +116,9 @@ struct MessageBubble: View {
                               mine: mine,
                               localURL: message.localMediaURL,
                               senderName: message.sender?.name,
-                              sentAt: message.createdAt)
+                              sentAt: message.createdAt,
+                              uploading: isUploading,
+                              uploadProgress: message.uploadProgress ?? 0)
 
         case .file:
             VStack(alignment: .leading, spacing: 6) {
@@ -145,7 +149,8 @@ struct MessageBubble: View {
     private var imageContent: some View {
         DownloadableImage(remoteURL: message.displayImageURL,
                           localURL: message.localMediaURL,
-                          uploading: message.sendState == .sending,
+                          uploading: isUploading,
+                          uploadProgress: message.uploadProgress ?? 0,
                           width: 240, height: imageHeight) {
             imageItem = ImageViewerItem(url: message.displayImageURL,
                                         local: message.localMediaURL,
@@ -443,6 +448,10 @@ struct MessageBubble: View {
     private var voiceURLForDisplay: URL? {
         message.localMediaURL ?? message.voiceURL
     }
+
+    /// True only for my own optimistic media still streaming to the server
+    /// — gates the send-side filling ring.
+    private var isUploading: Bool { mine && message.sendState == .sending }
 
     static func timeString(_ date: Date?) -> String {
         guard let date else { return "" }

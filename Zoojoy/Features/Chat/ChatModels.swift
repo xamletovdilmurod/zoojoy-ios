@@ -287,6 +287,11 @@ struct Message: Codable, Identifiable, Equatable {
     /// upload is in flight (so their own photo doesn't flash a download
     /// placeholder).
     var localMediaURL: URL? = nil
+    /// Bytes-sent fraction (0…1) for an in-flight media upload, written
+    /// back onto the optimistic row as the upload streams so the bubble
+    /// can fill a Telegram-style "dot fillings" ring. Nil for everything
+    /// that isn't an in-flight media send.
+    var uploadProgress: Double? = nil
 
     enum SendState: Equatable { case sent, sending, failed }
 

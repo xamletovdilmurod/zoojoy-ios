@@ -407,11 +407,14 @@ final class ConversationViewModel: ObservableObject {
         opt.localMediaURL = localURL
         opt.imageUploadUrl = localURL?.absoluteString
         opt.replyTo = reply
+        opt.uploadProgress = 0
         insertSorted(opt)
+        let sink = progressSink(for: cid)
         Task {
             do {
                 let real = try await ChatAPI.sendImage(conversationId, imageData: data,
-                                                        filename: filename, mime: mime, replyTo: reply)
+                                                        filename: filename, mime: mime, replyTo: reply,
+                                                        onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -427,11 +430,14 @@ final class ConversationViewModel: ObservableObject {
         opt.attachmentUrl = localURL?.absoluteString
         opt.localMediaURL = localURL
         opt.replyTo = reply
+        opt.uploadProgress = 0
         insertSorted(opt)
+        let sink = progressSink(for: cid)
         Task {
             do {
                 let real = try await ChatAPI.sendAttachment(conversationId, fileData: data,
-                                                            filename: filename, mime: mime, replyTo: reply)
+                                                            filename: filename, mime: mime, replyTo: reply,
+                                                            onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -446,12 +452,66 @@ final class ConversationViewModel: ObservableObject {
         opt.voiceDuration = duration
         opt.localMediaURL = localURL
         opt.replyTo = reply
+        opt.uploadProgress = 0
         insertSorted(opt)
+        let sink = progressSink(for: cid)
         Task {
             do {
-                let real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: duration, replyTo: reply)
+                let real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: duration,
+                                                        replyTo: reply, onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
+        }
+    }
+
+    /// Optimistic circle send. The instant the user taps send on a recorded
+    /// round we insert the circle Message carrying the LOCAL file URL — so
+    /// the bubble shows its captured frame immediately, before the upload
+    /// finishes — then stream the mp4 with a live filling ring. On the
+    /// server echo (HTTP response or socket `message.new`, matched by the
+    /// stable clientId) the optimistic round collapses onto the real one
+    /// without re-downloading.
+    func sendCircle(localURL: URL, duration: Int) {
+        let reply = replyTarget?.id
+        replyTarget = nil
+        let cid = mintClientId()
+        var opt = optimisticBase(clientId: cid)
+        opt.circleVideoUrl = localURL.absoluteString
+        opt.circleDuration = duration
+        opt.localMediaURL = localURL
+        opt.replyTo = reply
+        opt.uploadProgress = 0
+        insertSorted(opt)
+        let sink = progressSink(for: cid)
+        let convoId = conversationId
+        Task {
+            do {
+                // Read the (possibly multi-MB) mp4 off the main actor so the
+                // optimistic insert + UI stay smooth while bytes load.
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try Data(contentsOf: localURL)
+                }.value
+                let real = try await ChatAPI.sendCircleVideo(convoId, videoData: data,
+                                                             duration: duration, replyTo: reply,
+                                                             onProgress: sink)
+                confirm(clientId: cid, with: real)
+            } catch { markFailed(clientId: cid) }
+        }
+    }
+
+    /// Builds an off-main upload-progress callback that writes the
+    /// bytes-sent fraction back onto the optimistic row (keyed by clientId)
+    /// so the bubble fills its ring in real time. `APIClient` invokes it on
+    /// a background queue, so we hop to the main actor before mutating the
+    /// `@Published` array.
+    private func progressSink(for clientId: String) -> @Sendable (Double) -> Void {
+        { [weak self] fraction in
+            Task { @MainActor in
+                guard let self,
+                      let i = self.messages.firstIndex(where: { $0.clientId == clientId }),
+                      self.messages[i].sendState == .sending else { return }
+                self.messages[i].uploadProgress = min(1, fraction)
+            }
         }
     }
 
@@ -464,6 +524,7 @@ final class ConversationViewModel: ObservableObject {
         real.clientId = clientId
         preserveLocalMedia(&real, from: messages[i])
         real.sendState = .sent
+        real.uploadProgress = nil
         messages[i] = real
         clientIdByServerId[real.id] = clientId
     }
@@ -471,16 +532,52 @@ final class ConversationViewModel: ObservableObject {
     private func markFailed(clientId: String) {
         guard let i = messages.firstIndex(where: { $0.clientId == clientId }) else { return }
         messages[i].sendState = .failed
+        messages[i].uploadProgress = nil
     }
 
     func retry(_ msg: Message) {
         guard msg.sendState == .failed, let cid = msg.clientId else { return }
         messages.removeAll { $0.clientId == cid }
-        if msg.displayImageURLString == nil && msg.voiceUrl == nil {
-            draft = msg.text
-            replyTarget = msg.replyTo.flatMap { id in messages.first { $0.id == id } }
-            sendText()
+        let reply = msg.replyTo
+        replyTarget = reply.flatMap { id in messages.first { $0.id == id } }
+
+        // Media retries re-send from the preserved local file (it never
+        // re-downloads — the optimistic round keeps its captured frame).
+        if let local = msg.localMediaURL, local.isFileURL {
+            switch msg.kind {
+            case .circle:
+                replyTarget = nil
+                sendCircle(localURL: local, duration: msg.circleDuration ?? 0)
+                return
+            case .voice:
+                if let data = try? Data(contentsOf: local) {
+                    replyTarget = nil
+                    sendVoice(data: data, localURL: local, duration: msg.voiceDuration ?? 0)
+                    return
+                }
+            case .image:
+                if let data = try? Data(contentsOf: local) {
+                    replyTarget = nil
+                    sendImage(data: data, localURL: local, mime: "image/jpeg", filename: "photo.jpg")
+                    return
+                }
+            case .file:
+                if let data = try? Data(contentsOf: local) {
+                    replyTarget = nil
+                    sendFile(data: data, localURL: local,
+                             filename: msg.attachmentName ?? local.lastPathComponent,
+                             mime: "application/octet-stream")
+                    return
+                }
+            default:
+                break
+            }
         }
+
+        // Text (and any media whose local file is gone) falls back to a
+        // plain text re-send so nothing is silently dropped.
+        draft = msg.text
+        sendText()
     }
 
     // MARK: - Reactions

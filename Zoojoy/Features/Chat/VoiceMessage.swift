@@ -15,6 +15,10 @@ struct VoiceMessageView: View {
     /// The remote (server) URL, distinct from `url` which may already be a
     /// local optimistic file. Drives the download ring; defaults to `url`.
     var remoteURL: URL? = nil
+    /// My own voice clip is uploading — the play button becomes a small
+    /// send-side filling ring until the upload lands.
+    var uploading: Bool = false
+    var uploadProgress: Double = 0
 
     @StateObject private var player = VoicePlayer()
     @StateObject private var download = MediaDownloadModel(kind: .voice, autoDownload: true)
@@ -66,7 +70,10 @@ struct VoiceMessageView: View {
     /// play/pause control.
     private var playButton: some View {
         Group {
-            if download.phase == .ready {
+            if uploading {
+                UploadRing(progress: uploadProgress, size: 38, dims: false)
+                    .frame(width: 38, height: 38)
+            } else if download.phase == .ready {
                 Button { toggle() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 15, weight: .bold))

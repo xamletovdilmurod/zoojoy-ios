@@ -85,7 +85,8 @@ enum ChatAPI {
                           text: String? = nil,
                           replyTo: Int? = nil,
                           mediaGroupId: String? = nil,
-                          isGif: Bool = false) async throws -> Message {
+                          isGif: Bool = false,
+                          onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields: [String: String] = [:]
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
@@ -93,7 +94,7 @@ enum ChatAPI {
         if isGif { fields["is_gif"] = "1" }
         let file = APIClient.MultipartFile(field: "image", filename: filename, mime: mime, data: imageData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
-                                    fields: fields, files: [file])
+                                    fields: fields, files: [file], onProgress: onProgress)
     }
 
     /// `POST .../messages/` with an arbitrary `attachment` part.
@@ -102,38 +103,43 @@ enum ChatAPI {
                                filename: String,
                                mime: String = "application/octet-stream",
                                text: String? = nil,
-                               replyTo: Int? = nil) async throws -> Message {
+                               replyTo: Int? = nil,
+                               onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields: [String: String] = [:]
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
         let file = APIClient.MultipartFile(field: "attachment", filename: filename, mime: mime, data: fileData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
-                                    fields: fields, files: [file])
+                                    fields: fields, files: [file], onProgress: onProgress)
     }
 
     /// `POST .../messages/` with a `voice` part. `duration` in seconds.
     static func sendVoice(_ conversationId: Int,
                           audioData: Data,
                           duration: Int,
-                          replyTo: Int? = nil) async throws -> Message {
+                          replyTo: Int? = nil,
+                          onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields = ["voice_duration": String(duration)]
         if let replyTo { fields["reply_to"] = String(replyTo) }
         let file = APIClient.MultipartFile(field: "voice", filename: "voice.m4a", mime: "audio/m4a", data: audioData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
-                                    fields: fields, files: [file])
+                                    fields: fields, files: [file], onProgress: onProgress)
     }
 
-    /// `POST .../messages/` with a single `circle_video` part (fallback
-    /// path; the segment/finalize flow below is the primary one).
+    /// `POST .../messages/` with a single `circle_video` part. The circle
+    /// is recorded as ONE native mp4 (mic + video in the same file), so a
+    /// single multipart send is the whole flow — `onProgress` reports the
+    /// bytes-sent fraction for the optimistic round's filling ring.
     static func sendCircleVideo(_ conversationId: Int,
                                 videoData: Data,
                                 duration: Int,
-                                replyTo: Int? = nil) async throws -> Message {
+                                replyTo: Int? = nil,
+                                onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields = ["circle_duration": String(duration)]
         if let replyTo { fields["reply_to"] = String(replyTo) }
         let file = APIClient.MultipartFile(field: "circle_video", filename: "circle.mp4", mime: "video/mp4", data: videoData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
-                                    fields: fields, files: [file])
+                                    fields: fields, files: [file], onProgress: onProgress)
     }
 
     // MARK: - Circle: upload-during-record (segment → finalize)

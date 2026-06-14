@@ -93,9 +93,9 @@ struct ConversationView: View {
             Text("Его больше не увидишь ни ты, ни собеседник.")
         }
         .sheet(isPresented: $showCircleRecorder) {
-            CircleRecorderView(conversationId: model.conversationId) { _ in
+            CircleRecorderView(conversationId: model.conversationId) { localURL, duration in
                 showCircleRecorder = false
-                Task { await model.loadMessages() }
+                if let localURL { model.sendCircle(localURL: localURL, duration: duration) }
             }
         }
         .sheet(isPresented: $showGroupMembers) {

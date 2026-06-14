@@ -176,9 +176,11 @@ actor APIClient {
         fields: [String: String] = [:],
         files: [MultipartFile] = [],
         method: Method = .post,
-        useUploadHost: Bool = true
+        useUploadHost: Bool = true,
+        onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> T {
-        let data = try await uploadData(path, fields: fields, files: files, method: method, useUploadHost: useUploadHost)
+        let data = try await uploadData(path, fields: fields, files: files, method: method,
+                                        useUploadHost: useUploadHost, onProgress: onProgress)
         if T.self == EmptyResponse.self { return EmptyResponse() as! T }
         do { return try Self.decoder.decode(T.self, from: data) }
         catch { throw APIError.decoding(error) }
@@ -190,7 +192,8 @@ actor APIClient {
         fields: [String: String] = [:],
         files: [MultipartFile] = [],
         method: Method = .post,
-        useUploadHost: Bool = true
+        useUploadHost: Bool = true,
+        onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> Data {
         let base = (useUploadHost ? Self.uploadBaseURL : Self.baseURL).absoluteString
         var cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -221,14 +224,30 @@ actor APIClient {
             req.timeoutInterval = 300
             req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
             if let header = tokens.bearerHeader() { req.setValue(header, forHTTPHeaderField: "Authorization") }
-            req.httpBody = body
             return req
         }
 
-        var (data, response) = try await send(makeRequest())
+        // With a progress callback, use an upload task (reports
+        // didSendBodyData for real-time progress); otherwise a plain
+        // data task. Body is passed separately so the task can stream it.
+        func runUpload() async throws -> (Data, URLResponse) {
+            do {
+                if let onProgress {
+                    return try await session.upload(for: makeRequest(), from: body,
+                                                    delegate: UploadProgressDelegate(onProgress))
+                } else {
+                    var req = makeRequest(); req.httpBody = body
+                    return try await session.data(for: req)
+                }
+            } catch {
+                throw APIError.transport(error)
+            }
+        }
+
+        var (data, response) = try await runUpload()
         guard var http = response as? HTTPURLResponse else { throw APIError.server(status: -1, message: nil) }
         if http.statusCode == 401, await refreshAccessToken() {
-            (data, response) = try await send(makeRequest())
+            (data, response) = try await runUpload()
             guard let retryHttp = response as? HTTPURLResponse else { throw APIError.server(status: -1, message: nil) }
             http = retryHttp
         }
@@ -383,4 +402,20 @@ private struct AnyEncodable: Encodable {
     private let encodeFunc: (Encoder) throws -> Void
     init(_ wrapped: Encodable) { encodeFunc = wrapped.encode }
     func encode(to encoder: Encoder) throws { try encodeFunc(encoder) }
+}
+
+/// Per-task delegate that forwards an upload task's byte-send progress
+/// (0…1) to a closure — drives the real-time upload ring on media sends.
+/// The closure may be invoked on a background queue; hop to the main
+/// actor before touching UI state.
+final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let onProgress: @Sendable (Double) -> Void
+    init(_ onProgress: @escaping @Sendable (Double) -> Void) { self.onProgress = onProgress }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        onProgress(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
+    }
 }

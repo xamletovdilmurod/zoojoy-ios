@@ -22,6 +22,10 @@ struct CircleVideoBubble: View {
     var localURL: URL? = nil
     var senderName: String? = nil
     var sentAt: Date? = nil
+    /// My own circle is uploading — overlay the send-side filling ring on
+    /// the captured first frame so it shows instantly while bytes fly.
+    var uploading: Bool = false
+    var uploadProgress: Double = 0
 
     @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: false)
     @State private var player: AVPlayer?
@@ -40,7 +44,11 @@ struct CircleVideoBubble: View {
     var body: some View {
         ZStack {
             videoLayer
-            if ready {
+            if uploading {
+                // My own send: the local first frame shows under a filling
+                // upload ring (no idle play dot / download arc while bytes fly).
+                UploadRing(progress: uploadProgress, size: 52)
+            } else if ready {
                 if !playing { idleOverlay }
                 if playing { progressRing }
                 durationPill
@@ -135,6 +143,7 @@ struct CircleVideoBubble: View {
     /// bloom open the full-screen player. Downloaded + playing inline →
     /// pause back to idle.
     private func handleTap() {
+        if uploading { return }
         guard ready else { download.onTap(); return }
         if playing {
             player?.pause()
@@ -438,8 +447,11 @@ private struct BackdropClearColor: UIViewRepresentable {
 ///   Cancel (✕) · Record/Send (●→↑) · Flip (⟳).
 struct CircleRecorderView: View {
     let conversationId: Int
-    /// Called with the new server Message on success.
-    let onSent: (Message?) -> Void
+    /// Hands the just-recorded clip back to the caller (the VM) which does
+    /// the OPTIMISTIC insert + upload — so the round shows instantly with a
+    /// filling ring instead of blocking here behind a spinner. `nil` means
+    /// the user cancelled / recording failed (nothing to send).
+    let onRecorded: (_ localURL: URL?, _ duration: Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = CircleCameraController()
@@ -585,21 +597,19 @@ struct CircleRecorderView: View {
         timer?.invalidate(); timer = nil
         camera.stopRecording { url in
             recordedURL = url
-            if url == nil { onSent(nil); dismiss() }
+            if url == nil { onRecorded(nil, 0); dismiss() }
         }
     }
 
+    /// Send tap: hand the recorded clip + duration to the caller and close
+    /// immediately. The VM inserts the optimistic round (with this local
+    /// file) and runs the upload with a live progress ring — so the user
+    /// sees their circle in the thread the instant they tap, never waits
+    /// here behind a spinner.
     private func send() {
-        guard let url = recordedURL, let data = try? Data(contentsOf: url) else {
-            onSent(nil); dismiss(); return
-        }
-        uploading = true
-        Task {
-            let msg = try? await ChatAPI.sendCircleVideo(conversationId, videoData: data, duration: elapsed)
-            uploading = false
-            onSent(msg)
-            dismiss()
-        }
+        let url = recordedURL
+        onRecorded(url, elapsed)
+        dismiss()
     }
 }
 
