@@ -175,7 +175,7 @@ final class ChatListViewModel: ObservableObject {
 struct ChatListView: View {
     @StateObject private var model = ChatListViewModel()
     @EnvironmentObject private var auth: AuthStore
-    @State private var path: [Int] = []
+    @State private var path = NavigationPath()
     @State private var showNewGroup = false
 
     /// The signed-in user's id — used to render a read-receipt mark on a
@@ -196,6 +196,9 @@ struct ChatListView: View {
                             Image(systemName: "person.2.badge.plus")
                         }
                     }
+                }
+                .navigationDestination(for: Conversation.self) { convo in
+                    ConversationView(conversationId: convo.id, seed: convo)
                 }
                 .navigationDestination(for: Int.self) { id in
                     ConversationView(conversationId: id)
@@ -248,7 +251,7 @@ struct ChatListView: View {
                 }
 
                 ForEach(model.filtered) { convo in
-                    NavigationLink(value: convo.id) {
+                    NavigationLink(value: convo) {
                         ConversationRow(conversation: convo,
                                         pinned: model.isPinned(convo),
                                         muted: model.isMuted(convo),

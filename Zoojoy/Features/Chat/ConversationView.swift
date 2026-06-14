@@ -1,10 +1,14 @@
 import SwiftUI
 import PhotosUI
 
-/// One chat thread. Public entry: `ConversationView(conversationId:)`.
+/// One chat thread. Public entry: `ConversationView(conversationId:)` (the
+/// chat list passes a `seed` Conversation so the header paints instantly).
 ///
-/// Layout: a scrolling message list (oldest at top, newest at the bottom,
-/// auto-scrolled into view), a reply/edit preview strip, and the composer.
+/// Layout (Telegram-style): a full-screen scrolling message list (oldest at
+/// top, newest at the bottom, auto-scrolled into view), a custom inline nav
+/// header with a live status subtitle, an optional pinned-message banner,
+/// an optional in-chat search bar, a reply/edit preview strip, and the
+/// composer. The tab bar is hidden so the chat is edge-to-edge.
 struct ConversationView: View {
     @StateObject private var model: ConversationViewModel
     @EnvironmentObject private var auth: AuthStore
@@ -13,12 +17,29 @@ struct ConversationView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var showCircleRecorder = false
     @State private var deleteCandidate: Message?
+    @State private var profileLink: ProfileLink?
+    @State private var showGroupMembers = false
     @StateObject private var voice = VoiceRecorder()
     @State private var micDenied = false
+    /// Live height of the scrolling viewport — used to decide when the
+    /// newest message has scrolled off the bottom (drives the scroll-to-
+    /// bottom button + the "don't yank me back" auto-scroll guard).
+    @State private var scrollViewportHeight: CGFloat = 0
 
-    init(conversationId: Int) {
+    private let scrollSpace = "chat-scroll-space"
+
+    /// Optional conversation handed over by the chat list, so the header
+    /// (name + avatar) renders with zero blank frame on open.
+    private let seed: Conversation?
+
+    init(conversationId: Int, seed: Conversation? = nil) {
         _model = StateObject(wrappedValue: ConversationViewModel(conversationId: conversationId))
+        self.seed = seed
     }
+
+    /// Typed navigation value for the 1:1 header tap (avoids colliding with
+    /// other `String`/`Int` destinations on the enclosing stack).
+    private struct ProfileLink: Hashable { let username: String }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,19 +52,29 @@ struct ConversationView: View {
                 composerBar
             }
         }
-        .navigationTitle(model.headerTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    if model.searchOpen { model.closeSearch() } else { model.searchOpen = true }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(model.searchOpen ? Color.pink : Color.primary)
+                }
+            }
         }
         .task {
             if case let .signedIn(user) = auth.phase {
-                model.start(meId: user.id, meUser: ChatUser(id: user.id,
-                                                            username: user.username,
-                                                            displayName: user.displayName,
-                                                            avatarUrl: user.avatarUrl))
+                model.start(meId: user.id,
+                            meUser: ChatUser(id: user.id,
+                                             username: user.username,
+                                             displayName: user.displayName,
+                                             avatarUrl: user.avatarUrl),
+                            seed: seed)
             } else {
-                model.start(meId: nil, meUser: nil)
+                model.start(meId: nil, meUser: nil, seed: seed)
             }
         }
         .onDisappear { model.stop() }
@@ -66,19 +97,52 @@ struct ConversationView: View {
                 Task { await model.loadMessages() }
             }
         }
+        .sheet(isPresented: $showGroupMembers) {
+            groupMembersSheet
+        }
+        .navigationDestination(item: $profileLink) { link in
+            UserProfileView(username: link.username)
+        }
     }
 
     // MARK: - Header
 
     private var header: some View {
-        VStack(spacing: 1) {
-            Text(model.headerTitle).font(.headline).lineLimit(1)
-            if let sub = model.headerSubtitle {
-                Text(sub)
-                    .font(.caption2)
-                    .foregroundStyle(sub == "в сети" ? Color.green : .secondary)
+        Button { openInfo() } label: {
+            HStack(spacing: 9) {
+                ChatAvatar(url: model.headerAvatarURL,
+                           fallback: model.headerTitle,
+                           isGroup: model.headerIsGroup,
+                           size: 36)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.headerTitle)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if !model.headerSubtitle.isEmpty {
+                        Text(model.headerSubtitle)
+                            .font(.caption2)
+                            .foregroundStyle(subtitleColor)
+                            .lineLimit(1)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .buttonStyle(.plain)
+    }
+
+    private var subtitleColor: Color {
+        if model.isTyping { return .pink }
+        if model.headerIsOnline { return .green }
+        return .secondary
+    }
+
+    private func openInfo() {
+        if model.conversation?.isSavedMessages == true { return }
+        if model.headerIsGroup { showGroupMembers = true; return }
+        let username = model.presence?.username ?? model.conversation?.otherUser?.username
+        if let username, !username.isEmpty { profileLink = ProfileLink(username: username) }
     }
 
     // MARK: - Message list
@@ -93,38 +157,96 @@ struct ConversationView: View {
                         emptyState
                     }
                     ForEach(model.daySections) { section in
-                        Text(section.label)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 6)
+                        daySeparator(section.label)
                         ForEach(section.messages) { msg in
-                            MessageBubble(
-                                message: msg,
-                                mine: model.isMine(msg),
-                                replyPreview: model.replyPreview(for: msg),
-                                onReact: { emoji in model.toggleReaction(msg, emoji: emoji) },
-                                onReply: { model.replyTarget = msg },
-                                onEdit: { model.beginEdit(msg) },
-                                onDelete: { deleteCandidate = msg },
-                                onRetry: { model.retry(msg) }
-                            )
-                            .id(msg.stableKey)
+                            messageRow(msg)
+                                .id(msg.stableKey)
                         }
                     }
                     Color.clear.frame(height: 1).id(bottomAnchor)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: BottomOffsetKey.self,
+                                    value: geo.frame(in: .named(scrollSpace)).minY)
+                            }
+                        )
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
             }
+            .coordinateSpace(name: scrollSpace)
+            .onPreferenceChange(BottomOffsetKey.self) { bottomY in
+                // The bottom anchor's Y in the scroll viewport. When the
+                // newest message is on screen it sits near the viewport
+                // bottom; once the user scrolls UP it slides far below the
+                // visible area (large positive Y). +200pt past the fold is
+                // the RN ~300px "scrolled up" threshold scaled to points.
+                guard scrollViewportHeight > 0 else { return }
+                let up = bottomY > scrollViewportHeight + 200
+                if up != model.scrolledUp {
+                    withAnimation(.easeInOut(duration: 0.2)) { model.scrolledUp = up }
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { scrollViewportHeight = geo.size.height }
+                        .onChange(of: geo.size.height) { _, h in scrollViewportHeight = h }
+                }
+            )
             .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
+            .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
+            .safeAreaInset(edge: .top, spacing: 0) { if model.searchOpen { searchBar } }
+            .overlay(alignment: .bottomTrailing) { scrollToBottomButton(proxy) }
             .onChange(of: model.messages.count) { _, _ in
+                guard !model.scrolledUp else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
             }
             .onChange(of: model.loading) { _, isLoading in
-                if !isLoading { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                if !isLoading && !model.scrolledUp { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+            }
+            .onChange(of: model.scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    proxy.scrollTo(model.rowKey(forMessageId: target), anchor: .center)
+                }
+                model.consumedScrollTarget()
             }
         }
+    }
+
+    @ViewBuilder
+    private func messageRow(_ msg: Message) -> some View {
+        let highlighted = model.highlightedId == msg.id && msg.id > 0
+        MessageBubble(
+            message: msg,
+            mine: model.isMine(msg),
+            replyPreview: model.replyPreview(for: msg),
+            onReact: { emoji in model.toggleReaction(msg, emoji: emoji) },
+            onReply: { model.replyTarget = msg },
+            onEdit: { model.beginEdit(msg) },
+            onDelete: { deleteCandidate = msg },
+            onRetry: { model.retry(msg) }
+        )
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color.pink.opacity(highlighted ? 0.16 : 0))
+                .padding(.horizontal, -6)
+                .animation(.easeInOut(duration: 0.3), value: highlighted)
+        }
+    }
+
+    private func daySeparator(_ label: String) -> some View {
+        Text(label)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
     }
 
     private let bottomAnchor = "chat-bottom-anchor"
@@ -139,6 +261,160 @@ struct ConversationView: View {
                 .font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(.top, 60)
+    }
+
+    // MARK: - Pinned-message banner
+
+    @ViewBuilder
+    private var pinnedBanner: some View {
+        if let pin = model.currentPin {
+            let total = model.pins.count
+            Button { model.tapPinnedBanner() } label: {
+                HStack(spacing: 10) {
+                    Rectangle().fill(Color.pink).frame(width: 3).clipShape(Capsule())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(total > 1
+                             ? "Закреплённые · \(min(model.pinCycleIdx, total - 1) + 1) из \(total)"
+                             : "Закреплённое сообщение")
+                            .font(.caption2.weight(.black))
+                            .foregroundStyle(.pink)
+                            .textCase(.uppercase)
+                        Text(pin.previewText)
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Image(systemName: "pin.fill")
+                        .font(.caption)
+                        .foregroundStyle(.pink)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.bar, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color(.separator).opacity(0.4), lineWidth: 0.5)
+                )
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button(role: .destructive) { model.unpin(pin) } label: {
+                    Label("Открепить", systemImage: "pin.slash")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
+        }
+    }
+
+    // MARK: - In-chat search
+
+    private var searchBar: some View {
+        let matches = model.searchMatches
+        let total = matches.count
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Поиск в чате…", text: $model.searchQuery)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if total > 0 {
+                    Text("\(min(model.searchIdx, total - 1) + 1)/\(total)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Button { model.stepSearch(-1) } label: { Image(systemName: "chevron.up") }
+                    Button { model.stepSearch(1) } label: { Image(systemName: "chevron.down") }
+                } else if !model.searchQuery.isEmpty {
+                    Text("0").font(.caption).foregroundStyle(.secondary)
+                }
+                Button { model.closeSearch() } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(ConversationViewModel.SearchScope.allCases) { scope in
+                    Button { model.searchScope = scope } label: {
+                        Label(scope.label, systemImage: scope.icon)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(model.searchScope == scope ? Color.pink.opacity(0.18) : Color(.tertiarySystemFill),
+                                        in: Capsule())
+                            .foregroundStyle(model.searchScope == scope ? Color.pink : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    // MARK: - Scroll-to-bottom button
+
+    @ViewBuilder
+    private func scrollToBottomButton(_ proxy: ScrollViewProxy) -> some View {
+        if model.scrolledUp {
+            Button {
+                model.scrolledUp = false
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+            } label: {
+                ZStack(alignment: .top) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.black.opacity(0.55), in: Circle())
+                        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                    if let unread = model.conversation?.unreadCount, unread > 0 {
+                        Text("\(unread)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Color.pink, in: Capsule())
+                            .offset(y: -8)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 14)
+            .padding(.bottom, 10)
+            .transition(.scale.combined(with: .opacity))
+        }
+    }
+
+    // MARK: - Group members sheet
+
+    private var groupMembersSheet: some View {
+        NavigationStack {
+            List(model.conversation?.participants ?? []) { member in
+                HStack(spacing: 12) {
+                    ChatAvatar(url: member.avatarURL, fallback: member.name, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(member.name).font(.subheadline.weight(.semibold))
+                        if member.isOnline == true {
+                            Text("в сети").font(.caption2).foregroundStyle(.green)
+                        } else if let u = member.username, !u.isEmpty {
+                            Text("@\(u)").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                }
+            }
+            .navigationTitle(model.headerTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Готово") { showGroupMembers = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     // MARK: - Message-request banners
@@ -329,6 +605,17 @@ struct ConversationView: View {
             photoItem = nil
         }
     }
+}
+
+// MARK: - Scroll-position preference
+
+/// Carries the bottom-anchor's Y position (in the scroll viewport's
+/// coordinate space) up so the view can tell whether the user has scrolled
+/// away from the newest message — the iOS-17-safe stand-in for a scroll
+/// offset callback.
+private struct BottomOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 // MARK: - Cold-load skeleton

@@ -17,18 +17,19 @@ private struct GlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 20
     var fill: Material = .ultraThinMaterial
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(fill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(GlassKit.rim, lineWidth: 0.75)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .shadow(color: GlassKit.shadow, radius: 12, x: 0, y: 6)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            // Genuine iOS 26 Liquid Glass.
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(shape.fill(fill))
+                .overlay(shape.strokeBorder(GlassKit.rim, lineWidth: 0.75))
+                .clipShape(shape)
+                .shadow(color: GlassKit.shadow, radius: 12, x: 0, y: 6)
+        }
     }
 }
 
@@ -38,17 +39,17 @@ private struct GlassCardModifier: ViewModifier {
 private struct GlassRowModifier: ViewModifier {
     var cornerRadius: CGFloat = 14
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(.ultraThinMaterial)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(GlassKit.rim, lineWidth: 0.6)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(shape.fill(.ultraThinMaterial))
+                .overlay(shape.strokeBorder(GlassKit.rim, lineWidth: 0.6))
+                .clipShape(shape)
+        }
     }
 }
 

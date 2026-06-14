@@ -18,10 +18,53 @@ final class ConversationViewModel: ObservableObject {
     @Published var conversation: Conversation?
     @Published var presence: Presence?
     @Published var loading = false
+    /// True until the first presence response lands — drives the header
+    /// "загрузка…" subtitle so a 1:1 chat never shows a blank status line.
+    @Published var presenceFetched = false
     @Published var error: String?
     @Published var draft: String = ""
     @Published var replyTarget: Message?
     @Published var editTarget: Message?
+
+    /// The pinned message the banner is currently showing (index into the
+    /// newest-first pinned list). Tapping the banner cycles to the next.
+    @Published var pinCycleIdx = 0
+    /// Set when a tap on the pinned banner / search / reply-quote asks the
+    /// list to scroll to a server message id; the view consumes + clears it.
+    @Published var scrollTarget: Int?
+    /// The message id to flash after a scroll-to (cleared ~1.4s later).
+    @Published var highlightedId: Int?
+    /// True when the user has scrolled UP away from the newest message —
+    /// shows the floating scroll-to-bottom button (matches RN `scrolledUp`).
+    @Published var scrolledUp = false
+
+    // MARK: - In-chat search
+
+    @Published var searchOpen = false
+    @Published var searchQuery = "" { didSet { searchIdx = 0 } }
+    @Published var searchScope: SearchScope = .all { didSet { searchIdx = 0 } }
+    @Published var searchIdx = 0
+
+    enum SearchScope: String, CaseIterable, Identifiable {
+        case all, mine, media, links
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .all:   return "Все сообщения"
+            case .mine:  return "Только мои"
+            case .media: return "Медиа"
+            case .links: return "Ссылки"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .all:   return "magnifyingglass"
+            case .mine:  return "person.fill"
+            case .media: return "photo.fill"
+            case .links: return "link"
+            }
+        }
+    }
 
     let conversationId: Int
     /// The signed-in user's id, used to right-align my own bubbles and to
@@ -50,9 +93,13 @@ final class ConversationViewModel: ObservableObject {
 
     // MARK: - Lifecycle
 
-    func start(meId: Int?, meUser: ChatUser?) {
+    func start(meId: Int?, meUser: ChatUser?, seed: Conversation? = nil) {
         self.meId = meId
         self.meUser = meUser
+        // INSTANT HEADER: prefer the conversation the chat list already had
+        // in hand (passed straight through), so the name + avatar paint with
+        // zero blank frame. Fall back to the per-thread cache, then network.
+        if conversation == nil, let seed { conversation = seed }
         // Cache-then-fresh: paint the cached thread + header synchronously
         // so a cold open shows real bubbles (no skeleton) when we've opened
         // this chat before. The network fetch right after overwrites them.
@@ -120,7 +167,9 @@ final class ConversationViewModel: ObservableObject {
         presenceTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                self.presence = try? await ChatAPI.getPresence(self.conversationId)
+                let p = try? await ChatAPI.getPresence(self.conversationId)
+                self.presence = p
+                self.presenceFetched = true
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
@@ -460,21 +509,46 @@ final class ConversationViewModel: ObservableObject {
     // MARK: - Header helpers
 
     var headerTitle: String {
+        if let c = conversation, c.isSavedMessages { return "Сохранённые сообщения" }
+        if let c = conversation, c.isGroup { return c.displayTitle }
         if let p = presence, let n = p.displayName, !n.isEmpty { return n }
         return conversation?.displayTitle ?? "Чат"
     }
 
-    var headerSubtitle: String? {
-        guard let p = presence, conversation?.isGroup != true else {
-            if let c = conversation, c.isGroup {
-                return "\(c.participants.count) участник(ов)"
-            }
-            return nil
-        }
-        if p.isTyping { return "\(p.displayName ?? "") печатает" }
-        if p.isOnline { return "в сети" }
-        return "был(а) недавно"
+    /// The header avatar URL — seeded from the conversation so it paints
+    /// instantly, upgraded to the (fresher) presence avatar once it lands.
+    var headerAvatarURL: URL? {
+        if conversation?.isGroup == true { return conversation?.avatarURL }
+        if let a = presence?.avatarUrl, let u = URL(string: a) { return u }
+        return conversation?.avatarURL
     }
+
+    var headerIsGroup: Bool { conversation?.isGroup ?? false }
+
+    /// Subtitle resolution mirrors the RN header exactly:
+    /// group → member count; typing → "печатает…"; online → "в сети";
+    /// presence loaded → last-seen; still loading → "загрузка…"; else "".
+    var headerSubtitle: String {
+        if let c = conversation, c.isSavedMessages { return "Заметки только для вас" }
+        if let c = conversation, c.isGroup {
+            let n = c.participants.count
+            return n > 0 ? "\(n) \(pluralRu(n, "участник", "участника", "участников"))" : "Группа"
+        }
+        if let p = presence {
+            if p.isTyping { return "\(p.displayName ?? "") печатает…" }
+            if p.isOnline { return "в сети" }
+            return "был(а) недавно"
+        }
+        if !presenceFetched { return "загрузка…" }
+        if let u = conversation?.otherUser?.username, !u.isEmpty { return "@\(u)" }
+        return ""
+    }
+
+    /// True only when the live "печатает…" state is active — lets the view
+    /// tint the subtitle and/or show the typing dots row.
+    var isTyping: Bool { presence?.isTyping == true && conversation?.isGroup != true }
+
+    var headerIsOnline: Bool { presence?.isOnline == true && conversation?.isGroup != true }
 
     func replyPreview(for msg: Message) -> Message? {
         guard let id = msg.replyTo else { return nil }
@@ -484,6 +558,143 @@ final class ConversationViewModel: ObservableObject {
     func isMine(_ msg: Message) -> Bool {
         guard let sid = msg.sender?.id else { return false }
         return sid == meId
+    }
+
+    // MARK: - Pinned messages
+
+    /// Newest-first pin list (multi-pin), falling back to the legacy single
+    /// `pinnedMessage` pointer when the array isn't populated — mirrors RN.
+    var pins: [Message] {
+        if let c = conversation, !c.pinnedMessages.isEmpty { return c.pinnedMessages }
+        if let single = conversation?.pinnedMessage { return [single] }
+        return []
+    }
+
+    /// The pin the banner currently shows (clamped into range).
+    var currentPin: Message? {
+        let p = pins
+        guard !p.isEmpty else { return nil }
+        return p[min(pinCycleIdx, p.count - 1)]
+    }
+
+    func isMessagePinned(_ msg: Message) -> Bool {
+        pins.contains { $0.id == msg.id }
+    }
+
+    /// Tap the pinned banner: scroll to the current pin, then advance the
+    /// cycle to the next-older pin (matching RN's banner behaviour).
+    func tapPinnedBanner() {
+        guard let cur = currentPin else { return }
+        requestScroll(to: cur.id)
+        let total = pins.count
+        if total > 1 { pinCycleIdx = (min(pinCycleIdx, total - 1) + 1) % total }
+    }
+
+    /// Pin a message (optimistic: prepend to the local list so the banner
+    /// updates instantly), then round-trip. Reloads the conversation on
+    /// failure to restore server truth.
+    func pin(_ msg: Message) {
+        guard msg.id > 0 else { return }
+        if conversation != nil, !isMessagePinned(msg) {
+            conversation?.pinnedMessages.insert(msg, at: 0)
+            conversation?.pinnedMessage = msg
+            pinCycleIdx = 0
+        }
+        Task {
+            do { _ = try await ChatAPI.pinChatMessage(conversationId, messageId: msg.id) }
+            catch { await loadConversation() }
+        }
+    }
+
+    /// Unpin a single message, leaving the rest of the pin list intact.
+    func unpin(_ msg: Message) {
+        guard msg.id > 0 else { return }
+        if conversation != nil {
+            conversation?.pinnedMessages.removeAll { $0.id == msg.id }
+            if conversation?.pinnedMessage?.id == msg.id {
+                conversation?.pinnedMessage = conversation?.pinnedMessages.first
+            }
+            pinCycleIdx = 0
+        }
+        Task {
+            do { _ = try await ChatAPI.unpinChatMessage(conversationId, messageId: msg.id) }
+            catch { await loadConversation() }
+        }
+    }
+
+    // MARK: - Scroll target / highlight
+
+    /// Ask the list to scroll to + flash a server message id. The view
+    /// observes `scrollTarget`, performs the scroll, then calls
+    /// `consumedScrollTarget()`.
+    func requestScroll(to messageId: Int) {
+        highlightedId = messageId
+        scrollTarget = messageId
+        Task {
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            if highlightedId == messageId { highlightedId = nil }
+        }
+    }
+
+    func consumedScrollTarget() { scrollTarget = nil }
+
+    /// The SwiftUI row id (`stableKey`) for a server message id, so the view
+    /// can scroll to it even when the row is keyed by an optimistic
+    /// clientId rather than `srv-<id>`. Falls back to the `srv-` form.
+    func rowKey(forMessageId id: Int) -> String {
+        messages.first { $0.id == id }?.stableKey ?? "srv-\(id)"
+    }
+
+    // MARK: - In-chat search
+
+    private static let urlRegex = try? NSRegularExpression(
+        pattern: "(https?://|www\\.)\\S+", options: [.caseInsensitive])
+
+    private func isMedia(_ m: Message) -> Bool {
+        m.displayImageURLString != nil || m.attachmentUrl != nil
+            || m.circleVideoUrl != nil || m.voiceUrl != nil
+    }
+
+    private func hasLink(_ m: Message) -> Bool {
+        guard let re = Self.urlRegex else { return false }
+        let r = NSRange(m.text.startIndex..., in: m.text)
+        return re.firstMatch(in: m.text, range: r) != nil
+    }
+
+    /// Newest-first match ids for the current query + scope (chat reads
+    /// bottom-up). Mirrors `ChatSearchBar`'s filter logic.
+    var searchMatches: [Int] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let hits = messages.filter { m in
+            if m.isSystem == true || m.isDeleted == true { return false }
+            switch searchScope {
+            case .all:   break
+            case .mine:  if !isMine(m) { return false }
+            case .media: if !isMedia(m) { return false }
+            case .links: if !hasLink(m) { return false }
+            }
+            if q.isEmpty { return searchScope == .media || searchScope == .links }
+            return m.text.lowercased().contains(q)
+        }
+        return hits
+            .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+            .map(\.id)
+    }
+
+    /// Step the search cursor and scroll to the match.
+    func stepSearch(_ dir: Int) {
+        let m = searchMatches
+        guard !m.isEmpty else { return }
+        let total = m.count
+        searchIdx = ((searchIdx + dir) % total + total) % total
+        requestScroll(to: m[searchIdx])
+    }
+
+    func closeSearch() {
+        searchOpen = false
+        searchQuery = ""
+        searchScope = .all
+        searchIdx = 0
     }
 }
 

@@ -108,7 +108,11 @@ private extension View {
     /// default opaque bar.
     @ViewBuilder
     func glassTabBar() -> some View {
-        if #available(iOS 16.0, *) {
+        if #available(iOS 26.0, *) {
+            // iOS 26 renders the tab bar as native Liquid Glass automatically
+            // when built with the iOS 26 SDK — don't override its background.
+            self
+        } else if #available(iOS 16.0, *) {
             self
                 .toolbarBackground(.ultraThinMaterial, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)

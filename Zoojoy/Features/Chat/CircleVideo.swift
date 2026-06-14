@@ -4,75 +4,155 @@ import AVFoundation
 
 // MARK: - Circle playback bubble
 
-/// Round video-message bubble. Tap to play the looped clip inside a
-/// circular mask. Mirrors `components/chat/CircleVideoBubble.tsx`.
+/// Round video-message bubble, Telegram-style. Mirrors
+/// `components/chat/CircleVideoBubble.tsx`:
+///   • Idle  — first frame under a soft dim + central play dot, with a
+///             duration pill (and an "unwatched" dot for incoming).
+///   • Play  — tap plays once; a circular progress ring traces the frame
+///             and the round springs slightly larger. Tapping again, or
+///             reaching the end, pauses and shrinks back.
+/// Audio plays (the clip carries its merged mic track).
 struct CircleVideoBubble: View {
     let url: URL?
     let duration: Int
+    var mine: Bool = false
 
     @State private var player: AVPlayer?
     @State private var playing = false
+    @State private var progress: Double = 0
+    @State private var expanded = false
+    @State private var timeObserver: Any?
+    @State private var endObserver: NSObjectProtocol?
 
-    private let size: CGFloat = 180
+    private let size: CGFloat = 200
+    private let ring: CGFloat = 3
 
     var body: some View {
         ZStack {
-            if let player {
-                VideoPlayer(player: player)
-                    .disabled(true)
-            } else {
-                ZStack {
-                    Color.black.opacity(0.85)
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.white)
-                }
-            }
-            if duration > 0 && !playing {
-                VStack {
-                    Spacer()
-                    Text(VoiceMessageView.fmt(duration))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(.black.opacity(0.45), in: Capsule())
-                        .padding(.bottom, 8)
-                }
-            }
+            videoLayer
+            if !playing { idleOverlay }
+            if playing { progressRing }
+            durationPill
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(Color.pink.opacity(0.4), lineWidth: 2))
+        .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
+        .scaleEffect(playing ? 1.06 : 1)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: playing)
+        .padding(6)
+        .contentShape(Circle())
         .onTapGesture { toggle() }
-        .onDisappear { player?.pause() }
+        .onDisappear { teardown() }
     }
+
+    // MARK: Layers
+
+    @ViewBuilder
+    private var videoLayer: some View {
+        if let player {
+            VideoPlayer(player: player)
+                .disabled(true)
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+        } else {
+            Circle().fill(Color.black.opacity(0.9))
+        }
+    }
+
+    private var idleOverlay: some View {
+        ZStack {
+            Circle().fill(Color.black.opacity(player == nil ? 0.0 : 0.18))
+            Image(systemName: "play.fill")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(.black.opacity(0.5), in: Circle())
+        }
+    }
+
+    private var progressRing: some View {
+        Circle()
+            .trim(from: 0, to: progress)
+            .stroke(Color.white, style: StrokeStyle(lineWidth: ring, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+            .padding(ring / 2)
+            .animation(.linear(duration: 0.1), value: progress)
+    }
+
+    private var durationPill: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 5) {
+                Text(VoiceMessageView.fmt(playing ? Int((Double(duration) * progress).rounded()) : duration))
+                    .font(.caption2.monospacedDigit().weight(.bold))
+                    .foregroundStyle(.white)
+                if !mine && !playing && progress == 0 {
+                    Circle().fill(.white).frame(width: 4, height: 4)
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(.black.opacity(0.6), in: Capsule())
+            .padding(.bottom, 12)
+        }
+    }
+
+    // MARK: Playback
 
     private func toggle() {
         guard let url else { return }
-        if player == nil {
-            let p = AVPlayer(url: url)
-            NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
-                                                   object: p.currentItem, queue: .main) { _ in
-                p.seek(to: .zero); p.play()
-            }
-            player = p
+        if player == nil { setup(url: url) }
+        if playing {
+            player?.pause()
+            playing = false
+        } else {
+            if progress >= 0.999 { player?.seek(to: .zero); progress = 0 }
+            player?.play()
+            playing = true
         }
-        if playing { player?.pause() } else { player?.play() }
-        playing.toggle()
+    }
+
+    private func setup(url: URL) {
+        let p = AVPlayer(url: url)
+        p.isMuted = false
+        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
+        timeObserver = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+            let total = p.currentItem?.duration.seconds ?? Double(duration)
+            guard total.isFinite, total > 0 else { return }
+            progress = min(1, time.seconds / total)
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: p.currentItem, queue: .main) { _ in
+            p.seek(to: .zero)
+            progress = 0
+            playing = false
+        }
+        player = p
+    }
+
+    private func teardown() {
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        timeObserver = nil
+        endObserver = nil
+        player?.pause()
+        playing = false
     }
 }
 
 // MARK: - Circle recorder
 
-/// Front-camera round video recorder. Records ≤60s to an mp4 and hands
-/// the bytes to `ChatAPI.sendCircleVideo`. Audio is captured in the same
-/// session (unlike the RN app, which split it for the vision-camera /
-/// iOS 26 Fig-queue bug — a native AVCaptureMovieFileOutput session
-/// doesn't hit that abort, so we keep mic + video in one file).
+/// Front-camera round video recorder, Telegram-style. Records ≤60s to an
+/// mp4, then a separate Send tap uploads via `ChatAPI.sendCircleVideo`.
+/// Audio is captured in the same session (a native AVCaptureMovieFileOutput
+/// doesn't hit the vision-camera iOS-26 Fig-queue abort, so mic + video
+/// stay in one file).
 ///
-/// If the capture session can't be configured (simulator, no camera,
-/// denied permission) the view shows a clear message and a close button
-/// instead of crashing.
+/// Layout (mirrors `components/chat/CircleRecorderUI.tsx`):
+///   round preview with a pulsing halo while recording + a timer pill
+///   inside the top of the circle, and a three-button bottom row:
+///   Cancel (✕) · Record/Send (●→↑) · Flip (⟳).
 struct CircleRecorderView: View {
     let conversationId: Int
     /// Called with the new server Message on success.
@@ -83,88 +163,158 @@ struct CircleRecorderView: View {
     @State private var uploading = false
     @State private var elapsed = 0
     @State private var timer: Timer?
+    @State private var recordedURL: URL?
+    @State private var halo = false
+
+    private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
+
+    private var hasClip: Bool { recordedURL != nil }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 24) {
+            VStack(spacing: 0) {
                 Spacer()
-                if camera.available {
-                    CircleCameraPreview(controller: camera)
-                        .frame(width: 280, height: 280)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(camera.isRecording ? Color.red : Color.white.opacity(0.3),
-                                                 lineWidth: 4))
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "video.slash").font(.system(size: 44)).foregroundStyle(.white)
-                        Text("Камера недоступна").foregroundStyle(.white)
-                    }
-                    .frame(width: 280, height: 280)
-                }
-
+                cameraCircle
                 if camera.isRecording {
                     Text(VoiceMessageView.fmt(elapsed))
-                        .font(.title3.monospacedDigit()).foregroundStyle(.white)
+                        .font(.title3.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.top, 16)
                 }
                 Spacer()
-
-                HStack(spacing: 40) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.title2).foregroundStyle(.white)
-                            .frame(width: 56, height: 56).background(.white.opacity(0.15), in: Circle())
-                    }
-                    if camera.available {
-                        Button { toggleRecord() } label: {
-                            Circle()
-                                .fill(camera.isRecording ? Color.white : Color.red)
-                                .frame(width: 72, height: 72)
-                                .overlay(
-                                    Group {
-                                        if camera.isRecording {
-                                            RoundedRectangle(cornerRadius: 6).fill(.red).frame(width: 28, height: 28)
-                                        }
-                                    }
-                                )
-                        }
-                        .disabled(uploading)
-                    }
-                    Color.clear.frame(width: 56, height: 56)
-                }
-                .padding(.bottom, 30)
-
-                if uploading { ProgressView().tint(.white) }
+                controls.padding(.bottom, 30)
+                if uploading { ProgressView().tint(.white).padding(.bottom, 8) }
             }
         }
         .task { await camera.configure() }
         .onDisappear { camera.teardown(); timer?.invalidate() }
     }
 
-    private func toggleRecord() {
-        if camera.isRecording {
-            stopTimer()
-            camera.stopRecording { url in
-                guard let url, let data = try? Data(contentsOf: url) else { onSent(nil); dismiss(); return }
-                uploading = true
-                Task {
-                    let msg = try? await ChatAPI.sendCircleVideo(conversationId,
-                                                                 videoData: data, duration: elapsed)
-                    uploading = false
-                    onSent(msg)
-                    dismiss()
+    // MARK: Preview
+
+    private var cameraCircle: some View {
+        ZStack {
+            if camera.available {
+                CircleCameraPreview(controller: camera)
+                    .frame(width: 300, height: 300)
+                    .clipShape(Circle())
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "video.slash").font(.system(size: 44)).foregroundStyle(.white)
+                    Text("Камера недоступна").foregroundStyle(.white)
+                }
+                .frame(width: 300, height: 300)
+                .background(Color(white: 0.1), in: Circle())
+            }
+
+            if camera.isRecording {
+                VStack {
+                    HStack(spacing: 6) {
+                        Circle().fill(.red).frame(width: 7, height: 7)
+                        Text(VoiceMessageView.fmt(elapsed))
+                            .font(.caption.monospacedDigit().weight(.bold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .padding(.top, 16)
+                    Spacer()
+                }
+                .frame(width: 300, height: 300)
+            }
+        }
+        .overlay(
+            Circle().stroke(camera.isRecording ? Color.red : Color.white.opacity(0.55),
+                            lineWidth: camera.isRecording ? 4 : 2)
+        )
+        .scaleEffect(halo ? 1.03 : 1)
+        .animation(camera.isRecording ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : .default,
+                   value: halo)
+        .onChange(of: camera.isRecording) { _, rec in halo = rec }
+    }
+
+    // MARK: Controls
+
+    private var controls: some View {
+        HStack(spacing: 36) {
+            controlButton(systemName: "xmark", bg: Color(white: 0.16)) { dismiss() }
+
+            Button { primaryAction() } label: {
+                ZStack {
+                    Circle()
+                        .fill(hasClip ? Self.sendBlue : (camera.isRecording ? Color.white : Color.red))
+                        .frame(width: 76, height: 76)
+                        .shadow(color: (hasClip ? Self.sendBlue : .red).opacity(0.5), radius: 14, y: 6)
+                    if hasClip {
+                        Image(systemName: "arrow.up").font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
+                    } else if camera.isRecording {
+                        RoundedRectangle(cornerRadius: 6).fill(.red).frame(width: 28, height: 28)
+                    }
                 }
             }
-        } else {
-            elapsed = 0
-            camera.startRecording()
-            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-                elapsed += 1
-                if elapsed >= 60 { toggleRecord() } // hard 60s cap
+            .buttonStyle(.plain)
+            .disabled(uploading || (!camera.available && !hasClip))
+
+            controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) {
+                camera.flip()
             }
+            .disabled(camera.isRecording || hasClip)
+            .opacity(camera.isRecording || hasClip ? 0.4 : 1)
         }
     }
 
-    private func stopTimer() { timer?.invalidate(); timer = nil }
+    private func controlButton(systemName: String, bg: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.title2)
+                .foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(bg, in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Actions
+
+    /// Centre button: if a clip is recorded → upload + send; else
+    /// start/stop recording.
+    private func primaryAction() {
+        if hasClip { send(); return }
+        if camera.isRecording { stopRecording() } else { startRecording() }
+    }
+
+    private func startRecording() {
+        elapsed = 0
+        recordedURL = nil
+        camera.startRecording()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            elapsed += 1
+            if elapsed >= 60 { stopRecording() }
+        }
+    }
+
+    private func stopRecording() {
+        timer?.invalidate(); timer = nil
+        camera.stopRecording { url in
+            recordedURL = url
+            if url == nil { onSent(nil); dismiss() }
+        }
+    }
+
+    private func send() {
+        guard let url = recordedURL, let data = try? Data(contentsOf: url) else {
+            onSent(nil); dismiss(); return
+        }
+        uploading = true
+        Task {
+            let msg = try? await ChatAPI.sendCircleVideo(conversationId, videoData: data, duration: elapsed)
+            uploading = false
+            onSent(msg)
+            dismiss()
+        }
+    }
 }
 
 // MARK: - Camera plumbing
@@ -173,9 +323,11 @@ struct CircleRecorderView: View {
 final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate {
     @Published var available = false
     @Published var isRecording = false
+    @Published private(set) var position: AVCaptureDevice.Position = .front
 
     let session = AVCaptureSession()
     private let output = AVCaptureMovieFileOutput()
+    private var videoInput: AVCaptureDeviceInput?
     private var finishHandler: ((URL?) -> Void)?
 
     func configure() async {
@@ -185,10 +337,9 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
 
         session.beginConfiguration()
         session.sessionPreset = .high
-        // Front camera + mic in one session.
-        if let cam = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-           let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) {
+        if let input = Self.cameraInput(position: .front), session.canAddInput(input) {
             session.addInput(input)
+            videoInput = input
         } else {
             session.commitConfiguration(); available = false; return
         }
@@ -202,6 +353,30 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
         let s = session
         await Task.detached { s.startRunning() }.value
         available = true
+    }
+
+    /// Flip lenses by reconfiguring the same running session (never tear
+    /// it down — matches the RN "flip via device prop only" rule).
+    func flip() {
+        guard available, !isRecording else { return }
+        let next: AVCaptureDevice.Position = position == .front ? .back : .front
+        guard let newInput = Self.cameraInput(position: next) else { return }
+        session.beginConfiguration()
+        if let old = videoInput { session.removeInput(old) }
+        if session.canAddInput(newInput) {
+            session.addInput(newInput)
+            videoInput = newInput
+            position = next
+        } else if let old = videoInput {
+            session.addInput(old)
+        }
+        session.commitConfiguration()
+    }
+
+    private static func cameraInput(position: AVCaptureDevice.Position) -> AVCaptureDeviceInput? {
+        guard let cam = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
+              let input = try? AVCaptureDeviceInput(device: cam) else { return nil }
+        return input
     }
 
     func startRecording() {

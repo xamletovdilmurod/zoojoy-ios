@@ -407,7 +407,7 @@ extension Message {
 
 // MARK: - Conversation
 
-struct Conversation: Codable, Identifiable, Equatable {
+struct Conversation: Codable, Identifiable, Equatable, Hashable {
     let id: Int
     var otherUser: ChatUser? = nil
     var animal: AnimalAnchor? = nil
@@ -492,6 +492,12 @@ struct Conversation: Codable, Identifiable, Equatable {
         createdAt         = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
         updatedAt         = try? c.decodeIfPresent(Date.self, forKey: .updatedAt)
     }
+
+    /// Identity-only hashing so a `Conversation` can be a navigation value
+    /// (it embeds `Message`, which isn't Hashable). `Equatable` stays
+    /// synthesized (full-field) so `@Published` change-detection still
+    /// fires when the title / pins / last message mutate.
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
     var avatarURL: URL? {
         if isGroup { return avatarUrl.flatMap(URL.init(string:)) }

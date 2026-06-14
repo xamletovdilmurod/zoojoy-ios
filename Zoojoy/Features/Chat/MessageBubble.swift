@@ -1,8 +1,14 @@
 import SwiftUI
+import MapKit
 
 /// Renders one message bubble across every media variant, plus the
 /// reply quote, reactions, edited/sent markers, and the long-press
 /// action menu. Mirrors `components/chat/MessageBubble.tsx`.
+///
+/// Tapping interactive content (links, photos, files, locations) opens
+/// the right in-app surface: links/web docs → `InAppBrowser` (SafariView),
+/// downloadable documents → QuickLook (`FilePreview`), photos →
+/// `ImageViewer` (zoomable), locations → full-screen `Map`.
 struct MessageBubble: View {
     let message: Message
     let mine: Bool
@@ -13,23 +19,36 @@ struct MessageBubble: View {
     let onDelete: () -> Void
     let onRetry: () -> Void
 
+    @State private var browser = InAppBrowser()
+    @State private var imageItem: ImageViewerItem?
+    @State private var fileItem: FilePreviewItem?
+    @State private var showLocation = false
+
     private static let quickReactions = ["❤️", "👍", "😂", "😮", "😢", "🔥"]
 
     var body: some View {
-        if message.kind == .adoption || message.isSystem == true {
-            systemRow
-        } else {
-            HStack {
-                if mine { Spacer(minLength: 40) }
-                VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                    bubble
-                    if !message.reactions.isEmpty { reactionRow }
-                    footer
+        Group {
+            if message.kind == .adoption || message.isSystem == true {
+                systemRow
+            } else if message.kind == .sticker {
+                stickerRow
+            } else {
+                HStack {
+                    if mine { Spacer(minLength: 40) }
+                    VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+                        bubble
+                        if !message.reactions.isEmpty { reactionRow }
+                        footer
+                    }
+                    if !mine { Spacer(minLength: 40) }
                 }
-                if !mine { Spacer(minLength: 40) }
+                .padding(.vertical, 1)
             }
-            .padding(.vertical, 1)
         }
+        .inAppBrowser(browser)
+        .imageViewer(item: $imageItem)
+        .filePreview(item: $fileItem)
+        .fullScreenCover(isPresented: $showLocation) { locationViewer }
     }
 
     // MARK: - Bubble
@@ -39,18 +58,26 @@ struct MessageBubble: View {
             if let reply = replyPreview { replyQuote(reply) }
             content
         }
-        .padding(message.kind == .sticker ? 0 : 10)
+        .padding(bubblePadding)
         .background(bubbleBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu { menu }
+    }
+
+    private var bubblePadding: EdgeInsets {
+        switch message.kind {
+        case .image, .circle, .location: return EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        default: return EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        }
     }
 
     @ViewBuilder
     private var bubbleBackground: some View {
-        if message.kind == .sticker {
-            Color.clear
-        } else if mine {
-            Color.pink
+        if mine {
+            LinearGradient(colors: [Color(red: 1, green: 0.64, blue: 0.48),
+                                    Color(red: 1, green: 0.42, blue: 0.42),
+                                    Color(red: 0.94, green: 0.32, blue: 0.31)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
         } else {
             Color(.secondarySystemBackground)
         }
@@ -59,17 +86,9 @@ struct MessageBubble: View {
     @ViewBuilder
     private var content: some View {
         switch message.kind {
-        case .sticker:
-            AsyncImage(url: message.sticker?.imageURL) { $0.resizable().scaledToFit() }
-                placeholder: { Color.clear }
-                .frame(width: 120, height: 120)
-
         case .image:
             VStack(alignment: .leading, spacing: 6) {
-                AsyncImage(url: imageURLForDisplay) { $0.resizable().scaledToFill() }
-                    placeholder: { ZStack { Color(.tertiarySystemFill); ProgressView() } }
-                    .frame(maxWidth: 240, maxHeight: 280)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                imageContent
                 if !message.text.isEmpty { textLine }
             }
 
@@ -77,60 +96,191 @@ struct MessageBubble: View {
             VoiceMessageView(url: voiceURLForDisplay, duration: message.voiceDuration ?? 0, mine: mine)
 
         case .circle:
-            CircleVideoBubble(url: message.circleVideoURL, duration: message.circleDuration ?? 0)
+            CircleVideoBubble(url: message.circleVideoURL, duration: message.circleDuration ?? 0, mine: mine)
 
         case .file:
-            fileRow
+            VStack(alignment: .leading, spacing: 6) {
+                fileRow
+                if !message.text.isEmpty { textLine }
+            }
 
         case .location:
-            locationRow
+            locationContent
 
         default:
             textLine
         }
     }
 
+    // MARK: - Text (linkified)
+
     private var textLine: some View {
-        Text(message.text)
-            .foregroundStyle(mine ? .white : Color.primary)
+        LinkifiedText(text: message.text,
+                      tint: mine ? Color(red: 0.75, green: 0.89, blue: 1.0) : .pink,
+                      baseColor: mine ? .white : .primary) { browser.open($0) }
             .font(.body)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var fileRow: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "doc.fill").font(.title2)
-                .foregroundStyle(mine ? .white : .pink)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(message.attachmentName ?? "Файл")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(mine ? .white : .primary)
-                    .lineLimit(1)
-                if let size = message.attachmentSize, size > 0 {
-                    Text(Self.byteString(size))
-                        .font(.caption2)
-                        .foregroundStyle(mine ? Color.white.opacity(0.8) : .secondary)
-                }
+    // MARK: - Image
+
+    private var imageContent: some View {
+        AsyncImage(url: imageURLForDisplay) { phase in
+            switch phase {
+            case .success(let image): image.resizable().scaledToFill()
+            case .failure: ZStack { Color(.tertiarySystemFill); Image(systemName: "photo").foregroundStyle(.secondary) }
+            default: ZStack { Color(.tertiarySystemFill); ProgressView() }
             }
+        }
+        .frame(width: 240, height: imageHeight)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .center) {
+            if message.sendState == .sending {
+                ProgressView().tint(.white)
+                    .padding(10)
+                    .background(.black.opacity(0.35), in: Circle())
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            imageItem = ImageViewerItem(url: message.displayImageURL,
+                                        local: message.localMediaURL,
+                                        caption: message.text.isEmpty ? nil : message.text)
         }
     }
 
-    private var locationRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "mappin.circle.fill").font(.title2)
-                .foregroundStyle(mine ? .white : .pink)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(message.locationLabel?.isEmpty == false ? message.locationLabel! : "Локация")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(mine ? .white : .primary)
-                if message.locationLiveUntil != nil {
-                    Text("Трансляция геопозиции")
-                        .font(.caption2)
-                        .foregroundStyle(mine ? Color.white.opacity(0.8) : .secondary)
+    private var imageHeight: CGFloat { 240 }
+
+    // MARK: - File / document
+
+    private var fileRow: some View {
+        Button { openFile() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: fileIcon)
+                    .font(.title2)
+                    .foregroundStyle(mine ? .white : .pink)
+                    .frame(width: 40, height: 40)
+                    .background((mine ? Color.white.opacity(0.2) : Color.pink.opacity(0.12)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(message.attachmentName ?? "Файл")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(mine ? .white : .primary)
+                        .lineLimit(1)
+                    if let size = message.attachmentSize, size > 0 {
+                        Text(Self.byteString(size))
+                            .font(.caption2)
+                            .foregroundStyle(mine ? Color.white.opacity(0.8) : .secondary)
+                    }
                 }
+                Spacer(minLength: 4)
             }
+            .padding(6)
+            .frame(maxWidth: 240, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var fileIcon: String {
+        let ext = (message.attachmentName as NSString?)?.pathExtension.lowercased()
+            ?? message.attachmentURL?.pathExtension.lowercased() ?? ""
+        switch ext {
+        case "pdf": return "doc.richtext.fill"
+        case "zip", "rar", "7z", "tar", "gz": return "doc.zipper"
+        case "doc", "docx", "pages", "txt", "rtf": return "doc.text.fill"
+        case "xls", "xlsx", "numbers", "csv": return "tablecells.fill"
+        case "ppt", "pptx", "key": return "rectangle.on.rectangle.angled"
+        case "mp3", "wav", "m4a", "aac": return "music.note"
+        case "mp4", "mov", "avi", "mkv": return "play.rectangle.fill"
+        case "png", "jpg", "jpeg", "gif", "heic", "webp": return "photo.fill"
+        default: return "doc.fill"
         }
     }
+
+    /// Documents go through QuickLook; obvious web pages (html) open in
+    /// the in-app browser instead.
+    private func openFile() {
+        guard let url = message.attachmentURL else { return }
+        let ext = (message.attachmentName as NSString?)?.pathExtension.lowercased()
+            ?? url.pathExtension.lowercased()
+        if ext == "html" || ext == "htm" {
+            browser.open(url)
+        } else if let local = message.localMediaURL, local.isFileURL {
+            fileItem = FilePreviewItem(localURL: local, suggestedName: message.attachmentName)
+        } else {
+            fileItem = FilePreviewItem(remoteURL: url, suggestedName: message.attachmentName)
+        }
+    }
+
+    // MARK: - Location
+
+    private var locationContent: some View {
+        Button { showLocation = true } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                LocationSnapshot(coordinate: locationCoordinate, isLive: isLiveLocation)
+                    .frame(width: 240, height: 140)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(message.locationLabel?.isEmpty == false ? message.locationLabel! : "Местоположение")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(mine ? .white : .primary)
+                        .lineLimit(1)
+                    Text(coordString)
+                        .font(.caption2)
+                        .foregroundStyle(mine ? Color.white.opacity(0.75) : .secondary)
+                    if isLiveLocation {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                            Text("Трансляция геопозиции")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(mine ? Color.white.opacity(0.9) : .secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 4)
+            }
+            .frame(width: 240)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var locationCoordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: message.locationLat?.value ?? 0,
+                               longitude: message.locationLon?.value ?? 0)
+    }
+    private var isLiveLocation: Bool {
+        guard let until = message.locationLiveUntil else { return false }
+        return until > Date()
+    }
+    private var coordString: String {
+        String(format: "%.5f°, %.5f°", message.locationLat?.value ?? 0, message.locationLon?.value ?? 0)
+    }
+
+    private var locationViewer: some View {
+        LocationFullScreen(coordinate: locationCoordinate,
+                           label: message.locationLabel,
+                           isLive: isLiveLocation) { showLocation = false }
+    }
+
+    // MARK: - Sticker (large, no bubble)
+
+    private var stickerRow: some View {
+        HStack {
+            if mine { Spacer(minLength: 40) }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+                AsyncImage(url: message.sticker?.imageURL) { $0.resizable().scaledToFit() }
+                    placeholder: { Color.clear }
+                    .frame(width: 130, height: 130)
+                    .contextMenu { menu }
+                if !message.reactions.isEmpty { reactionRow }
+                footer
+            }
+            if !mine { Spacer(minLength: 40) }
+        }
+        .padding(.vertical, 1)
+    }
+
+    // MARK: - Reply quote
 
     private func replyQuote(_ reply: Message) -> some View {
         HStack(spacing: 6) {
@@ -238,8 +388,9 @@ struct MessageBubble: View {
                 Text(message.text)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color(.secondarySystemFill), in: Capsule())
+                    .background(.ultraThinMaterial, in: Capsule())
             }
         }
         .frame(maxWidth: .infinity)
@@ -277,5 +428,228 @@ struct MessageBubble: View {
         let f = ByteCountFormatter()
         f.countStyle = .file
         return f.string(fromByteCount: Int64(bytes))
+    }
+}
+
+// MARK: - Linkified text
+
+/// Renders message text with tappable links. URLs (http/https + bare
+/// domains on a curated TLD list, matching the RN regex), phone numbers
+/// and `@mentions` are highlighted; tapping a web link routes to the
+/// in-app browser. Built on `NSDataDetector` for URLs/phones plus a
+/// project-specific bare-domain/mention scan, then composed as a single
+/// `AttributedString` so line-wrapping stays native.
+struct LinkifiedText: View {
+    let text: String
+    let tint: Color
+    let baseColor: Color
+    let onOpen: (URL) -> Void
+
+    var body: some View {
+        Text(attributed)
+            .foregroundStyle(baseColor)
+            .tint(tint)
+            .environment(\.openURL, OpenURLAction { url in
+                if url.scheme == "http" || url.scheme == "https" {
+                    onOpen(url); return .handled
+                }
+                return .systemAction
+            })
+    }
+
+    private var attributed: AttributedString {
+        var attr = AttributedString(text)
+        for span in Self.detect(in: text) {
+            guard let range = Range(span.range, in: attr) else { continue }
+            attr[range].foregroundColor = tint
+            attr[range].underlineStyle = Text.LineStyle.single
+            attr[range].link = span.url
+        }
+        return attr
+    }
+
+    private struct Span { let range: NSRange; let url: URL }
+
+    /// Curated TLDs so "version 1.0" / "3.14" aren't linkified — mirrors
+    /// the RN `TLD_LIST`.
+    private static let tlds: Set<String> = [
+        "com","net","org","io","ai","app","dev","info","co","xyz","tech",
+        "me","tv","fm","gg","studio","blog","news","store","shop","online","site",
+        "uz","ru","ua","kz","kg","tj","tm","az","am","ge","by","md","lv","lt","ee",
+    ]
+
+    static func detect(in text: String) -> [Span] {
+        guard !text.isEmpty else { return [] }
+        var spans: [Span] = []
+        var covered: [NSRange] = []
+        let full = NSRange(text.startIndex..., in: text)
+
+        if let detector = try? NSDataDetector(types:
+            NSTextCheckingResult.CheckingType.link.rawValue |
+            NSTextCheckingResult.CheckingType.phoneNumber.rawValue) {
+            detector.enumerateMatches(in: text, range: full) { match, _, _ in
+                guard let match else { return }
+                if let url = match.url {
+                    spans.append(Span(range: match.range, url: url))
+                    covered.append(match.range)
+                } else if match.resultType == .phoneNumber, let phone = match.phoneNumber {
+                    let digits = phone.filter { $0.isNumber || $0 == "+" }
+                    if let url = URL(string: "tel:\(digits)") {
+                        spans.append(Span(range: match.range, url: url))
+                        covered.append(match.range)
+                    }
+                }
+            }
+        }
+
+        appendBareDomains(in: text, covered: &covered, into: &spans)
+        appendMentions(in: text, covered: &covered, into: &spans)
+        return spans
+    }
+
+    private static func appendBareDomains(in text: String, covered: inout [NSRange], into spans: inout [Span]) {
+        let pattern = #"(?<![@\w./])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,})(?:/[^\s)<>"',]*)?)"#
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return }
+        let ns = text as NSString
+        re.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
+            guard let m, m.numberOfRanges >= 3 else { return }
+            let tldRange = m.range(at: 2)
+            guard tldRange.location != NSNotFound else { return }
+            let tld = ns.substring(with: tldRange).lowercased()
+            guard tlds.contains(tld) else { return }
+            let range = m.range(at: 1)
+            if covered.contains(where: { NSIntersectionRange($0, range).length > 0 }) { return }
+            let raw = ns.substring(with: range)
+            if let url = URL(string: raw.lowercased().hasPrefix("http") ? raw : "https://\(raw)") {
+                spans.append(Span(range: range, url: url))
+                covered.append(range)
+            }
+        }
+    }
+
+    private static func appendMentions(in text: String, covered: inout [NSRange], into spans: inout [Span]) {
+        let pattern = #"(?<!\w)@([A-Za-z0-9_]{2,})"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return }
+        let ns = text as NSString
+        re.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
+            guard let m else { return }
+            let range = m.range
+            if covered.contains(where: { NSIntersectionRange($0, range).length > 0 }) { return }
+            let handle = ns.substring(with: m.range(at: 1))
+            if let url = URL(string: "https://zoojoy.uz/u/\(handle)") {
+                spans.append(Span(range: range, url: url))
+                covered.append(range)
+            }
+        }
+    }
+}
+
+// MARK: - Location snapshot + full-screen
+
+/// A static map preview for a location bubble. Uses `MKMapSnapshotter`
+/// so the bubble shows a real map tile with a coral pin — no live `Map`
+/// per bubble (which would be heavy in a scrolling list).
+struct LocationSnapshot: View {
+    let coordinate: CLLocationCoordinate2D
+    var isLive: Bool = false
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Color(.tertiarySystemFill)
+                ProgressView()
+            }
+            Image(systemName: "mappin.circle.fill")
+                .font(.system(size: 30))
+                .foregroundStyle(.pink, .white)
+                .shadow(radius: 3)
+                .offset(y: -8)
+            if isLive {
+                VStack {
+                    HStack {
+                        HStack(spacing: 4) {
+                            Circle().fill(.green).frame(width: 7, height: 7)
+                            Text("LIVE").font(.caption2.weight(.heavy)).foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        Spacer()
+                    }
+                    Spacer()
+                }
+                .padding(8)
+            }
+        }
+        .task(id: "\(coordinate.latitude),\(coordinate.longitude)") { await snapshot() }
+    }
+
+    private func snapshot() async {
+        let options = MKMapSnapshotter.Options()
+        options.region = MKCoordinateRegion(center: coordinate,
+                                            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01))
+        options.size = CGSize(width: 240, height: 140)
+        options.showsBuildings = true
+        let snapshotter = MKMapSnapshotter(options: options)
+        if let result = try? await snapshotter.start() {
+            image = result.image
+        }
+    }
+}
+
+/// Full-screen interactive map for a tapped location bubble.
+struct LocationFullScreen: View {
+    let coordinate: CLLocationCoordinate2D
+    let label: String?
+    var isLive: Bool = false
+    var onClose: () -> Void
+
+    @State private var camera: MapCameraPosition
+
+    init(coordinate: CLLocationCoordinate2D, label: String?, isLive: Bool = false, onClose: @escaping () -> Void) {
+        self.coordinate = coordinate
+        self.label = label
+        self.isLive = isLive
+        self.onClose = onClose
+        _camera = State(initialValue: .region(MKCoordinateRegion(
+            center: coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01))))
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Map(position: $camera) {
+                Marker(label?.isEmpty == false ? label! : "Местоположение", coordinate: coordinate)
+                    .tint(.pink)
+            }
+            .ignoresSafeArea()
+
+            VStack(spacing: 12) {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                Button { openInMaps() } label: {
+                    Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func openInMaps() {
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+        item.name = label?.isEmpty == false ? label! : "Местоположение"
+        item.openInMaps()
     }
 }
