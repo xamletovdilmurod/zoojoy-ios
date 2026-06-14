@@ -108,7 +108,7 @@ final class MediaDownloadModel: NSObject, ObservableObject {
         if remote == remoteURL, phase == .loading { return }
         remote = remoteURL
         if let cached = ChatMediaCache.cached(for: remoteURL, kind: kind) {
-            localURL = cached
+            self.localURL = cached
             phase = .ready
             progress = 1
             return
