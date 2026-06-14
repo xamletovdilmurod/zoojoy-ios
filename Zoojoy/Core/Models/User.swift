@@ -6,7 +6,7 @@ import Foundation
 /// login — the live API carries many extra fields and occasionally a
 /// different type than the local code suggests, and a thrown decode here
 /// surfaces to the user as "не удалось обработать ответ сервера".
-struct User: Codable, Identifiable, Equatable {
+struct User: Decodable, Identifiable, Equatable {
     let id: Int
     var username: String?
     var email: String?
@@ -74,8 +74,8 @@ struct User: Codable, Identifiable, Equatable {
     /// number, and yields nil for null/missing/any other shape.
     private static func str(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
         if let s = try? c.decodeIfPresent(String.self, forKey: key) { return s }
-        if let i = try? c.decodeIfPresent(Int.self, forKey: key) { return i.map(String.init) }
-        if let d = try? c.decodeIfPresent(Double.self, forKey: key) { return d.map { String($0) } }
+        if let i = try? c.decodeIfPresent(Int.self, forKey: key) { return String(i) }
+        if let d = try? c.decodeIfPresent(Double.self, forKey: key) { return String(d) }
         return nil
     }
 }
@@ -91,7 +91,7 @@ enum LoginResult: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        if let pending = try? c.decodeIfPresent(String.self, forKey: .pendingToken), let pending {
+        if let pending = try? c.decodeIfPresent(String.self, forKey: .pendingToken) {
             self = .needs2FA(pendingToken: pending)
             return
         }
