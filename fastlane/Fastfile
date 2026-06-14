@@ -31,7 +31,10 @@ platform :ios do
       api_key: api_key
     )
 
-    profile = "match Development com.zoojoy.app"
+    # Use the exact profile name match just installed. match suffixes the
+    # name (e.g. "... 1781441951") when the clean name is already taken on
+    # the portal by a stale/invalid profile, so hardcoding it breaks signing.
+    profile = ENV["sigh_com.zoojoy.app_development_profile-name"] || "match Development com.zoojoy.app"
     team = ENV.fetch("DEVELOPMENT_TEAM")
 
     build_app(
