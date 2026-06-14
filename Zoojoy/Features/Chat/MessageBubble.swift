@@ -478,7 +478,7 @@ struct LinkifiedText: View {
         "uz","ru","ua","kz","kg","tj","tm","az","am","ge","by","md","lv","lt","ee",
     ]
 
-    static func detect(in text: String) -> [Span] {
+    private static func detect(in text: String) -> [Span] {
         guard !text.isEmpty else { return [] }
         var spans: [Span] = []
         var covered: [NSRange] = []
