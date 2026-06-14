@@ -114,8 +114,10 @@ struct LostPetReportView: View {
                 formSections
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Питомец потерялся")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task { await model.loadExisting() }
         .alert("Ошибка", isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }

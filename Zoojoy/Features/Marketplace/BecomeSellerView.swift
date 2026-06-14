@@ -234,9 +234,11 @@ struct BecomeSellerView: View {
             }
             .padding(20)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Color(.systemGroupedBackground))
         .navigationTitle(heroTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task {
             if case let .signedIn(user) = auth.phase, model.phone.isEmpty {
                 model.phone = user.phone ?? ""

@@ -9,7 +9,7 @@ struct RootView: View {
     @State private var bootTimedOut = false
 
     var body: some View {
-        Group {
+        ZStack {
             switch auth.phase {
             case .loading:
                 if bootTimedOut {
@@ -18,18 +18,26 @@ struct RootView: View {
                     // token implies: signed-in shell vs. the auth gate.
                     if TokenStore.shared.isLoggedIn {
                         SignedInView(user: ResponseCache.shared.object(for: AuthStore.meCacheKey) ?? User(id: -1))
+                            .transition(launchHandoff)
                     } else {
                         AuthGateView()
+                            .transition(launchHandoff)
                     }
                 } else {
-                    SplashView()
+                    LaunchView()
+                        .transition(launchHandoff)
                 }
             case .signedOut:
                 AuthGateView()
+                    .transition(launchHandoff)
             case let .signedIn(user):
                 SignedInView(user: user)
+                    .transition(launchHandoff)
             }
         }
+        // Smooth crossfade + gentle scale as the splash hands off to the
+        // resolved app, instead of a hard cut.
+        .animation(.easeInOut(duration: 0.45), value: handoffKey)
         .task(id: phaseIsLoading) {
             // Arm a safety timeout only while we're on the splash. If the
             // phase resolves the task is cancelled and the timeout never trips.
@@ -42,22 +50,24 @@ struct RootView: View {
 
     /// Re-arms the safety timer task whenever we (re)enter the loading phase.
     private var phaseIsLoading: Bool { auth.phase == .loading }
-}
 
-/// Launch splash. Kept lightweight so it renders instantly even before
-/// the session check finishes.
-struct SplashView: View {
-    var body: some View {
-        ZStack {
-            GlassBackdrop()
-            VStack(spacing: 16) {
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: 52))
-                    .foregroundStyle(.tint)
-                ProgressView()
-            }
-            .padding(28)
-            .glassCard()
+    /// Crossfade + a touch of scale so the launch sequence dissolves into the
+    /// app rather than snapping. The splash shrinks slightly as it leaves; the
+    /// app eases up from a hair below full size.
+    private var launchHandoff: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 1.02)),
+            removal: .opacity.combined(with: .scale(scale: 0.98))
+        )
+    }
+
+    /// A single value that flips whenever the visible top-level branch should
+    /// change, so `.animation(value:)` drives exactly the splash→app handoff.
+    private var handoffKey: Int {
+        switch auth.phase {
+        case .loading: return bootTimedOut ? 1 : 0
+        case .signedOut: return 2
+        case .signedIn: return 3
         }
     }
 }
@@ -105,6 +115,7 @@ struct SignedInView: View {
         }
         .glassTabBar()
         .environmentObject(profileStore)
+        .dismissKeyboardOnTap()
     }
 }
 

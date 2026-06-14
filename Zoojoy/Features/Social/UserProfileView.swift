@@ -7,6 +7,7 @@ final class UserProfileViewModel: ObservableObject {
     @Published var error: String?
     @Published var busyMute = false
     @Published var busySave = false
+    @Published var busyBlock = false
 
     let username: String
 
@@ -58,6 +59,42 @@ final class UserProfileViewModel: ObservableObject {
             self.error = zjErrorMessage(error)
         }
     }
+
+    /// Block / unblock via the Chat block list (`/chat/blocked/`). Updates
+    /// the local flag optimistically on success.
+    func toggleBlock() async {
+        guard !busyBlock, let id = profile?.id else { return }
+        busyBlock = true
+        defer { busyBlock = false }
+        do {
+            if profile?.isBlockedByMe == true {
+                try await ChatAPI.unblockUser(id)
+                profile?.isBlockedByMe = false
+            } else {
+                try await ChatAPI.blockUser(id)
+                profile?.isBlockedByMe = true
+            }
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+    }
+
+    /// Opens (or starts) the 1-to-1 conversation with this user.
+    func startDirect() async -> Conversation? {
+        do { return try await ChatAPI.startDirect(username: username) }
+        catch { self.error = zjErrorMessage(error); return nil }
+    }
+
+    /// Builds the active-story bundles for this user from the global feed
+    /// so the full-screen StoryViewer has real media to play. Returns nil
+    /// if the user currently has no playable stories.
+    func loadStoryBundles() async -> [StoryBundle]? {
+        let rows = (try? await StoriesAPI.listStories()) ?? StoriesAPI.cachedStories() ?? []
+        let bundles = StoriesAPI.bundle(rows).filter {
+            $0.author.username.caseInsensitiveCompare(username) == .orderedSame
+        }
+        return bundles.isEmpty ? nil : bundles
+    }
 }
 
 /// Another user's PUBLIC profile (app/u/[username]). Blue hero with a
@@ -69,6 +106,9 @@ struct UserProfileView: View {
     @StateObject private var model: UserProfileViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var showMore = false
+    @State private var openedConversation: Conversation?
+    @State private var reportURL: URL?
+    @State private var storyBundles: StoryBundlesBox?
 
     init(username: String) {
         _model = StateObject(wrappedValue: UserProfileViewModel(username: username))
@@ -94,7 +134,32 @@ struct UserProfileView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationDestination(item: $openedConversation) { convo in
+            ConversationView(conversationId: convo.id, seed: convo)
+        }
+        .inAppBrowser(url: $reportURL)
+        .fullScreenCover(item: $storyBundles) { box in
+            StoryViewerView(bundles: box.bundles, initialBundleIndex: 0) {
+                storyBundles = nil
+            }
+        }
         .task { if model.profile == nil { await model.load() } }
+    }
+
+    private func openDirect() {
+        Task { if let convo = await model.startDirect() { openedConversation = convo } }
+    }
+
+    private func reportProfile(_ p: PublicProfile) {
+        reportURL = URL(string: "https://www.zoojoy.uz/moderation/report/?type=user&id=\(p.id)")
+    }
+
+    private func openStories() {
+        Task {
+            if let bundles = await model.loadStoryBundles() {
+                storyBundles = StoryBundlesBox(bundles: bundles)
+            }
+        }
     }
 
     private func content(_ p: PublicProfile) -> some View {
@@ -121,10 +186,10 @@ struct UserProfileView: View {
                 ShareLink(item: url) { Text("Скопировать ссылку") }
             }
             Button("Пожаловаться") {
-                // TODO: cross-domain — отправить жалобу
+                reportProfile(p)
             }
-            Button(p.isBlockedByMe == true ? "Заблокирован" : "Заблокировать", role: .destructive) {
-                // TODO: cross-domain — blockUser(\(p.id))
+            Button(p.isBlockedByMe == true ? "Разблокировать" : "Заблокировать", role: .destructive) {
+                Task { await model.toggleBlock() }
             }
             Button("Отмена", role: .cancel) {}
         }
@@ -248,7 +313,7 @@ struct UserProfileView: View {
     private func actionStrip(_ p: PublicProfile) -> some View {
         HStack(spacing: 8) {
             actionBtn(symbol: "bubble.left", label: "Написать", tint: SocPalette.link) {
-                // TODO: cross-domain — startDirect(\(p.username))
+                openDirect()
             }
             actionBtn(symbol: p.isMutedByMe == true ? "bell" : "bell.slash",
                       label: p.isMutedByMe == true ? "Включить" : "Заглушить",
@@ -303,7 +368,7 @@ struct UserProfileView: View {
                     HStack(spacing: 10) {
                         ForEach(stories) { s in
                             Button {
-                                // TODO: cross-domain — открыть истории /stories/u/\(p.username)
+                                openStories()
                             } label: {
                                 storyThumb(thumb: s.thumbURL, ring: s.kind.socRingColor,
                                            ringWidth: 2, isVideo: s.isVideo,
@@ -334,15 +399,10 @@ struct UserProfileView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(archive) { s in
-                                Button {
-                                    // TODO: cross-domain — открыть архивную историю в StoryViewer
-                                } label: {
-                                    storyThumb(thumb: s.thumbURL, ring: s.kind.socRingColor.opacity(0.4),
-                                               ringWidth: 1.5, isVideo: s.isVideo,
-                                               caption: s.caption,
-                                               badge: s.createdAt?.socAgoShort)
-                                }
-                                .buttonStyle(.plain)
+                                storyThumb(thumb: s.thumbURL, ring: s.kind.socRingColor.opacity(0.4),
+                                           ringWidth: 1.5, isVideo: s.isVideo,
+                                           caption: s.caption,
+                                           badge: s.createdAt?.socAgoShort)
                             }
                         }
                         .padding(.horizontal, 14)
@@ -411,8 +471,8 @@ struct UserProfileView: View {
             section(title: "КАНАЛЫ", right: "\(total) подписчиков") {
                 VStack(spacing: 0) {
                     ForEach(Array(p.channels.enumerated()), id: \.element.id) { idx, c in
-                        Button {
-                            // TODO: cross-domain — открыть канал /channels/\(c.slug)
+                        NavigationLink {
+                            ChannelView(slug: c.slug)
                         } label: {
                             HStack(spacing: 12) {
                                 channelAvatar(c)
@@ -566,4 +626,11 @@ private struct TierBannerSpec {
             return nil
         }
     }
+}
+
+/// Identifiable wrapper so a non-empty set of story bundles can drive a
+/// single `.fullScreenCover(item:)` on the public-profile screen.
+private struct StoryBundlesBox: Identifiable {
+    let id = UUID()
+    let bundles: [StoryBundle]
 }

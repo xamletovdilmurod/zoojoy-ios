@@ -225,6 +225,8 @@ private struct DiaryComposer: View {
                                && details.trimmingCharacters(in: .whitespaces).isEmpty))
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Новая запись")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

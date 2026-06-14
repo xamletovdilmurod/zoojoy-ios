@@ -170,6 +170,7 @@ struct AdminSupportThreadView: View {
                         }
                         .padding()
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .onChange(of: model.messages.count) {
                         if let last = model.messages.last {
                             withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -199,6 +200,7 @@ struct AdminSupportThreadView: View {
                 }
             }
         }
+        .dismissKeyboardOnTap()
         .navigationTitle(model.detail?.thread.user.name ?? "Обращение")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

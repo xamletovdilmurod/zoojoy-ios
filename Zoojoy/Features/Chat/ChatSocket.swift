@@ -48,6 +48,7 @@ final class ChatSocket {
     private var attempts = 0
     private var stopped = false
     private var reconnectWork: DispatchWorkItem?
+    private var pingWork: DispatchWorkItem?
 
     private var continuation: AsyncStream<Event>.Continuation?
     /// The event stream — iterate it with `for await event in socket.events`.
@@ -81,6 +82,29 @@ final class ChatSocket {
         self.task = task
         task.resume()
         receiveNext()
+        schedulePing()
+    }
+
+    /// Keepalive: an idle WS can be dropped by the OS / a proxy without a
+    /// `receive` failure ever surfacing, leaving a connected-but-dead socket
+    /// and a frozen "real-time" chat. A periodic ping keeps the connection
+    /// warm and, on failure, triggers the same reconnect path immediately —
+    /// so the chat self-heals instead of silently going stale.
+    private func schedulePing() {
+        pingWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.stopped, let task = self.task else { return }
+            task.sendPing { [weak self] error in
+                guard let self, !self.stopped else { return }
+                if error != nil {
+                    self.scheduleReconnect()
+                } else {
+                    self.schedulePing()
+                }
+            }
+        }
+        pingWork = work
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: work)
     }
 
     private func receiveNext() {
@@ -135,11 +159,20 @@ final class ChatSocket {
     }
 
     private func scheduleReconnect() {
+        pingWork?.cancel()
+        pingWork = nil
+        // A ping failure and a receive failure can both land — collapse them
+        // into a single pending reconnect so we don't open two sockets.
+        task?.cancel(with: .goingAway, reason: nil)
         task = nil
-        guard !stopped else { return }
+        guard !stopped, reconnectWork == nil else { return }
         attempts = min(attempts + 1, 4)
         let delay = min(pow(2.0, Double(attempts - 1)), 15) // 1,2,4,8,15s
-        let work = DispatchWorkItem { [weak self] in self?.openSocket() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.reconnectWork = nil
+            self.openSocket()
+        }
         reconnectWork = work
         DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: work)
     }
@@ -148,6 +181,8 @@ final class ChatSocket {
         stopped = true
         reconnectWork?.cancel()
         reconnectWork = nil
+        pingWork?.cancel()
+        pingWork = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         continuation?.finish()

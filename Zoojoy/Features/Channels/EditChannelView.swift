@@ -98,6 +98,7 @@ struct EditChannelView: View {
         }
         .navigationTitle("Редактирование")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if model.saving {
@@ -153,5 +154,6 @@ struct EditChannelView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 }

@@ -118,8 +118,10 @@ struct AdminSettingsView: View {
                         saveButton { await model.saveVersion() }
                     }
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
         }
+        .dismissKeyboardOnTap()
         .navigationTitle("Настройки сайта")
         .navigationBarTitleDisplayMode(.inline)
         .task { if !model.isReady { await model.load() } }

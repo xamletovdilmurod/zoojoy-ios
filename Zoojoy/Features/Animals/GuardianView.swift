@@ -58,6 +58,7 @@ struct GuardianView: View {
         }
         .navigationTitle("Стать куратором")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task { if model.animal == nil { await model.load() } }
         .alert("Заявка отправлена", isPresented: $model.submitted) {
             Button("OK") { dismiss() }
@@ -106,5 +107,6 @@ struct GuardianView: View {
                           model.commitment.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 }

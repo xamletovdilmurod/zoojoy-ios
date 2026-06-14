@@ -255,8 +255,8 @@ struct UserSearchView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ForEach(list) { channel in
-                        Button {
-                            // TODO: cross-domain — открыть канал /channels/\(channel.slug)
+                        NavigationLink {
+                            ChannelView(slug: channel.slug)
                         } label: {
                             ChannelSearchRow(channel: channel)
                         }
@@ -282,8 +282,8 @@ struct UserSearchView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ForEach(list) { group in
-                        Button {
-                            // TODO: cross-domain — открыть группу /conversation/\(group.id)
+                        NavigationLink {
+                            ConversationView(conversationId: group.id, seed: group)
                         } label: {
                             GroupSearchRow(group: group)
                         }

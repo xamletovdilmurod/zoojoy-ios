@@ -136,6 +136,8 @@ struct NewMissionView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
         .navigationTitle("Новая миссия")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

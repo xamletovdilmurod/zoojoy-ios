@@ -101,8 +101,10 @@ struct NewAnimalView: View {
                     default: stepPhotosAndType
                     }
                 }
+                .scrollDismissesKeyboard(.interactively)
                 footer
             }
+            .dismissKeyboardOnTap()
             .navigationTitle("Новое объявление")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

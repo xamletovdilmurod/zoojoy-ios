@@ -101,6 +101,8 @@ struct EditProfileView: View {
                                             set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.error ?? "") }
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
         .onAppear { model.seed(from: store.me) }
     }
 
@@ -171,14 +173,14 @@ struct EditProfileView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("ЦВЕТ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 colorSwatches
-                Text("ИКОНКА-УЗОР").font(.caption2.weight(.bold)).foregroundStyle(.secondary).padding(.top, 6)
-                iconSwatches
+                Text("ЭМОДЗИ-УЗОР").font(.caption2.weight(.bold)).foregroundStyle(.secondary).padding(.top, 6)
+                emojiSwatches
             }
             .padding(.vertical, 4)
         } header: {
             Text("Фон профиля")
         } footer: {
-            Text("Этот цвет и иконку увидят все, кто откроет ваш профиль.")
+            Text("Этот цвет и эмодзи-узор увидят все, кто откроет ваш профиль — узор замостит фон, как в Telegram.")
         }
     }
 
@@ -201,17 +203,18 @@ struct EditProfileView: View {
         }
     }
 
-    private var iconSwatches: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-            ForEach(ProfileBackgroundIcon.choices, id: \.self) { slug in
-                let active = model.backgroundText == slug
+    private var emojiSwatches: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
+            ForEach(ProfileBackgroundIcon.emojiChoices, id: \.self) { emoji in
+                let active = model.backgroundText == emoji
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(active ? (Color(profileHex: model.backgroundColor) ?? Color(red: 0.36, green: 0.64, blue: 0.82))
+                    .fill(active ? (Color(profileHex: model.backgroundColor) ?? profileCoral).opacity(0.22)
                                  : Color(.secondarySystemFill))
                     .frame(width: 44, height: 44)
-                    .overlay(Image(systemName: ProfileBackgroundIcon.symbol(for: slug))
-                        .foregroundStyle(active ? .white : .primary))
-                    .onTapGesture { model.backgroundText = slug }
+                    .overlay(Text(emoji).font(.system(size: 22)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(profileCoral, lineWidth: active ? 2.5 : 0))
+                    .onTapGesture { model.backgroundText = emoji }
             }
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(.secondarySystemFill))

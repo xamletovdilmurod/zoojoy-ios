@@ -104,6 +104,8 @@ struct AdminBroadcastView: View {
                 Text("Push нельзя отозвать после отправки.")
             }
         }
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
         .navigationTitle("Рассылка")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Отправить рассылку?", isPresented: $confirm, titleVisibility: .visible) {

@@ -74,8 +74,10 @@ struct NewChannelView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Новый канал")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if model.saving {

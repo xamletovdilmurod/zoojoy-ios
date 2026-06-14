@@ -6,6 +6,10 @@ final class ShelterViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
+    @Published var startingChat = false
+    @Published var chatError: String?
+    @Published var openedConversationId: Int?
+
     let slug: String
     init(slug: String) { self.slug = slug }
 
@@ -21,6 +25,19 @@ final class ShelterViewModel: ObservableObject {
             if shelter == nil { self.error = zjErrorMessage(error) }
         }
         loading = false
+    }
+
+    func messageShelter() async {
+        guard let username = shelter?.adminUsername, !username.isEmpty else { return }
+        startingChat = true
+        chatError = nil
+        do {
+            let convo = try await ChatAPI.startDirect(username: username)
+            openedConversationId = convo.id
+        } catch {
+            chatError = zjErrorMessage(error)
+        }
+        startingChat = false
     }
 }
 
@@ -52,6 +69,20 @@ struct ShelterView: View {
             if let shelter = model.shelter {
                 ShelterDonationQRSheet(shelterId: shelter.id, name: shelter.name)
             }
+        }
+        .navigationDestination(item: Binding(
+            get: { model.openedConversationId },
+            set: { model.openedConversationId = $0 }
+        )) { conversationId in
+            ConversationView(conversationId: conversationId)
+        }
+        .alert("Не удалось открыть чат", isPresented: Binding(
+            get: { model.chatError != nil },
+            set: { if !$0 { model.chatError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.chatError ?? "")
         }
     }
 
@@ -158,8 +189,8 @@ struct ShelterView: View {
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                     ForEach(animals) { animal in
-                        // TODO: cross-domain — opens AnimalDetailView(slug: animal.slug)
-                        Button {
+                        NavigationLink {
+                            AnimalDetailView(slug: animal.slug)
                         } label: {
                             ZStack(alignment: .bottomLeading) {
                                 PetAsyncImage(url: animal.imageURL)
@@ -246,12 +277,19 @@ struct ShelterView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("СВЯЗАТЬСЯ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 if shelter.adminUsername != nil {
-                    // TODO: cross-domain — startDirectConversation + ConversationView
                     Button {
+                        Task { await model.messageShelter() }
                     } label: {
-                        Label("Написать приюту", systemImage: "message.fill")
+                        HStack {
+                            if model.startingChat {
+                                ProgressView().tint(.white)
+                            } else {
+                                Label("Написать приюту", systemImage: "message.fill")
+                            }
+                        }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(model.startingChat)
                 }
                 Button {
                     donateOpen = true

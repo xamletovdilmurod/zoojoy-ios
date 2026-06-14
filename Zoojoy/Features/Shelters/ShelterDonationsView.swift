@@ -70,6 +70,7 @@ struct ShelterDonationsView: View {
         }
         .navigationTitle("Донаты")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task { if model.response == nil { await model.load() } }
     }
 
@@ -117,6 +118,7 @@ struct ShelterDonationsView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
     }
 

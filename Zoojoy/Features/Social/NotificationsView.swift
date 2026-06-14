@@ -55,6 +55,8 @@ final class NotificationsViewModel: ObservableObject {
 struct NotificationsView: View {
     @StateObject private var model = NotificationsViewModel()
     @State private var peeked: AppNotification?
+    @State private var openConversationId: Int?
+    @State private var openProfile = false
 
     var body: some View {
         NavigationStack {
@@ -87,6 +89,12 @@ struct NotificationsView: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
+            }
+            .navigationDestination(item: $openConversationId) { id in
+                ConversationView(conversationId: id)
+            }
+            .navigationDestination(isPresented: $openProfile) {
+                ProfileView()
             }
         }
         .task { if model.page.results.isEmpty { await model.load() } }
@@ -137,13 +145,11 @@ struct NotificationsView: View {
 
     private func open(_ n: AppNotification) {
         if n.type == .chat, let convoId = n.conversationId {
-            // TODO: cross-domain — открыть чат \(convoId)
-            peeked = n
+            openConversationId = convoId
             return
         }
         if n.type == .application {
-            // TODO: cross-domain — открыть профиль / заявки
-            peeked = n
+            openProfile = true
             return
         }
         if !n.body.isEmpty { peeked = n }

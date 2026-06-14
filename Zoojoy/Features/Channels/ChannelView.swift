@@ -236,6 +236,7 @@ struct ChannelView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refreshPosts() }
 
             Divider()
@@ -265,11 +266,16 @@ struct ChannelView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(channel.isSubscribed ? Color(.systemGray) : Color(red: 0.13, green: 0.62, blue: 0.85))
             } else {
-                Text("Войти, чтобы подписаться")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+                NavigationLink {
+                    LoginView()
+                } label: {
+                    Text("Войти, чтобы подписаться")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.13, green: 0.62, blue: 0.85))
             }
         }
         .padding(.horizontal, 12)
@@ -452,6 +458,8 @@ struct EditPostSheet: View {
                         .lineLimit(4...12)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Редактировать пост")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

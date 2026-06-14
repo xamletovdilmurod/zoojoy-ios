@@ -206,6 +206,8 @@ struct ShelterStoryComposerView: View {
                     .disabled(model.busy)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Новая история")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

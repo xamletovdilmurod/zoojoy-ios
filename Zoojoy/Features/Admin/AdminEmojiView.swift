@@ -25,6 +25,7 @@ final class AdminEmojiViewModel: ObservableObject {
 /// so this screen is a read-only review of what's currently live.
 struct AdminEmojiView: View {
     @StateObject private var model = AdminEmojiViewModel()
+    @State private var adminLink: URL?
 
     private let grid = [GridItem(.adaptive(minimum: 84), spacing: 12)]
 
@@ -66,8 +67,7 @@ struct AdminEmojiView: View {
                     .padding()
 
                     Button {
-                        // TODO: cross-domain — animated-emoji upload lives in Django admin;
-                        // no mobile-API endpoint exists in lib/api/emojis.ts.
+                        adminLink = URL(string: "https://www.zoojoy.uz/admin/stickers/animatedemoji/")
                     } label: {
                         Label("Загрузить через веб-админку", systemImage: "arrow.up.forward.app")
                             .font(.footnote)
@@ -79,6 +79,7 @@ struct AdminEmojiView: View {
         }
         .navigationTitle("Эмодзи")
         .navigationBarTitleDisplayMode(.inline)
+        .inAppBrowser(url: $adminLink)
         .task { if model.emojis.isEmpty { await model.load() } }
         .refreshable { await model.load() }
     }

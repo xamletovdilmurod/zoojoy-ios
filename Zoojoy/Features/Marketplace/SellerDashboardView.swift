@@ -42,6 +42,7 @@ final class SellerDashboardViewModel: ObservableObject {
 /// Кабинет продавца — stats, quick actions, analytics chart, recent products.
 struct SellerDashboardView: View {
     @StateObject private var model = SellerDashboardViewModel()
+    @State private var showStoryComposer = false
 
     var body: some View {
         Group {
@@ -60,6 +61,9 @@ struct SellerDashboardView: View {
         .navigationTitle("Кабинет продавца")
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.dashboard == nil { await model.load() } }
+        .sheet(isPresented: $showStoryComposer) {
+            StoryComposerView { showStoryComposer = false }
+        }
     }
 
     private var notSellerState: some View {
@@ -229,15 +233,17 @@ struct SellerDashboardView: View {
                            color: Color(red: 0x10 / 255, green: 0xB9 / 255, blue: 0x81 / 255))
             }.buttonStyle(.plain)
 
-            // TODO: cross-domain — chats with buyers (owned by Chat domain).
-            Button {} label: {
+            NavigationLink {
+                ChatListView()
+            } label: {
                 ActionCard(icon: "message.fill", title: "Чаты с покупателями",
                            subtitle: s.unreadChats > 0 ? "\(s.unreadChats) непрочитанных" : "Все прочитаны",
                            color: Color(red: 0x0E / 255, green: 0xA5 / 255, blue: 0xE9 / 255))
             }.buttonStyle(.plain)
 
-            // TODO: cross-domain — publish a story (owned by Stories domain).
-            Button {} label: {
+            Button {
+                showStoryComposer = true
+            } label: {
                 ActionCard(icon: "film.fill", title: "Опубликовать историю",
                            subtitle: "24 часа · фото или видео",
                            color: Color(red: 0x7C / 255, green: 0x5C / 255, blue: 0xFC / 255))

@@ -140,46 +140,13 @@ struct CuratorRequestView: View {
 
                     if let shelter = req.shelterDetail {
                         section("Приют") {
-                            // TODO: cross-domain — open shelter detail by slug.
-                            Button {} label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "house.fill").foregroundStyle(.secondary)
-                                        .frame(width: 44, height: 44)
-                                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    Text(shelter.name).font(.system(size: 15, weight: .heavy)).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-                                }
-                                .padding(12)
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
-                            }.buttonStyle(.plain)
+                            shelterLinkCard(shelter)
                         }
                     }
 
                     if let animal = req.animalDetail {
                         section("Питомец") {
-                            // TODO: cross-domain — open animal detail by slug.
-                            Button {} label: {
-                                HStack(spacing: 12) {
-                                    Group {
-                                        if let url = animal.imageURL {
-                                            AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { animalFallback }
-                                        } else { animalFallback }
-                                    }
-                                    .frame(width: 48, height: 48)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(animal.title).font(.system(size: 15, weight: .heavy)).lineLimit(1)
-                                        Text(animal.species.uppercased()).font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-                                }
-                                .padding(12)
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
-                            }.buttonStyle(.plain)
+                            animalLinkCard(animal)
                         }
                     }
 
@@ -238,6 +205,63 @@ struct CuratorRequestView: View {
 
     private var animalFallback: some View {
         ZStack { Color(.tertiarySystemGroupedBackground); Image(systemName: "photo").foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder private func shelterLinkCard(_ shelter: CuratorShelterSummary) -> some View {
+        let row = shelterRowBody(shelter)
+        if let slug = shelter.slug, !slug.isEmpty {
+            NavigationLink { ShelterView(slug: slug) } label: { row }.buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+
+    private func shelterRowBody(_ shelter: CuratorShelterSummary) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "house.fill").foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text(shelter.name).font(.system(size: 15, weight: .heavy)).lineLimit(1)
+            Spacer(minLength: 0)
+            if let slug = shelter.slug, !slug.isEmpty {
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
+    }
+
+    @ViewBuilder private func animalLinkCard(_ animal: CuratorAnimalSummary) -> some View {
+        let row = animalRowBody(animal)
+        if !animal.slug.isEmpty {
+            NavigationLink { AnimalDetailView(slug: animal.slug) } label: { row }.buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+
+    private func animalRowBody(_ animal: CuratorAnimalSummary) -> some View {
+        HStack(spacing: 12) {
+            Group {
+                if let url = animal.imageURL {
+                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { animalFallback }
+                } else { animalFallback }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(animal.title).font(.system(size: 15, weight: .heavy)).lineLimit(1)
+                Text(animal.species.uppercased()).font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if !animal.slug.isEmpty {
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
     private func partyCard(_ party: CuratorParty) -> some View {
@@ -362,6 +386,7 @@ private struct ResolveSheet: View {
                 Spacer()
             }
             .padding(20)
+            .dismissKeyboardOnTap()
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Закрыть") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])

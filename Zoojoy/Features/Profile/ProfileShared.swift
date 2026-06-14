@@ -38,8 +38,16 @@ let profileGold = Color(red: 1.0, green: 0.84, blue: 0.04)          // #FFD60A
 // MARK: - Profile hero background
 
 /// The public-profile hero background. Solid picked colour (or the
-/// default blue gradient when none) plus an optional repeating SF-symbol
-/// watermark — mirrors the RN `<ProfileBackground>` component.
+/// default coral→violet gradient when none) plus an optional Telegram-
+/// style tiled emoji "wallpaper": the chosen emoji is stamped edge-to-
+/// edge across every corner at varied sizes, rotations and low opacity,
+/// with every other row offset half a tile so the eye reads texture
+/// rather than a grid of identical stamps. Mirrors the RN
+/// `<ProfileBackground>` component but with real emoji glyphs.
+///
+/// `iconSlug` is the value stored in `profile_background_text`. It is
+/// either a raw emoji character (new saves) or one of the legacy
+/// SF-symbol slugs (older saves) — both render as a tiled pattern.
 struct ProfileHeroBackground: View {
     var colorHex: String?
     var iconSlug: String?
@@ -49,57 +57,119 @@ struct ProfileHeroBackground: View {
             return LinearGradient(colors: [c.opacity(0.92), c],
                                   startPoint: .topLeading, endPoint: .bottomTrailing)
         }
-        return LinearGradient(colors: [Color(red: 0.36, green: 0.64, blue: 0.82),
-                                       Color(red: 0.08, green: 0.62, blue: 0.85)],
+        return LinearGradient(colors: [profileCoralLight, profileCoral, profileViolet],
                               startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// 6 columns × 7 rows, every other row brick-offset. Tuned to look
+    /// dense and even on the 150pt hero band yet still read on the taller
+    /// 130pt editor preview.
+    private let cols = 6
+    private let rows = 7
+
     var body: some View {
-        base.overlay { watermark }
+        base
+            .overlay { pattern }
+            .overlay {
+                if colorHex?.isEmpty == false {
+                    LinearGradient(colors: [.clear, .black.opacity(0.18)],
+                                   startPoint: .center, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 
-    @ViewBuilder private var watermark: some View {
+    @ViewBuilder private var pattern: some View {
         if let slug = iconSlug, !slug.isEmpty {
+            let kind = ProfileBackgroundIcon.kind(for: slug)
             GeometryReader { geo in
-                let symbol = ProfileBackgroundIcon.symbol(for: slug)
-                let cols = max(1, Int(geo.size.width / 56))
-                let rows = max(1, Int(geo.size.height / 56)) + 1
-                VStack(spacing: 18) {
-                    ForEach(0..<rows, id: \.self) { _ in
-                        HStack(spacing: 22) {
-                            ForEach(0..<cols, id: \.self) { _ in
-                                Image(systemName: symbol)
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(.white.opacity(0.16))
-                            }
+                let cellW = geo.size.width / CGFloat(cols)
+                let cellH = geo.size.height / CGFloat(rows)
+                ZStack {
+                    ForEach(0..<rows, id: \.self) { row in
+                        ForEach(0..<cols, id: \.self) { col in
+                            let idx = row * cols + col
+                            let r = ProfileBackgroundIcon.frac(idx)
+                            let offset = row % 2 == 0 ? 0 : cellW / 2
+                            tile(kind: kind, idx: idx, r: r)
+                                .position(x: cellW * (CGFloat(col) + 0.5) + offset,
+                                          y: cellH * (CGFloat(row) + 0.5))
                         }
                     }
                 }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
+                .frame(width: geo.size.width, height: geo.size.height)
             }
+            .allowsHitTesting(false)
             .clipped()
         }
     }
+
+    @ViewBuilder
+    private func tile(kind: ProfileBackgroundIcon.Kind, idx: Int, r: Double) -> some View {
+        let size = CGFloat(20.0 + r * 16.0)                              // 20–36pt
+        let rotation = (ProfileBackgroundIcon.frac(idx + 7) - 0.5) * 44  // -22°…+22°
+        let opacity = 0.16 + ProfileBackgroundIcon.frac(idx + 13) * 0.18 // 16–34%
+        Group {
+            switch kind {
+            case .emoji(let char):
+                Text(char).font(.system(size: size))
+            case .symbol(let name):
+                Image(systemName: name)
+                    .font(.system(size: size * 0.9))
+                    .foregroundStyle(.white)
+            }
+        }
+        .rotationEffect(.degrees(rotation))
+        .opacity(opacity)
+    }
 }
 
-/// Maps the RN Feather watermark slugs to SF Symbols, with the same
-/// curated choice set used in the editor.
+/// The curated emoji set the editor offers plus the mapping for legacy
+/// SF-symbol slugs. New saves store the emoji character itself in
+/// `profile_background_text`; old saves stored a slug — both tile.
 enum ProfileBackgroundIcon {
-    /// Watermark slugs the editor offers (RN `BG_ICON_CHOICES`).
-    static let choices = ["heart", "star", "award", "compass", "feather", "sun", "moon", "zap"]
+    enum Kind {
+        case emoji(String)
+        case symbol(String)
+    }
 
-    static func symbol(for slug: String) -> String {
-        switch slug {
-        case "heart":   return "heart.fill"
-        case "star":    return "star.fill"
-        case "award":   return "rosette"
-        case "compass": return "safari.fill"
-        case "feather": return "leaf.fill"
-        case "sun":     return "sun.max.fill"
-        case "moon":    return "moon.fill"
-        case "zap":     return "bolt.fill"
-        default:        return "pawprint.fill"
-        }
+    /// Emoji the editor offers as background patterns (the value saved
+    /// is the emoji character itself). A rich, pet-flavoured spread.
+    static let emojiChoices: [String] = [
+        "🐾", "🐱", "🐶", "❤️", "🦴", "🐟", "🐰", "🐹",
+        "🐦", "🦜", "🐢", "🐝", "🦋", "🌸", "🌿", "⭐",
+        "✨", "☕️", "🍃", "🐠", "🐈", "🐕", "🦮", "🧡",
+    ]
+
+    /// Legacy SF-symbol slugs older saves may still carry.
+    private static let legacySymbols: [String: String] = [
+        "heart":   "heart.fill",
+        "star":    "star.fill",
+        "award":   "rosette",
+        "compass": "safari.fill",
+        "feather": "leaf.fill",
+        "sun":     "sun.max.fill",
+        "moon":    "moon.fill",
+        "zap":     "bolt.fill",
+    ]
+
+    /// Resolve a stored `profile_background_text` value into something
+    /// renderable: a legacy slug maps to its SF symbol, anything else is
+    /// treated as a raw emoji string.
+    static func kind(for slug: String) -> Kind {
+        if let symbol = legacySymbols[slug] { return .symbol(symbol) }
+        return .emoji(slug)
+    }
+
+    /// Stable pseudo-random in 0..<1 from a tile index — keeps the
+    /// wallpaper deterministic so it doesn't shimmer across re-renders.
+    /// Mulberry-style hash mirroring the RN `frac()` helper.
+    static func frac(_ i: Int) -> Double {
+        var h = UInt32(truncatingIfNeeded: (i + 1) &* 2_654_435_761)
+        h ^= h >> 16; h = h &* 2_246_822_507
+        h ^= h >> 13; h = h &* 3_266_489_909
+        h ^= h >> 16
+        return Double(h % 10_000) / 10_000
     }
 }
 

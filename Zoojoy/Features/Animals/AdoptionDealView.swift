@@ -399,6 +399,8 @@ private struct ConcernComposer: View {
                     .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Подать жалобу")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

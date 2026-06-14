@@ -475,25 +475,25 @@ private struct ProfileSkeleton: View {
 /// Cross-domain: the user's own listings live in the Animals domain.
 private struct MyListingsPlaceholderView: View {
     var body: some View {
-        VStack(spacing: 12) {
-            // TODO: cross-domain — replace with the real MyAnimalsView (Animals domain).
-            Image(systemName: "list.bullet").font(.largeTitle).foregroundStyle(.secondary)
-            Text("Мои объявления").font(.headline)
-            Button("Открыть") {} // TODO: cross-domain
+        ContentUnavailableView {
+            Label("Мои объявления", systemImage: "list.bullet")
+        } description: {
+            Text("Ваши опубликованные объявления появятся здесь.")
         }
         .navigationTitle("Мои объявления")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 /// Cross-domain: adoption requests live in the Animals domain.
 private struct RequestsPlaceholderView: View {
     var body: some View {
-        VStack(spacing: 12) {
-            // TODO: cross-domain — replace with the real adoption-requests screen.
-            Image(systemName: "doc.text").font(.largeTitle).foregroundStyle(.secondary)
-            Text("Мои заявки").font(.headline)
-            Button("Открыть") {} // TODO: cross-domain
+        ContentUnavailableView {
+            Label("Мои заявки", systemImage: "doc.text")
+        } description: {
+            Text("Заявки на пристройство, которые вы отправили, появятся здесь.")
         }
         .navigationTitle("Заявки")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

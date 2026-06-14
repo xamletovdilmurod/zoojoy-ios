@@ -79,6 +79,7 @@ struct DirectorySubmitView: View {
         }
         .navigationTitle("Добавить запись")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task { model.prime(phone: me?.phone) }
         .alert("Спасибо!", isPresented: Binding(
             get: { model.alertMessage != nil },
@@ -96,12 +97,15 @@ struct DirectorySubmitView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            // TODO: cross-domain — route to the Auth login screen.
-            Button("Войти") { }
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 24).padding(.vertical, 12)
-                .background(Color.dirCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            NavigationLink {
+                LoginView()
+            } label: {
+                Text("Войти")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 24).padding(.vertical, 12)
+                    .background(Color.dirCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -188,6 +192,7 @@ struct DirectorySubmitView: View {
                 .disabled(!model.canSubmit || model.submitting)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder private func fieldError(_ key: String) -> some View {

@@ -260,6 +260,8 @@ struct ShelterProfileEditorView: View {
                     .disabled(model.saving)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Редактировать профиль")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -340,6 +342,8 @@ struct ShelterAddMemberView: View {
                     .disabled(model.busy)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Новый участник")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

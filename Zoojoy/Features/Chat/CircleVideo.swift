@@ -59,6 +59,11 @@ struct CircleVideoBubble: View {
         .onTapGesture { handleTap() }
         .onAppear { download.bind(localURL: localURL, remoteURL: url) }
         .onChange(of: url) { _, new in download.bind(localURL: localURL, remoteURL: new) }
+        // Build the inline preview player from the LOCAL downloaded file
+        // the moment it's ready, so the round shows the real first frame
+        // (Telegram-style) instead of a black dot — and so an inline tap
+        // can play it in place. Never points at the remote URL.
+        .task(id: download.localURL) { preparePreview(download.localURL ?? localURL) }
         .onDisappear { teardown() }
         .fullScreenCover(isPresented: $expanded) {
             if let playableURL {
@@ -75,8 +80,11 @@ struct CircleVideoBubble: View {
     @ViewBuilder
     private var videoLayer: some View {
         if let player {
-            VideoPlayer(player: player)
-                .disabled(true)
+            // A bare AVPlayerLayer (no AVPlayerViewController chrome) so the
+            // system never paints its "unplayable" play.slash placeholder —
+            // that bogus crossed-out icon was the old VideoPlayer's failure
+            // chrome, not a real "can't play" state.
+            CirclePlayerLayerView(player: player)
                 .frame(width: size, height: size)
                 .clipShape(Circle())
         } else {
@@ -136,6 +144,24 @@ struct CircleVideoBubble: View {
         expanded = true
     }
 
+    /// Build a muted, paused inline preview player from the on-disk file so
+    /// the round shows its real first frame. Constructed from an
+    /// `AVURLAsset` (not `AVPlayer(url:)`) so the container type is inferred
+    /// from the bytes — a cache file whose extension drifted from the real
+    /// codec still loads instead of failing to a play.slash. The inline
+    /// preview never plays (tap expands to the full-screen player), so it
+    /// needs no time/end observers — it's a paused first-frame view.
+    private func preparePreview(_ url: URL?) {
+        teardown()
+        player = nil
+        guard let url, url.isFileURL || download.phase == .ready else { return }
+        let asset = AVURLAsset(url: url)
+        let item = AVPlayerItem(asset: asset)
+        let p = AVPlayer(playerItem: item)
+        p.isMuted = true
+        player = p
+    }
+
     private func teardown() {
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -143,6 +169,36 @@ struct CircleVideoBubble: View {
         endObserver = nil
         player?.pause()
         playing = false
+    }
+}
+
+// MARK: - Bare AVPlayerLayer view
+
+/// A thin `AVPlayerLayer` wrapper. Unlike SwiftUI's `VideoPlayer` (which is
+/// backed by `AVPlayerViewController` and paints a system "unplayable"
+/// `play.slash` placeholder while an item is loading or when it can't infer
+/// playability), this renders only the video frames — no chrome, no bogus
+/// can't-play icon — so a freshly-downloaded circle always shows its frames.
+struct CirclePlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> PlayerLayerView {
+        let v = PlayerLayerView()
+        v.playerLayer.player = player
+        v.playerLayer.videoGravity = .resizeAspectFill
+        v.backgroundColor = .black
+        return v
+    }
+
+    func updateUIView(_ uiView: PlayerLayerView, context: Context) {
+        if uiView.playerLayer.player !== player {
+            uiView.playerLayer.player = player
+        }
+    }
+
+    final class PlayerLayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     }
 }
 
@@ -215,7 +271,7 @@ struct ExpandedCircleVideoPlayer: View {
     private func circle(_ dim: CGFloat) -> some View {
         ZStack {
             if let player {
-                VideoPlayer(player: player).disabled(true)
+                CirclePlayerLayerView(player: player)
                     .frame(width: dim, height: dim)
                     .clipShape(Circle())
             } else {
@@ -302,7 +358,12 @@ struct ExpandedCircleVideoPlayer: View {
     private func setup() {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        let p = AVPlayer(url: url)
+        // Build from an AVURLAsset so AVFoundation infers the container from
+        // the file's bytes — a downloaded cache file whose extension drifted
+        // from the real codec (the old play.slash trigger) still plays.
+        let asset = AVURLAsset(url: url)
+        let item = AVPlayerItem(asset: asset)
+        let p = AVPlayer(playerItem: item)
         p.isMuted = false
         let interval = CMTime(seconds: 0.06, preferredTimescale: 600)
         timeObserver = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
@@ -481,8 +542,11 @@ struct CircleRecorderView: View {
             controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) {
                 camera.flip()
             }
-            .disabled(camera.isRecording || hasClip)
-            .opacity(camera.isRecording || hasClip ? 0.4 : 1)
+            // Flip stays live WHILE recording (Telegram-exact) — only the
+            // post-record review state (a clip captured, awaiting send) and
+            // an upload-in-flight disable it.
+            .disabled(hasClip || uploading || !camera.available)
+            .opacity(hasClip || uploading ? 0.4 : 1)
         }
     }
 
@@ -570,6 +634,12 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
             session.addInput(micInput)
         }
         if session.canAddOutput(output) { session.addOutput(output) }
+        // Mirror the front lens so the written file matches the preview.
+        if let connection = output.connection(with: .video),
+           connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = (position == .front)
+        }
         session.commitConfiguration()
 
         let s = session
@@ -577,10 +647,14 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
         available = true
     }
 
-    /// Flip lenses by reconfiguring the same running session (never tear
-    /// it down — matches the RN "flip via device prop only" rule).
+    /// Flip lenses by reconfiguring the SAME running session — never tear it
+    /// down (matches the RN "flip via device prop only" rule + the iOS-26
+    /// Fig-queue abort note). This works mid-recording too: an
+    /// `AVCaptureMovieFileOutput` keeps writing the in-flight file across an
+    /// input swap inside a begin/commit block, so the user can flip
+    /// front↔back WITHOUT stopping the recording (Telegram-exact).
     func flip() {
-        guard available, !isRecording else { return }
+        guard available else { return }
         let next: AVCaptureDevice.Position = position == .front ? .back : .front
         guard let newInput = Self.cameraInput(position: next) else { return }
         session.beginConfiguration()
@@ -589,8 +663,18 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
             session.addInput(newInput)
             videoInput = newInput
             position = next
-        } else if let old = videoInput {
+        } else if let old = videoInput, session.canAddInput(old) {
+            // New lens rejected — restore the previous input so the running
+            // session (and any in-flight recording) keeps a video source.
             session.addInput(old)
+        }
+        // Keep the front camera mirrored / orientation upright after the
+        // swap so the recorded file matches the preview.
+        if let connection = output.connection(with: .video) {
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = (position == .front)
+            }
         }
         session.commitConfiguration()
     }

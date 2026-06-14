@@ -291,6 +291,8 @@ struct PollEditorSheet: View {
                     Toggle("Анонимный опрос", isOn: $isAnonymous)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Опрос")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

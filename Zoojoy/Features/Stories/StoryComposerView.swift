@@ -139,6 +139,8 @@ struct StoryComposerView: View {
                     Section { Text(error).foregroundStyle(.red) }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Новая история")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

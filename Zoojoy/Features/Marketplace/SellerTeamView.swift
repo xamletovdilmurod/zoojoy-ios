@@ -83,6 +83,7 @@ struct SellerTeamView: View {
         }
         .navigationTitle("Команда магазина")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .toolbar {
             if model.errorStatus != 403 {
                 ToolbarItem(placement: .principal) {
@@ -159,6 +160,7 @@ struct SellerTeamView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Color(.systemGroupedBackground))
         .refreshable { await model.load() }
     }

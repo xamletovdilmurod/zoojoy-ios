@@ -43,6 +43,7 @@ final class NotificationDetailViewModel: ObservableObject {
 struct NotificationDetailView: View {
     @StateObject private var model: NotificationDetailViewModel
     @Environment(\.openURL) private var openURL
+    @State private var webLink: URL?
 
     init(notificationId: Int, preloaded: AppNotification? = nil) {
         _model = StateObject(wrappedValue: NotificationDetailViewModel(id: notificationId, preloaded: preloaded))
@@ -64,6 +65,7 @@ struct NotificationDetailView: View {
         }
         .navigationTitle("Уведомление")
         .navigationBarTitleDisplayMode(.inline)
+        .inAppBrowser(url: $webLink)
         .task { await model.load() }
     }
 
@@ -162,8 +164,16 @@ struct NotificationDetailView: View {
     private func handle(_ action: NotificationAction) {
         let url = action.url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !url.isEmpty else { return }
-        if url.hasPrefix("zoojoy://") || url.hasPrefix("/") {
-            // TODO: cross-domain — internal deep-link routing \(url)
+        // Internal deep-links (`zoojoy://path` or `/path`) have no native
+        // route table here yet, so open the equivalent web page in-app so
+        // the button always lands somewhere meaningful.
+        if url.hasPrefix("zoojoy://") {
+            let path = String(url.dropFirst("zoojoy://".count))
+            webLink = URL(string: "https://www.zoojoy.uz/\(path.hasPrefix("/") ? String(path.dropFirst()) : path)")
+            return
+        }
+        if url.hasPrefix("/") {
+            webLink = URL(string: "https://www.zoojoy.uz\(url)")
             return
         }
         if let external = URL(string: url) { openURL(external) }

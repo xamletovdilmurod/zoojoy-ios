@@ -1,18 +1,87 @@
 import SwiftUI
 
-/// Contacts — the user's saved contacts ("Добавлены в контакты"). The
-/// RN screen reads `users/me/saved-contacts/`, opens a 1:1 chat via
+@MainActor
+final class ContactsViewModel: ObservableObject {
+    @Published var contacts: [SavedContact] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var query = ""
+
+    @Published var startingChat = false
+    @Published var openedConversationId: Int?
+    @Published var actionError: String?
+
+    private let cacheKey = "contacts.saved"
+
+    var filtered: [SavedContact] {
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return contacts }
+        return contacts.filter {
+            let hay = "\($0.nickname ?? "") \($0.user.displayName ?? "") \($0.user.username ?? "")".lowercased()
+            return hay.contains(needle)
+        }
+    }
+
+    func load() async {
+        loading = true
+        error = nil
+        if contacts.isEmpty, let cached: [SavedContact] = ResponseCache.shared.list(for: cacheKey) {
+            contacts = cached
+        }
+        do {
+            let fresh = try await ChatAPI.listSavedContacts()
+            contacts = fresh
+            if let bytes = try? Self.cacheEncoder.encode(fresh) {
+                ResponseCache.shared.store(bytes, for: cacheKey)
+            }
+        } catch {
+            if contacts.isEmpty { self.error = zjErrorMessage(error) }
+        }
+        loading = false
+    }
+
+    func openChat(with contact: SavedContact) async {
+        guard let username = contact.user.username, !username.isEmpty else { return }
+        startingChat = true
+        actionError = nil
+        do {
+            let convo = try await ChatAPI.startDirect(username: username)
+            openedConversationId = convo.id
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+        startingChat = false
+    }
+
+    func remove(_ contact: SavedContact) async {
+        guard let username = contact.user.username, !username.isEmpty else { return }
+        let snapshot = contacts
+        contacts.removeAll { $0.id == contact.id }
+        do {
+            _ = try await SocialAPI.unsaveContact(username: username)
+        } catch {
+            contacts = snapshot
+            actionError = zjErrorMessage(error)
+        }
+    }
+
+    static let cacheEncoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+}
+
+/// Contacts — the user's saved contacts ("Добавлены в контакты").
+/// Reads `users/me/saved-contacts/`, opens a 1:1 chat via
 /// `chat/conversations/start-direct/`, and removes via `unsaveContact`.
-///
-/// Those reads/writes and the conversation route all live in the Chat /
-/// Social domains (ChatAPI / SocialAPI / ConversationView), so this view
-/// renders the layout + search but defers the data + actions to those
-/// modules as cross-domain hooks. Public entry point for the Contacts
-/// screen.
+/// Public entry point for the Contacts screen.
 struct ContactsView: View {
     @EnvironmentObject private var auth: AuthStore
-    @State private var query = ""
+    @StateObject private var model = ContactsViewModel()
     @State private var helpURL: URL?
+    @State private var showUserSearch = false
 
     private var me: User? {
         if case let .signedIn(user) = auth.phase, user.id > 0 { return user }
@@ -27,7 +96,28 @@ struct ContactsView: View {
             }
             .navigationTitle("Контакты")
             .navigationBarTitleDisplayMode(.large)
+            .dismissKeyboardOnTap()
             .inAppBrowser(url: $helpURL)
+            .sheet(isPresented: $showUserSearch, onDismiss: {
+                Task { await model.load() }
+            }) {
+                UserSearchView()
+            }
+            .navigationDestination(item: Binding(
+                get: { model.openedConversationId },
+                set: { model.openedConversationId = $0 }
+            )) { conversationId in
+                ConversationView(conversationId: conversationId)
+            }
+            .alert("Не удалось", isPresented: Binding(
+                get: { model.actionError != nil },
+                set: { if !$0 { model.actionError = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(model.actionError ?? "")
+            }
+            .task { if me != nil, model.contacts.isEmpty { await model.load() } }
         }
     }
 
@@ -35,11 +125,11 @@ struct ContactsView: View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(Color.dirWarm)
-                TextField("Поиск по имени или @username", text: $query)
+                TextField("Поиск по имени или @username", text: $model.query)
                     .font(.system(size: 14))
                     .autocorrectionDisabled()
-                if !query.isEmpty {
-                    Button { query = "" } label: {
+                if !model.query.isEmpty {
+                    Button { model.query = "" } label: {
                         Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(Color.dirWarm)
                     }
                 }
@@ -49,8 +139,7 @@ struct ContactsView: View {
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
 
             Button {
-                // TODO: cross-domain — open the user search screen
-                // (/users/search) to add a contact.
+                showUserSearch = true
             } label: {
                 HStack(spacing: 12) {
                     ZStack {
@@ -71,32 +160,69 @@ struct ContactsView: View {
 
     @ViewBuilder private var content: some View {
         if me == nil {
-            VStack(spacing: 14) {
-                Spacer()
-                DirEmptyState(
-                    icon: "person.2",
-                    title: "Войдите в аккаунт",
-                    subtitle: "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
-                )
-                communityLink
-                Spacer()
-            }
+            signedOutState
+        } else if model.contacts.isEmpty && model.loading {
+            ScrollView { SkeletonList(count: 8, style: .row).padding(.top, 8) }
+                .scrollDismissesKeyboard(.interactively)
+        } else if let error = model.error, model.contacts.isEmpty {
+            LoadFailureView(message: error) { Task { await model.load() } }
+        } else if model.filtered.isEmpty {
+            emptyState
         } else {
-            // TODO: cross-domain — load the saved-contacts list via
-            // ChatAPI.listSavedContacts(), render rows that open a DM
-            // through ChatAPI.startDirect(username:) → ConversationView,
-            // and remove via SocialAPI.unsaveContact(username:). The Chat
-            // domain owns SavedContact + ConversationView.
-            VStack(spacing: 14) {
-                Spacer()
-                DirEmptyState(
-                    icon: "person.2",
-                    title: "Здесь пока пусто",
-                    subtitle: "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
-                )
-                communityLink
-                Spacer()
+            List {
+                ForEach(model.filtered) { contact in
+                    Button {
+                        Task { await model.openChat(with: contact) }
+                    } label: {
+                        ContactRow(contact: contact)
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) {
+                            Task { await model.remove(contact) }
+                        } label: {
+                            Label("Удалить", systemImage: "trash")
+                        }
+                    }
+                }
             }
+            .listStyle(.plain)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await model.load() }
+            .overlay {
+                if model.startingChat {
+                    ProgressView().padding(20)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
+    private var signedOutState: some View {
+        VStack(spacing: 14) {
+            Spacer()
+            DirEmptyState(
+                icon: "person.2",
+                title: "Войдите в аккаунт",
+                subtitle: "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
+            )
+            communityLink
+            Spacer()
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Spacer()
+            DirEmptyState(
+                icon: "person.2",
+                title: model.query.isEmpty ? "Здесь пока пусто" : "Ничего не найдено",
+                subtitle: model.query.isEmpty
+                    ? "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
+                    : "Попробуйте другой запрос."
+            )
+            communityLink
+            Spacer()
         }
     }
 
@@ -113,5 +239,34 @@ struct ContactsView: View {
             .background(Color.dirCoral.opacity(0.10), in: Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct ContactRow: View {
+    let contact: SavedContact
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ChatAvatar(url: contact.user.avatarURL,
+                       fallback: contact.nickname ?? contact.user.name, size: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(contact.nickname ?? contact.user.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let username = contact.user.username, !username.isEmpty {
+                    Text("@\(username)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "message.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.dirCoral)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }

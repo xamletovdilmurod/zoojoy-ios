@@ -105,6 +105,7 @@ struct EditAnimalView: View {
         }
         .navigationTitle("Редактировать")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task { if model.detail == nil { await model.load() } }
         .alert("Ошибка", isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
@@ -180,5 +181,6 @@ struct EditAnimalView: View {
                 .disabled(model.busy)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 }

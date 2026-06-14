@@ -114,8 +114,8 @@ struct ShelterMessagesView: View {
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(model.filtered) { convo in
-                    // TODO: cross-domain — opens ConversationView for convo.id
-                    Button {
+                    NavigationLink {
+                        ConversationView(conversationId: convo.id)
                     } label: {
                         ShelterConversationRow(convo: convo)
                     }

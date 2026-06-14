@@ -183,8 +183,10 @@ struct ShelterAnimalEditView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(model.isNew ? "Новый питомец" : "Редактировать")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task { if !model.isNew && model.existingImages.isEmpty { await model.load() } }
         .onChange(of: model.done) { _, done in if done { dismiss() } }
         .alert("Ошибка", isPresented: Binding(

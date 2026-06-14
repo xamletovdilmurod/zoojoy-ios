@@ -20,10 +20,6 @@ struct ConversationView: View {
     @State private var profileLink: ProfileLink?
     @State private var showGroupMembers = false
     @State private var showFileImporter = false
-    /// Drives `.toolbar(.hidden, for: .tabBar)` from a state flag so the
-    /// bar reliably REAPPEARS on the chat list when this view pops — an
-    /// unconditional modifier sometimes fails to restore on back.
-    @State private var hideTabBar = false
     /// Live height of the scrolling viewport — used to decide when the
     /// newest message has scrolled off the bottom (drives the scroll-to-
     /// bottom button + the "don't yank me back" auto-scroll guard).
@@ -56,8 +52,7 @@ struct ConversationView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(hideTabBar ? .hidden : .visible, for: .tabBar)
-        .onAppear { hideTabBar = true }
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .topBarTrailing) {
@@ -81,7 +76,7 @@ struct ConversationView: View {
                 model.start(meId: nil, meUser: nil, seed: seed)
             }
         }
-        .onDisappear { model.stop(); hideTabBar = false }
+        .onDisappear { model.stop() }
         .fileImporter(isPresented: $showFileImporter,
                       allowedContentTypes: [.item],
                       allowsMultipleSelection: false) { handleFileImport($0) }
@@ -205,6 +200,7 @@ struct ConversationView: View {
                 }
             )
             .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .background(Color(.systemGroupedBackground))
             .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searchOpen { searchBar } }

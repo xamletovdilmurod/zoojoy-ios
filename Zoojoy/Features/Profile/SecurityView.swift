@@ -113,6 +113,8 @@ struct SecurityView: View {
         }
         .navigationTitle("Безопасность")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
         .onAppear { model.seed(from: store.me) }
         .alert(item: $model.alert) { item in
             Alert(title: Text(item.title),

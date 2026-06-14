@@ -236,16 +236,18 @@ struct MissionView: View {
         if mission.animalSlug != nil || mission.shelterSlug != nil {
             VStack(alignment: .leading, spacing: 8) {
                 VolSectionLabel(text: "Связано с", systemImage: "link")
-                if mission.animalSlug != nil {
-                    // TODO: cross-domain — open animal detail by slug.
-                    Button {} label: {
+                if let animalSlug = mission.animalSlug {
+                    NavigationLink {
+                        AnimalDetailView(slug: animalSlug)
+                    } label: {
                         linkedCard(icon: "pawprint.fill", tint: volCoral,
                                    text: mission.animalTitle ?? "Объявление")
                     }.buttonStyle(.plain)
                 }
-                if mission.shelterSlug != nil {
-                    // TODO: cross-domain — open shelter detail by slug.
-                    Button {} label: {
+                if let shelterSlug = mission.shelterSlug {
+                    NavigationLink {
+                        ShelterView(slug: shelterSlug)
+                    } label: {
                         linkedCard(icon: "house.fill", tint: Color(red: 0.49, green: 0.36, blue: 0.99),
                                    text: mission.shelterName ?? "Приют")
                     }.buttonStyle(.plain)
@@ -441,6 +443,7 @@ struct MissionView: View {
                 Spacer()
             }
             .padding(20)
+            .dismissKeyboardOnTap()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Закрыть") { showApply = false }

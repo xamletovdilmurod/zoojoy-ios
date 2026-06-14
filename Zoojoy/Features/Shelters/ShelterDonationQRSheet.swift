@@ -71,6 +71,8 @@ struct ShelterDonationQRSheet: View {
                 }
                 .padding()
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Поддержать приют")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

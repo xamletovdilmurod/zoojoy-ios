@@ -83,29 +83,34 @@ struct StoryViewersSheet: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(data.viewers) { viewer in
-                        // TODO: cross-domain — tap row → /u/<username>
-                        Button {
-                            // TODO: cross-domain
-                        } label: {
-                            HStack(spacing: 12) {
-                                StoryAvatar(url: viewer.avatarURL, initial: String(viewer.name.first ?? "?").uppercased(), size: 40)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(viewer.name).font(.subheadline.weight(.semibold))
-                                    Text(storyRelTime(viewer.viewedAt))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if let reaction = viewer.reaction {
-                                    Text(reaction).font(.system(size: 18))
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
+                        viewerRow(viewer)
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
+    }
+
+    @ViewBuilder
+    private func viewerRow(_ viewer: StoryViewer) -> some View {
+        let row = HStack(spacing: 12) {
+            StoryAvatar(url: viewer.avatarURL, initial: String(viewer.name.first ?? "?").uppercased(), size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(viewer.name).font(.subheadline.weight(.semibold))
+                Text(storyRelTime(viewer.viewedAt))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let reaction = viewer.reaction {
+                Text(reaction).font(.system(size: 18))
+            }
+        }
+        if viewer.username.isEmpty {
+            row
+        } else {
+            NavigationLink { UserProfileView(username: viewer.username) } label: { row }
+                .buttonStyle(.plain)
+        }
     }
 
     private func statTile(value: Int, label: String, icon: String) -> some View {

@@ -63,6 +63,7 @@ struct DirectoryCategoryView: View {
         }
         .navigationTitle(dirCategoryListTitle(model.category))
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .task { if model.entries.isEmpty { await model.load() } }
     }
 
@@ -138,6 +139,7 @@ struct DirectoryCategoryView: View {
                 .padding(16)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.load() }
         }
     }

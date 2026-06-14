@@ -163,6 +163,7 @@ struct StoryViewerView: View {
     @State private var showViewers = false
     @State private var showDeleteConfirm = false
     @State private var deleting = false
+    @State private var profileUser: StoryProfileTarget?
 
     init(bundles: [StoryBundle], initialBundleIndex: Int, peekMode: Bool = false, onClose: @escaping () -> Void) {
         _model = StateObject(wrappedValue: StoryViewerViewModel(
@@ -177,6 +178,14 @@ struct StoryViewerView: View {
     private var isMyStory: Bool {
         guard let myId, let author = model.bundle?.author else { return false }
         return myId == author.id
+    }
+
+    /// Pause playback and open the author's public profile. No-op for the
+    /// current user's own story (their profile lives in the Profile tab).
+    private func openAuthor(_ author: StoryAuthor) {
+        guard !author.username.isEmpty, author.id != myId else { return }
+        model.setPaused(true)
+        profileUser = StoryProfileTarget(username: author.username)
     }
 
     var body: some View {
@@ -202,6 +211,16 @@ struct StoryViewerView: View {
         .sheet(isPresented: $showViewers, onDismiss: { model.setPaused(false) }) {
             if let story = model.story {
                 StoryViewersSheet(storyId: story.id)
+            }
+        }
+        .sheet(item: $profileUser, onDismiss: { model.setPaused(false) }) { target in
+            NavigationStack {
+                UserProfileView(username: target.username)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Закрыть") { profileUser = nil }
+                        }
+                    }
             }
         }
         .confirmationDialog("Удалить историю?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
@@ -276,9 +295,8 @@ struct StoryViewerView: View {
 
     private func header(story: Story, bundle: StoryBundle) -> some View {
         HStack(spacing: 10) {
-            // TODO: cross-domain — tap author → public profile (/u/<username>)
             Button {
-                // TODO: cross-domain
+                openAuthor(bundle.author)
             } label: {
                 StoryAvatar(url: bundle.author.avatarURL, initial: bundle.author.initial, size: 34)
                     .overlay(Circle().stroke(.white.opacity(0.4), lineWidth: 1.5))
@@ -286,10 +304,15 @@ struct StoryViewerView: View {
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(bundle.author.name)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+                Button {
+                    openAuthor(bundle.author)
+                } label: {
+                    Text(bundle.author.name)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
                 if isMyStory {
                     Button {
                         model.setPaused(true)
@@ -497,4 +520,11 @@ private struct StoryViewerLoadingSkeleton: View {
         .shimmering()
         .accessibilityHidden(true)
     }
+}
+
+/// Identifiable wrapper so a tapped story author can drive a single
+/// `.sheet(item:)` presenting their public profile.
+private struct StoryProfileTarget: Identifiable {
+    let username: String
+    var id: String { username }
 }

@@ -7,11 +7,13 @@ final class NewCuratorRequestViewModel: ObservableObject {
     @Published var saving = false
     @Published var error: String?
 
-    /// Optional links. The RN pickers pull from cross-domain shelter /
-    /// animal APIs (out of this domain), so they're left as TODO; the
-    /// selected ids/slug would feed straight into create.
-    var shelterId: Int? = nil
-    var animalSlug: String? = nil
+    /// Optional links. Picked from the user's own animals
+    /// (`fetchMyAnimals`) and the shelter list (`listShelters`); the
+    /// selected id/slug feed straight into create.
+    @Published var shelterId: Int? = nil
+    @Published var animalSlug: String? = nil
+    @Published var animalLabel: String? = nil
+    @Published var shelterLabel: String? = nil
 
     var canSubmit: Bool { description.trimmingCharacters(in: .whitespaces).count >= 10 && !saving }
     var charCount: Int { description.trimmingCharacters(in: .whitespaces).count }
@@ -37,6 +39,8 @@ final class NewCuratorRequestViewModel: ObservableObject {
 struct NewCuratorRequestView: View {
     @StateObject private var model = NewCuratorRequestViewModel()
     @State private var createdId: Int?
+    @State private var showAnimalPicker = false
+    @State private var showShelterPicker = false
 
     var body: some View {
         ScrollView {
@@ -73,16 +77,24 @@ struct NewCuratorRequestView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     optionalLabel("Связанный питомец")
-                    // TODO: cross-domain — animal picker (fetchMyAnimals / shelter dashboard).
-                    Button {} label: { pickerRow(icon: "heart", placeholder: "Выбрать питомца") }
-                        .buttonStyle(.plain).disabled(true)
+                    Button { showAnimalPicker = true } label: {
+                        pickerRow(icon: "heart", placeholder: model.animalLabel ?? "Выбрать питомца",
+                                  selected: model.animalLabel != nil) {
+                            if model.animalSlug != nil { model.animalSlug = nil; model.animalLabel = nil }
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     optionalLabel("Связанный приют")
-                    // TODO: cross-domain — shelter picker (listShelters).
-                    Button {} label: { pickerRow(icon: "house", placeholder: "Выбрать приют") }
-                        .buttonStyle(.plain).disabled(true)
+                    Button { showShelterPicker = true } label: {
+                        pickerRow(icon: "house", placeholder: model.shelterLabel ?? "Выбрать приют",
+                                  selected: model.shelterLabel != nil) {
+                            if model.shelterId != nil { model.shelterId = nil; model.shelterLabel = nil }
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 Button {
@@ -112,10 +124,24 @@ struct NewCuratorRequestView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
         .navigationTitle("Новый запрос")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $createdId) { id in
             CuratorRequestView(id: id)
+        }
+        .sheet(isPresented: $showAnimalPicker) {
+            CuratorAnimalPicker { slug, title in
+                model.animalSlug = slug
+                model.animalLabel = title
+            }
+        }
+        .sheet(isPresented: $showShelterPicker) {
+            CuratorShelterPicker { id, name in
+                model.shelterId = id
+                model.shelterLabel = name
+            }
         }
         .alert("Ошибка", isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
@@ -134,17 +160,133 @@ struct NewCuratorRequestView: View {
         }
     }
 
-    private func pickerRow(icon: String, placeholder: String) -> some View {
+    private func pickerRow(icon: String, placeholder: String,
+                           selected: Bool = false,
+                           onClear: @escaping () -> Void = {}) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).foregroundStyle(.secondary)
+            Image(systemName: icon).foregroundStyle(selected ? volCoral : .secondary)
                 .frame(width: 36, height: 36)
                 .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Text(placeholder).font(.system(size: 14)).foregroundStyle(.secondary)
+            Text(placeholder).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? .primary : .secondary).lineLimit(1)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold)).foregroundStyle(.secondary.opacity(0.5))
+            if selected {
+                Button(action: onClear) {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold)).foregroundStyle(.secondary.opacity(0.5))
+            }
         }
         .padding(12)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? volCoral.opacity(0.3) : Color.primary.opacity(0.06), lineWidth: 1))
+    }
+}
+
+/// Picker sheet over the user's own animals. Cold load shows a skeleton;
+/// tapping a row returns (slug, title) and dismisses.
+private struct CuratorAnimalPicker: View {
+    let onPick: (String, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var animals: [Animal] = []
+    @State private var loading = true
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading && animals.isEmpty {
+                    SkeletonList(count: 6, style: .card)
+                } else if let error, animals.isEmpty {
+                    LoadFailureView(message: error) { Task { await load() } }
+                } else if animals.isEmpty {
+                    ContentUnavailableView("Нет питомцев", systemImage: "pawprint",
+                                           description: Text("У вас пока нет объявлений."))
+                } else {
+                    List(animals) { animal in
+                        Button {
+                            onPick(animal.slug, animal.title); dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                PetAsyncImage(url: animal.imageURL, species: animal.species)
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Text(animal.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary)
+                                Spacer()
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Выбрать питомца")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Закрыть") { dismiss() } } }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        loading = true; error = nil
+        do { animals = try await AnimalsAPI.fetchMyAnimals().results }
+        catch { if animals.isEmpty { self.error = zjErrorMessage(error) } }
+        loading = false
+    }
+}
+
+/// Picker sheet over the shelter directory. Cold load shows a skeleton;
+/// tapping a row returns (id, name) and dismisses.
+private struct CuratorShelterPicker: View {
+    let onPick: (Int, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var shelters: [Shelter] = []
+    @State private var loading = true
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading && shelters.isEmpty {
+                    SkeletonList(count: 6, style: .row)
+                } else if let error, shelters.isEmpty {
+                    LoadFailureView(message: error) { Task { await load() } }
+                } else if shelters.isEmpty {
+                    ContentUnavailableView("Нет приютов", systemImage: "house")
+                } else {
+                    List(shelters) { shelter in
+                        Button {
+                            onPick(shelter.id, shelter.name); dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "house.fill").foregroundStyle(volCoral)
+                                    .frame(width: 40, height: 40)
+                                    .background(volCoral.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(shelter.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary)
+                                    if !shelter.city.isEmpty {
+                                        Text(shelter.city).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Выбрать приют")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Закрыть") { dismiss() } } }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        loading = true; error = nil
+        do { shelters = try await SheltersAPI.listShelters() }
+        catch { if shelters.isEmpty { self.error = zjErrorMessage(error) } }
+        loading = false
     }
 }

@@ -86,15 +86,54 @@ struct ChatComposer: View {
 
     // MARK: - Composer row (idle)
 
+    /// Telegram iOS layout: a single rounded pill holding [emoji · text ·
+    /// attach], with the morphing mic⇄send circle as a separate control to
+    /// the right of the pill. A standalone circle-video button sits between
+    /// the pill and the mic while the field is empty (this app's extra
+    /// feature; it collapses away the moment text is typed so the send
+    /// circle slots in cleanly).
     private var composerRow: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            attachButton
+        HStack(alignment: .bottom, spacing: 6) {
             inputPill
             if !hasText { circleButton }
             actionButton
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    /// Emoji + attach live INSIDE the pill at its two edges, Telegram-exact.
+    private var inputPill: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            emojiButton
+            TextField(editing ? "Измени сообщение…" : "Сообщение",
+                      text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...6)
+                .font(.body)
+                .padding(.vertical, 9)
+                .onChange(of: draft) { _, _ in onTyping() }
+            attachButton
+        }
+        .padding(.horizontal, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 21, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 21, style: .continuous)
+                .stroke(Color(.separator).opacity(0.22), lineWidth: 0.5)
+        )
+    }
+
+    private var emojiButton: some View {
+        Button { showEmoji = true } label: {
+            Image(systemName: "face.smiling")
+                .font(.system(size: 22))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 38)
+        }
+        .buttonStyle(.plain)
     }
 
     private var attachButton: some View {
@@ -106,49 +145,19 @@ struct ChatComposer: View {
             Button { onOpenCircle() } label: { Label("Кружок", systemImage: "video.circle") }
         } label: {
             Image(systemName: "paperclip")
-                .font(.system(size: 22))
+                .font(.system(size: 21))
                 .foregroundStyle(.secondary)
                 .frame(width: 34, height: 38)
                 .rotationEffect(.degrees(-45))
         }
     }
 
-    private var inputPill: some View {
-        HStack(alignment: .bottom, spacing: 4) {
-            TextField(editing ? "Измени сообщение…" : "Сообщение",
-                      text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...6)
-                .font(.body)
-                .padding(.leading, 14)
-                .padding(.vertical, 8)
-                .onChange(of: draft) { _, _ in onTyping() }
-            Button {
-                showEmoji = true
-            } label: {
-                Image(systemName: "face.smiling")
-                    .font(.system(size: 21))
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 10)
-                    .padding(.bottom, 7)
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(.secondarySystemBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color(.separator).opacity(0.25), lineWidth: 0.5)
-        )
-    }
-
     private var circleButton: some View {
         Button { onOpenCircle() } label: {
             Image(systemName: "video.circle")
-                .font(.system(size: 27))
+                .font(.system(size: 28))
                 .foregroundStyle(.pink)
-                .frame(width: 38, height: 38)
+                .frame(width: 40, height: 40)
         }
         .buttonStyle(.plain)
         .transition(.scale.combined(with: .opacity))
@@ -161,7 +170,7 @@ struct ChatComposer: View {
         if hasText {
             Button { onSendText() } label: {
                 ZStack {
-                    Circle().fill(Color.pink).frame(width: 38, height: 38)
+                    Circle().fill(Color.pink).frame(width: 40, height: 40)
                     Image(systemName: "arrow.up")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.white)
@@ -181,12 +190,12 @@ struct ChatComposer: View {
         Image(systemName: "mic.fill")
             .font(.system(size: 21))
             .foregroundStyle(.pink)
-            .frame(width: 38, height: 38)
+            .frame(width: 40, height: 40)
             .scaleEffect(holdActive ? 1.35 : 1)
             .background(
                 Circle()
                     .fill(Color.pink.opacity(holdActive ? 0.18 : 0))
-                    .frame(width: 54, height: 54)
+                    .frame(width: 56, height: 56)
             )
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holdActive)
             .gesture(

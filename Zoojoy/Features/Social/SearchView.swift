@@ -81,8 +81,8 @@ struct SearchView: View {
                     if !model.results.shelters.isEmpty {
                         Section("Приюты") {
                             ForEach(model.results.shelters) { s in
-                                Button {
-                                    // TODO: cross-domain — открыть приют /shelters/\(s.slug)
+                                NavigationLink {
+                                    ShelterView(slug: s.slug)
                                 } label: {
                                     SocResultRow(logoURL: s.logoURL, symbol: "house.fill",
                                                  title: s.name, subtitle: s.city)
@@ -94,8 +94,8 @@ struct SearchView: View {
                     if !model.results.listings.isEmpty {
                         Section("Справочник") {
                             ForEach(model.results.listings) { l in
-                                Button {
-                                    // TODO: cross-domain — открыть запись /directory/entry/\(l.slug)
+                                NavigationLink {
+                                    DirectoryEntryView(slug: l.slug)
                                 } label: {
                                     SocResultRow(
                                         logoURL: l.logoURL, symbol: "mappin.and.ellipse",

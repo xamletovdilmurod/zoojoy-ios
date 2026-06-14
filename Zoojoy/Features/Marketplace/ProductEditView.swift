@@ -227,9 +227,11 @@ struct ProductEditView: View {
             }
             .padding(20)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Color(.systemGroupedBackground))
         .navigationTitle(model.navTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .dismissKeyboardOnTap()
         .onChange(of: model.pickerItems) { _, items in
             if !items.isEmpty { Task { await model.loadPicked() } }
         }

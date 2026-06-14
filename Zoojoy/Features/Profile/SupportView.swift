@@ -74,6 +74,17 @@ struct SupportView: View {
         }
         .navigationTitle("Поддержка Zoojoy")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Image("iconsupport")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 30, height: 30)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityLabel("Поддержка Zoojoy")
+            }
+        }
+        .dismissKeyboardOnTap()
         .task { await model.startPolling() }
         .onDisappear { model.stopPolling() }
         .alert("Ошибка", isPresented: .init(get: { model.error != nil },
@@ -107,6 +118,7 @@ struct SupportView: View {
                     .padding(14)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.messages.count) {
                 if let last = model.messages.last {
                     withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }

@@ -165,6 +165,8 @@ private struct RejectNoteSheet: View {
                         .lineLimit(3...8)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Отклонить запрос")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

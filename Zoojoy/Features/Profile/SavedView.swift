@@ -144,14 +144,16 @@ struct SavedView: View {
     private var savedGridSkeleton: some View {
         LazyVGrid(columns: columns, spacing: 10) {
             ForEach(0..<6, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 8) {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                VStack(alignment: .leading, spacing: 6) {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(profileSkeletonFill)
-                        .aspectRatio(1, contentMode: .fit)
-                        .frame(maxWidth: .infinity)
-                    SkeletonBar(width: 110, height: 13)
-                    SkeletonBar(width: 70, height: 10)
+                        .frame(height: 124)
+                    SkeletonBar(width: 100, height: 11)
+                    SkeletonBar(width: 60, height: 9)
                 }
+                .padding(8)
+                .background(Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
         .shimmering()
@@ -193,30 +195,35 @@ private struct SavedTile: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .bottomLeading) {
                 PetAsyncImage(url: animal.imageURL, species: animal.species)
-                    .aspectRatio(1, contentMode: .fill)
+                    .aspectRatio(4 / 3, contentMode: .fill)
                     .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .frame(height: 124)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 Text(tintLabel)
-                    .font(.system(size: 9, weight: .black)).tracking(0.4)
+                    .font(.system(size: 8.5, weight: .black)).tracking(0.3)
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
                     .background(tint, in: Capsule())
-                    .padding(8)
+                    .padding(7)
             }
             .overlay(alignment: .topTrailing) {
                 Image(systemName: "heart.fill")
-                    .font(.caption2).foregroundStyle(.white)
-                    .padding(6)
+                    .font(.system(size: 10)).foregroundStyle(.white)
+                    .padding(5)
                     .background(.black.opacity(0.45), in: Circle())
-                    .padding(8)
+                    .padding(7)
             }
-            Text(animal.title).font(.subheadline.weight(.heavy)).lineLimit(1)
+            Text(animal.title).font(.caption.weight(.heavy)).lineLimit(1)
             Text((animal.city.isEmpty ? "—" : animal.city) + (animal.breed.isEmpty ? "" : " · \(animal.breed)"))
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
+        .padding(8)
+        .background(Color(.secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 

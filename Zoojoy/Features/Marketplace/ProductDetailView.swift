@@ -139,15 +139,7 @@ struct ProductDetailView: View {
             get: { model.openedConversationId },
             set: { model.openedConversationId = $0 }
         )) { conversationId in
-            // TODO: cross-domain — open the chat conversation owned by the
-            // Chat domain. Placeholder until that screen exposes an entry
-            // type usable here.
-            VStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.bubble.right")
-                    .font(.largeTitle).foregroundStyle(Color.mktCoral)
-                Text("Чат #\(conversationId)").font(.headline)
-                Text("Открытие диалога с продавцом").font(.subheadline).foregroundStyle(.secondary)
-            }
+            ConversationView(conversationId: conversationId)
         }
     }
 
@@ -238,14 +230,17 @@ struct ProductDetailView: View {
             }
             .disabled(model.startingChat)
         } else if currentUserId == nil {
-            // TODO: cross-domain — route to the Auth login screen.
-            Text("Войдите, чтобы написать продавцу")
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(Color.mktCoral.opacity(0.4),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .foregroundStyle(.white)
+            NavigationLink {
+                LoginView()
+            } label: {
+                Label("Войдите, чтобы написать продавцу", systemImage: "person.crop.circle")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(Color.mktCoral,
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .foregroundStyle(.white)
+            }
         }
     }
 }

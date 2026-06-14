@@ -222,6 +222,8 @@ private struct CreatePackSheet: View {
                         .onChange(of: emoji) { if emoji.count > 8 { emoji = String(emoji.prefix(8)) } }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle("Новый стикерпак")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

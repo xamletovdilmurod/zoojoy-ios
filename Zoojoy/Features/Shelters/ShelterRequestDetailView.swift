@@ -9,7 +9,22 @@ final class ShelterRequestDetailViewModel: ObservableObject {
     @Published var busy = false
     @Published var error: String?
 
+    @Published var startingChat = false
+    @Published var openedConversationId: Int?
+
     init(id: Int) { self.id = id }
+
+    func messageRequester() async {
+        guard let username = request?.requester.username, !username.isEmpty else { return }
+        startingChat = true
+        do {
+            let convo = try await ChatAPI.startDirect(username: username)
+            openedConversationId = convo.id
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        startingChat = false
+    }
 
     func load() async {
         loading = true
@@ -121,14 +136,17 @@ struct ShelterRequestDetailView: View {
             }
 
             Section("Животное") {
-                // TODO: cross-domain — opens AnimalDetailView(slug: request.animal.slug)
-                HStack(spacing: 12) {
-                    PetAsyncImage(url: request.animal.imageURL)
-                        .frame(width: 56, height: 56)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(request.animal.title).font(.subheadline.weight(.semibold))
-                        Text(request.animal.speciesLabel).font(.caption).foregroundStyle(.secondary)
+                NavigationLink {
+                    AnimalDetailView(slug: request.animal.slug)
+                } label: {
+                    HStack(spacing: 12) {
+                        PetAsyncImage(url: request.animal.imageURL)
+                            .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(request.animal.title).font(.subheadline.weight(.semibold))
+                            Text(request.animal.speciesLabel).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -178,14 +196,27 @@ struct ShelterRequestDetailView: View {
             }
 
             Section {
-                // TODO: cross-domain — startDirectConversation + ConversationView
                 Button {
+                    Task { await model.messageRequester() }
                 } label: {
-                    Label("Открыть чат с усыновителем", systemImage: "message.fill")
-                        .frame(maxWidth: .infinity)
+                    HStack {
+                        if model.startingChat {
+                            ProgressView()
+                        } else {
+                            Label("Открыть чат с усыновителем", systemImage: "message.fill")
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(model.startingChat)
             }
+        }
+        .navigationDestination(item: Binding(
+            get: { model.openedConversationId },
+            set: { model.openedConversationId = $0 }
+        )) { conversationId in
+            ConversationView(conversationId: conversationId)
         }
         .confirmationDialog("Отклонить заявку?", isPresented: $confirmDecline, titleVisibility: .visible) {
             Button("Отклонить", role: .destructive) { Task { await model.respond("decline") } }

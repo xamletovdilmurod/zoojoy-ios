@@ -187,8 +187,10 @@ private struct CatalogFilterSheet: View {
                     TextField("Ташкент · Самарканд…", text: $model.city)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Фильтры")
             .navigationBarTitleDisplayMode(.inline)
+            .dismissKeyboardOnTap()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Сбросить все") { model.clearAll() }

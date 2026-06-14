@@ -172,6 +172,8 @@ private struct ReportActionSheet: View {
                     .padding(.vertical, 2)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .disabled(model.acting)
             .navigationTitle("Жалоба")
             .navigationBarTitleDisplayMode(.inline)

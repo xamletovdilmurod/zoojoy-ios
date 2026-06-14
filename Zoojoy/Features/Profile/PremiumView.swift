@@ -67,6 +67,8 @@ struct PremiumView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Premium-доступ")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .dismissKeyboardOnTap()
         .task { await model.load() }
         .alert(item: $model.alert) { item in
             Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
