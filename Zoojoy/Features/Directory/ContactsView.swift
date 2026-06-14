@@ -58,7 +58,7 @@ final class ContactsViewModel: ObservableObject {
         let snapshot = contacts
         contacts.removeAll { $0.id == contact.id }
         do {
-            _ = try await SocialAPI.unsaveContact(username: username)
+            _ = try await UsersAPI.unsaveContact(username: username)
         } catch {
             contacts = snapshot
             actionError = zjErrorMessage(error)
