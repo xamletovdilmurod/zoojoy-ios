@@ -21,6 +21,9 @@ final class AuthStore: ObservableObject {
     private let api = APIClient.shared
     private let tokens = TokenStore.shared
 
+    /// Cache key for the cached /users/me/ payload (instant-boot profile).
+    static let meCacheKey = "user.me"
+
     func bootstrap() async {
         // Wire the "refresh token is dead" hook so a 401 from the
         // refresh endpoint bounces the user to the login screen.
@@ -32,17 +35,29 @@ final class AuthStore: ObservableObject {
             phase = .signedOut
             return
         }
-        // Validate the session by fetching the profile. A transient
-        // network failure keeps us signed in with a placeholder user.
+        // Instant boot: paint the cached profile (name + avatar) immediately
+        // so the header / profile aren't blank while we re-validate.
+        if let cached: User = ResponseCache.shared.object(for: Self.meCacheKey) {
+            phase = .signedIn(cached)
+        }
+        // Validate the session, and cache the raw bytes for the next cold launch.
         do {
-            let me: User = try await api.request("users/me/")
-            phase = .signedIn(me)
+            let data = try await api.requestData("users/me/")
+            ResponseCache.shared.store(data, for: Self.meCacheKey)
+            if let me: User = APIClient.decodeObject(data) {
+                phase = .signedIn(me)
+            }
         } catch {
-            // If the refresh token was rejected, the APIClient's
-            // onAuthFailed hook has already cleared the Keychain — that's
-            // a genuine sign-out. Otherwise it's a transient/offline
-            // failure: trust the stored token and refresh on next call.
-            phase = tokens.isLoggedIn ? .signedIn(User(id: -1)) : .signedOut
+            // A rejected refresh token already cleared the Keychain (real
+            // sign-out). Otherwise keep whatever we already showed (cached
+            // user, or a placeholder so the signed-in shell still loads).
+            if !tokens.isLoggedIn {
+                phase = .signedOut
+            } else if case .signedIn = phase {
+                // keep the cached user already on screen
+            } else {
+                phase = .signedIn(User(id: -1))
+            }
         }
     }
 

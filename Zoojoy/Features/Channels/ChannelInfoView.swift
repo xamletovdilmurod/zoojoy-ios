@@ -87,7 +87,7 @@ struct ChannelInfoView: View {
             .listRowBackground(Color.clear)
 
             Section("Поделиться") {
-                ShareLink(item: URL(string: channel.shareURL) ?? URL(string: "https://www.zoojoy.uz")!,
+                ShareLink(item: channel.shareURL,
                           message: Text("\(channel.title) — Zoojoy")) {
                     HStack {
                         Text(channel.shareURL)

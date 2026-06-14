@@ -134,7 +134,8 @@ final class StoryViewerViewModel: ObservableObject {
     }
 
     func removeCurrentAfterDelete() {
-        guard bundles.indices.contains(bundleIndex) else { onFinished?(); return }
+        guard bundles.indices.contains(bundleIndex),
+              bundles[bundleIndex].stories.indices.contains(storyIndex) else { onFinished?(); return }
         bundles[bundleIndex].stories.remove(at: storyIndex)
         if bundles[bundleIndex].stories.isEmpty {
             onFinished?()

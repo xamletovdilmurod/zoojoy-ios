@@ -106,12 +106,13 @@ struct PawsView: View {
     }
 
     private func tierGradient(_ tier: PawsTier) -> [Color] {
+        func hex(_ s: String) -> Color { Color(profileHex: s) ?? .gray }
         switch tier {
-        case .newcomer: return [Color(profileHex: "#A89B8E")!, Color(profileHex: "#8B7E74")!]
-        case .bronze:   return [Color(profileHex: "#D9A45A")!, Color(profileHex: "#B07900")!]
-        case .silver:   return [Color(profileHex: "#A8B5C0")!, Color(profileHex: "#7C8B95")!]
-        case .gold:     return [Color(profileHex: "#FFD45A")!, Color(profileHex: "#FFB300")!]
-        case .platinum: return [Color(profileHex: "#C8B4E0")!, Color(profileHex: "#7C5CFC")!]
+        case .newcomer: return [hex("#A89B8E"), hex("#8B7E74")]
+        case .bronze:   return [hex("#D9A45A"), hex("#B07900")]
+        case .silver:   return [hex("#A8B5C0"), hex("#7C8B95")]
+        case .gold:     return [hex("#FFD45A"), hex("#FFB300")]
+        case .platinum: return [hex("#C8B4E0"), hex("#7C5CFC")]
         }
     }
 

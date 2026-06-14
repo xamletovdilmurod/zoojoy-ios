@@ -44,6 +44,15 @@ struct ProfileView: View {
     private var isPremium: Bool { me?.isPremiumActive == true }
     private var canSeePremiumUpsell: Bool { me?.isStaff == true || me?.isSuperuser == true }
 
+    /// Builds the referral invite URL with the code safely percent-encoded
+    /// as a query item, so a code with reserved characters can never make
+    /// `URL(string:)` return nil (which a force-unwrap would have crashed on).
+    static func referralURL(code: String) -> URL? {
+        var components = URLComponents(string: "https://www.zoojoy.uz/accounts/register/")
+        components?.queryItems = [URLQueryItem(name: "ref", value: code)]
+        return components?.url
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -61,7 +70,7 @@ struct ProfileView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let code = me?.referralCode, !code.isEmpty,
-                   let url = URL(string: "https://www.zoojoy.uz/accounts/register/?ref=\(code)") {
+                   let url = Self.referralURL(code: code) {
                     ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: url,
                                   message: Text("Присоединяйтесь к Zoojoy — находите питомцев и помогайте приютам.")) {
@@ -339,12 +348,14 @@ struct ProfileView: View {
                 Text("zoojoy.uz/…?ref=\(code)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                ShareLink(item: URL(string: "https://www.zoojoy.uz/accounts/register/?ref=\(code)")!) {
-                    Label("Поделиться", systemImage: "square.and.arrow.up")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(profileCoral, in: Capsule())
+                if let url = Self.referralURL(code: code) {
+                    ShareLink(item: url) {
+                        Label("Поделиться", systemImage: "square.and.arrow.up")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(profileCoral, in: Capsule())
+                    }
                 }
             }
             .padding(10)

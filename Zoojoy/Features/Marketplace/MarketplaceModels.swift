@@ -92,7 +92,7 @@ struct ProductDetail: Codable, Identifiable, Equatable {
     var description: String = ""
     var status: String = ""
     var viewsCount: Int = 0
-    var images: [ProductImage] = []
+    @MktLossyArray var images: [ProductImage]
     var seller: SellerDetail = .init(id: 0)
 
     /// Photo URLs in display order, falling back to the primary image.
@@ -120,7 +120,7 @@ struct MyProduct: Codable, Identifiable, Equatable {
     var viewsCount: Int = 0
     var createdAt: Date? = nil
     var updatedAt: Date? = nil
-    var images: [ProductImage] = []
+    @MktLossyArray var images: [ProductImage]
 }
 
 // MARK: - Role applications
@@ -169,7 +169,7 @@ struct SellerStats: Codable, Equatable {
 struct SellerDashboard: Codable, Equatable {
     var seller: SellerDetail = .init(id: 0)
     var stats: SellerStats = .init()
-    var recentProducts: [ProductCard] = []
+    @MktLossyArray var recentProducts: [ProductCard]
 }
 
 struct MktChartItem: Codable, Identifiable, Equatable {
@@ -179,7 +179,7 @@ struct MktChartItem: Codable, Identifiable, Equatable {
 }
 
 struct SellerAnalytics: Codable, Equatable {
-    var topProducts: [MktChartItem] = []
+    @MktLossyArray var topProducts: [MktChartItem]
     var totals: Totals = .init()
 
     struct Totals: Codable, Equatable {
@@ -205,12 +205,59 @@ struct TeamMember: Codable, Identifiable, Equatable {
     var initial: String { displayName.first.map(String.init)?.uppercased() ?? "?" }
 }
 
+// MARK: - Lenient array decoding
+
+/// Decodes an array element-by-element, skipping rows that fail to decode
+/// instead of throwing the whole container away. Used for product/seller
+/// lists that arrive embedded inside an object envelope (`{results:[…]}`,
+/// `{products:[…]}`, dashboard `recent_products`, etc.) where the
+/// `requestListCached` row-tolerance doesn't reach — so a single malformed
+/// row can never blank an entire screen. Mirrors the top-level list
+/// tolerance in `APIClient.decodeList`.
+@propertyWrapper
+struct MktLossyArray<Element: Codable & Equatable>: Codable, Equatable {
+    var wrappedValue: [Element]
+
+    init(wrappedValue: [Element] = []) { self.wrappedValue = wrappedValue }
+
+    init(from decoder: Decoder) throws {
+        guard var container = try? decoder.unkeyedContainer() else {
+            wrappedValue = []
+            return
+        }
+        var rows: [Element] = []
+        rows.reserveCapacity(container.count ?? 0)
+        while !container.isAtEnd {
+            if let row = try? container.decode(Element.self) {
+                rows.append(row)
+            } else {
+                // Step over the un-decodable row so the loop can advance.
+                _ = try? container.decode(MktAnyDecodable.self)
+            }
+        }
+        wrappedValue = rows
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try wrappedValue.encode(to: encoder)
+    }
+}
+
+/// Throwaway value that consumes any single JSON element so a lossy
+/// unkeyed container can advance past a row it couldn't decode.
+private struct MktAnyDecodable: Decodable {
+    init(from decoder: Decoder) throws {
+        _ = try? decoder.singleValueContainer()
+    }
+}
+
 // MARK: - List response
 
 /// `listProducts` returns a custom page shape (NOT the DRF `Paginated`):
-/// `{ results, page, per_page, total, has_more }`.
+/// `{ results, page, per_page, total, has_more }`. `results` decodes
+/// leniently so one bad product row can't sink the whole page envelope.
 struct ProductPage: Codable, Equatable {
-    var results: [ProductCard] = []
+    @MktLossyArray var results: [ProductCard]
     var page: Int = 1
     var perPage: Int = 0
     var total: Int = 0

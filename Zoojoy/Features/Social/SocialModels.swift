@@ -64,6 +64,34 @@ enum SocialDecode {
         if let s = try? c.decode(String.self, forKey: key), let i = Int(s) { return i }
         return 0
     }
+
+    /// Decode an embedded array per-row, skipping any element that fails
+    /// to decode rather than nuking the whole list when one row is bad —
+    /// the same per-row tolerance `APIClient.requestListCached` gives the
+    /// top-level list endpoints. Missing/garbage key yields `[]`.
+    static func rows<T: Decodable, K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> [T] {
+        guard var unkeyed = try? c.nestedUnkeyedContainer(forKey: key) else { return [] }
+        var out: [T] = []
+        if let count = unkeyed.count { out.reserveCapacity(count) }
+        while !unkeyed.isAtEnd {
+            if let row = try? unkeyed.decode(T.self) {
+                out.append(row)
+            } else {
+                // Skip the bad row: consume one element so the cursor advances.
+                _ = try? unkeyed.decode(SocJSONValue.self)
+            }
+        }
+        return out
+    }
+
+    /// Optional variant of `rows`: returns `nil` when the key is absent or
+    /// explicitly `null` (so callers can distinguish "field omitted" from
+    /// "present but empty"), otherwise the per-row-tolerant array.
+    static func optRows<T: Decodable, K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> [T]? {
+        guard c.contains(key) else { return nil }
+        if (try? c.decodeNil(forKey: key)) == true { return nil }
+        return rows(c, key)
+    }
 }
 
 /// One inbox row (RN `Notification`). `data` is a free-form bag the
@@ -137,7 +165,7 @@ struct NotificationPage: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        results = (try? c.decode([AppNotification].self, forKey: .results)) ?? []
+        results = SocialDecode.rows(c, .results)
         page = (try? c.decode(Int.self, forKey: .page)) ?? 1
         perPage = (try? c.decode(Int.self, forKey: .perPage)) ?? 20
         total = (try? c.decode(Int.self, forKey: .total)) ?? 0
@@ -231,8 +259,8 @@ struct SearchResults: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        shelters = (try? c.decode([SocShelterHit].self, forKey: .shelters)) ?? []
-        listings = (try? c.decode([SocDirectoryHit].self, forKey: .listings)) ?? []
+        shelters = SocialDecode.rows(c, .shelters)
+        listings = SocialDecode.rows(c, .listings)
     }
 }
 
@@ -406,9 +434,9 @@ struct PublicProfile: Codable, Identifiable, Equatable {
         lastSeen = (try? c.decodeIfPresent(Date.self, forKey: .lastSeen)) ?? nil
         referralsCount = (try? c.decode(Int.self, forKey: .referralsCount)) ?? 0
         listingsCount = (try? c.decode(Int.self, forKey: .listingsCount)) ?? 0
-        channels = (try? c.decode([PublicChannelSummary].self, forKey: .channels)) ?? []
-        stories = (try? c.decodeIfPresent([SocProfileStory].self, forKey: .stories)) ?? nil
-        pastStories = (try? c.decodeIfPresent([SocArchiveStory].self, forKey: .pastStories)) ?? nil
+        channels = SocialDecode.rows(c, .channels)
+        stories = SocialDecode.optRows(c, .stories)
+        pastStories = SocialDecode.optRows(c, .pastStories)
         isMutedByMe = (try? c.decodeIfPresent(Bool.self, forKey: .isMutedByMe)) ?? nil
         isSavedByMe = (try? c.decodeIfPresent(Bool.self, forKey: .isSavedByMe)) ?? nil
         isBlockedByMe = (try? c.decodeIfPresent(Bool.self, forKey: .isBlockedByMe)) ?? nil

@@ -265,32 +265,41 @@ struct ConversationView: View {
 
     // MARK: - Pinned-message banner
 
+    /// Compact, Telegram-style pinned bar: a single fixed-height capsule
+    /// directly under the header showing ONLY the current pin's short
+    /// preview (sender/title + one truncated line), a pin icon, and "i/N"
+    /// when several are pinned. Tapping scrolls to the pin and cycles to
+    /// the next. It never renders the conversation body and never grows.
     @ViewBuilder
     private var pinnedBanner: some View {
         if let pin = model.currentPin {
             let total = model.pins.count
             Button { model.tapPinnedBanner() } label: {
                 HStack(spacing: 10) {
-                    Rectangle().fill(Color.pink).frame(width: 3).clipShape(Capsule())
+                    Rectangle().fill(Color.pink).frame(width: 3, height: 30).clipShape(Capsule())
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(total > 1
-                             ? "Закреплённые · \(min(model.pinCycleIdx, total - 1) + 1) из \(total)"
-                             : "Закреплённое сообщение")
-                            .font(.caption2.weight(.black))
+                        Text(pinTitle(for: pin, total: total))
+                            .font(.caption2.weight(.bold))
                             .foregroundStyle(.pink)
-                            .textCase(.uppercase)
+                            .lineLimit(1)
                         Text(pin.previewText)
                             .font(.caption)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     Spacer(minLength: 6)
+                    if total > 1 {
+                        Text("\(min(model.pinCycleIdx, total - 1) + 1)/\(total)")
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                     Image(systemName: "pin.fill")
                         .font(.caption)
                         .foregroundStyle(.pink)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 9)
+                .frame(height: 44)
                 .background(.bar, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -306,6 +315,18 @@ struct ConversationView: View {
             .padding(.horizontal, 10)
             .padding(.top, 4)
         }
+    }
+
+    /// The pin bar's top line: the pinned message's sender name (Telegram
+    /// shows who said it), prefixed with the "i из N" counter when more
+    /// than one message is pinned. Falls back to a generic label.
+    private func pinTitle(for pin: Message, total: Int) -> String {
+        let who = pin.sender?.name
+        let base = (who?.isEmpty == false) ? who! : "Закреплённое сообщение"
+        if total > 1 {
+            return "\(min(model.pinCycleIdx, total - 1) + 1) из \(total) · \(base)"
+        }
+        return base
     }
 
     // MARK: - In-chat search

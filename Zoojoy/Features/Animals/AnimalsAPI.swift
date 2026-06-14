@@ -23,8 +23,18 @@ enum AnimalsAPI {
         var page: Int?
     }
 
-    static func fetchAnimals(_ f: AnimalFilters = AnimalFilters()) async throws -> Paginated<Animal> {
-        try await api.request("animals/", query: [
+    /// A page of listings + the total count, decoded leniently from
+    /// EITHER a bare JSON array OR a DRF `{count,results:[…]}` envelope.
+    /// Bad rows are skipped, so one malformed listing can't blank the
+    /// catalog. `count` falls back to the row count when the payload
+    /// isn't an envelope.
+    struct AnimalPage {
+        var results: [Animal]
+        var count: Int
+    }
+
+    static func fetchAnimals(_ f: AnimalFilters = AnimalFilters()) async throws -> AnimalPage {
+        let data = try await api.requestData("animals/", query: [
             "species": f.species,
             "city": f.city,
             "listing_type": f.listingType,
@@ -32,6 +42,10 @@ enum AnimalsAPI {
             "q": f.q,
             "page": f.page.map(String.init),
         ])
+        let rows: [Animal] = APIClient.decodeList(data)
+        let count = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+            .flatMap { $0?["count"] as? Int } ?? rows.count
+        return AnimalPage(results: rows, count: count)
     }
 
     static func fetchAnimal(slug: String) async throws -> AnimalDetail {
@@ -47,11 +61,15 @@ enum AnimalsAPI {
     }
 
     static func fetchSaved() async throws -> [Animal] {
-        try await api.request("animals/saved/")
+        try await api.requestList("animals/saved/")
     }
 
-    static func fetchMyAnimals() async throws -> Paginated<Animal> {
-        try await api.request("animals/", query: ["mine": "1"])
+    static func fetchMyAnimals() async throws -> AnimalPage {
+        let data = try await api.requestData("animals/", query: ["mine": "1"])
+        let rows: [Animal] = APIClient.decodeList(data)
+        let count = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+            .flatMap { $0?["count"] as? Int } ?? rows.count
+        return AnimalPage(results: rows, count: count)
     }
 
     // MARK: Create / edit
@@ -176,7 +194,7 @@ enum AnimalsAPI {
     // MARK: Pet diary
 
     static func fetchPetDiary(slug: String) async throws -> [PetDiaryEntry] {
-        try await api.request("animals/\(esc(slug))/diary/")
+        try await api.requestList("animals/\(esc(slug))/diary/")
     }
 
     struct NewDiaryEntry {
@@ -223,7 +241,7 @@ enum AnimalsAPI {
     // MARK: Lost pets
 
     static func listLostPets(city: String? = nil) async throws -> [LostPetReport] {
-        try await api.request("lost-pets/", query: ["city": city])
+        try await api.requestList("lost-pets/", query: ["city": city])
     }
 
     struct LostPetReportInput {
@@ -265,7 +283,7 @@ enum AnimalsAPI {
     // MARK: Adoption deals
 
     static func listAdoptionDeals() async throws -> [AdoptionDeal] {
-        try await api.request("adoption-deals/")
+        try await api.requestList("adoption-deals/")
     }
 
     static func getAdoptionDeal(dealId: Int) async throws -> AdoptionDealDetail {
@@ -325,7 +343,7 @@ enum AnimalsAPI {
     // MARK: Adoption requests
 
     static func listAdoptionRequests(role: String = "all") async throws -> [AdoptionRequest] {
-        try await api.request("adoption-requests/", query: ["role": role])
+        try await api.requestList("adoption-requests/", query: ["role": role])
     }
 
     static func getAdoptionRequest(id: Int) async throws -> AdoptionRequest {

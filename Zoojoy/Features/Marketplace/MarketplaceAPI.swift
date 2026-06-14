@@ -57,7 +57,7 @@ enum MarketplaceAPI {
     }
 
     static func listSellers() async throws -> [SellerCard] {
-        try await api.request("marketplace/sellers/")
+        try await api.requestList("marketplace/sellers/")
     }
 
     static func listSellersCached(cacheKey: String) async throws -> [SellerCard] {
@@ -66,7 +66,8 @@ enum MarketplaceAPI {
 
     struct SellerWithProducts: Decodable {
         let seller: SellerDetail
-        let products: [ProductCard]
+        /// Lenient so one bad product row can't blank the whole storefront.
+        @MktLossyArray var products: [ProductCard]
     }
 
     static func getSeller(slug: String) async throws -> SellerWithProducts {
@@ -197,7 +198,7 @@ enum MarketplaceAPI {
     }
 
     static func listMyProducts() async throws -> [MyProduct] {
-        try await api.request("marketplace/seller/me/products/")
+        try await api.requestList("marketplace/seller/me/products/")
     }
 
     static func listMyProductsCached(cacheKey: String) async throws -> [MyProduct] {
@@ -231,7 +232,7 @@ enum MarketplaceAPI {
     // MARK: Seller team
 
     static func listTeam() async throws -> [TeamMember] {
-        try await api.request("marketplace/seller/me/team/")
+        try await api.requestList("marketplace/seller/me/team/")
     }
 
     static func listTeamCached(cacheKey: String) async throws -> [TeamMember] {

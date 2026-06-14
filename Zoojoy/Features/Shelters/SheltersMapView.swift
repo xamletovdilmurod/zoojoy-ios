@@ -29,19 +29,21 @@ final class SheltersMapViewModel: ObservableObject {
             guard let lat = s.latitude, let lon = s.longitude else { return nil }
             return CLLocationCoordinate2D(latitude: lat, longitude: lon)
         }
-        guard !coords.isEmpty else {
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 41.2995, longitude: 69.2401),
-                span: MKCoordinateSpan(latitudeDelta: 0.4, longitudeDelta: 0.4))
-        }
+        let tashkent = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 41.2995, longitude: 69.2401),
+            span: MKCoordinateSpan(latitudeDelta: 0.4, longitudeDelta: 0.4))
         let lats = coords.map(\.latitude)
         let lons = coords.map(\.longitude)
+        guard let minLat = lats.min(), let maxLat = lats.max(),
+              let minLon = lons.min(), let maxLon = lons.max() else {
+            return tashkent
+        }
         let center = CLLocationCoordinate2D(
-            latitude: (lats.min()! + lats.max()!) / 2,
-            longitude: (lons.min()! + lons.max()!) / 2)
+            latitude: (minLat + maxLat) / 2,
+            longitude: (minLon + maxLon) / 2)
         let span = MKCoordinateSpan(
-            latitudeDelta: max(0.05, (lats.max()! - lats.min()!) * 1.4),
-            longitudeDelta: max(0.05, (lons.max()! - lons.min()!) * 1.4))
+            latitudeDelta: max(0.05, (maxLat - minLat) * 1.4),
+            longitudeDelta: max(0.05, (maxLon - minLon) * 1.4))
         return MKCoordinateRegion(center: center, span: span)
     }
 }

@@ -17,7 +17,7 @@ struct RootView: View {
                     // session when offline, so fall back to whatever a stored
                     // token implies: signed-in shell vs. the auth gate.
                     if TokenStore.shared.isLoggedIn {
-                        SignedInView(user: User(id: -1))
+                        SignedInView(user: ResponseCache.shared.object(for: AuthStore.meCacheKey) ?? User(id: -1))
                     } else {
                         AuthGateView()
                     }
@@ -80,6 +80,11 @@ struct AuthGateView: View {
 /// the shell places them directly (no nesting).
 struct SignedInView: View {
     let user: User
+    /// Injected app-wide so every screen reached from any tab — including
+    /// the «Ещё» menu's sheets — has ProfileStore in its environment.
+    /// Without this, opening Settings/Support from the menu crashed with
+    /// "No ObservableObject of type ProfileStore found".
+    @StateObject private var profileStore = ProfileStore()
 
     var body: some View {
         TabView {
@@ -99,6 +104,7 @@ struct SignedInView: View {
                 .tabItem { Label("Профиль", systemImage: "person.crop.circle.fill") }
         }
         .glassTabBar()
+        .environmentObject(profileStore)
     }
 }
 

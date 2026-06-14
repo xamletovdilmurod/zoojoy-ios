@@ -10,6 +10,7 @@ enum ProfileCacheKey {
     static let premiumRequest = "premium.request"
     static let pawsMe = "paws.me"
     static let pawsHistory = "paws.history"
+    static let emojiStatuses = "emoji.statuses"
 }
 
 /// All network calls for the Profile / Settings / Security / Premium /
@@ -53,10 +54,11 @@ enum ProfileAPI {
             let value: Int?
             func encode(to encoder: Encoder) throws {
                 var c = encoder.container(keyedBy: DynamicKey.self)
-                try c.encode(value, forKey: DynamicKey(stringValue: key)!)
+                try c.encode(value, forKey: DynamicKey(key))
             }
             struct DynamicKey: CodingKey {
                 var stringValue: String; var intValue: Int? { nil }
+                init(_ value: String) { self.stringValue = value }
                 init?(stringValue: String) { self.stringValue = stringValue }
                 init?(intValue: Int) { nil }
             }
@@ -168,9 +170,11 @@ enum ProfileAPI {
 
     // MARK: - Emoji statuses
 
-    /// GET /emoji-statuses/.
+    /// GET /emoji-statuses/ — a list endpoint, so it goes through the
+    /// envelope-or-array-tolerant cached list decoder (a single bad row
+    /// can never blank the whole picker).
     static func listEmojiStatuses() async throws -> [EmojiStatusIcon] {
-        try await api.request("emoji-statuses/")
+        try await api.requestListCached("emoji-statuses/", cacheKey: ProfileCacheKey.emojiStatuses)
     }
 
     // MARK: - Tier badges
@@ -183,9 +187,12 @@ enum ProfileAPI {
 
     // MARK: - Support chat
 
-    /// GET /support/messages/.
+    /// GET /support/messages/ — a list endpoint, decoded through the
+    /// envelope-or-array-tolerant list decoder so a single malformed
+    /// message row can never blank the whole thread (polled every 3s,
+    /// so not cached).
     static func getSupportMessages() async throws -> [SupportMessage] {
-        try await api.request("support/messages/")
+        try await api.requestList("support/messages/")
     }
 
     /// POST /support/messages/ — text-only.

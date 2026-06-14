@@ -93,8 +93,10 @@ struct AnimalDetailView: View {
     }
 
     private var shareURL: URL {
-        URL(string: "https://www.zoojoy.uz/animals/\(slug)/")
-            ?? URL(string: "https://www.zoojoy.uz")!
+        let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+        return URL(string: "https://www.zoojoy.uz/animals/\(encoded)/")
+            ?? URL(string: "https://www.zoojoy.uz")
+            ?? URL(fileURLWithPath: "/")
     }
     private func shareMessage(_ d: AnimalDetail) -> String {
         let tail = d.description.isEmpty ? "" : "\n" + String(d.description.prefix(120))

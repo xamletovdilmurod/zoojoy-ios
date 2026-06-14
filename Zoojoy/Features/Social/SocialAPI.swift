@@ -59,24 +59,13 @@ enum UsersAPI {
     private static var api: APIClient { .shared }
 
     /// GET /users/?q=&exclude_tiers= — the people-search list. The
-    /// backend returns either `{ results: [...] }` or a bare array, so
-    /// we decode leniently (mirrors the RN `data?.results ?? data`).
+    /// backend returns either a DRF `{count,results:[…]}` envelope or a
+    /// bare array; `requestList` is tolerant of both and skips any bad
+    /// row (mirrors the RN `data?.results ?? data`).
     static func searchUsers(q: String, excludeTiers: [String] = []) async throws -> [PublicProfile] {
         var query: [String: String?] = ["q": q]
         if !excludeTiers.isEmpty { query["exclude_tiers"] = excludeTiers.joined(separator: ",") }
-
-        let data = try await api.requestData("users/", query: query)
-        if let page = try? APIClient.decoder.decode(Paginated<PublicProfile>.self, from: data) {
-            return page.results
-        }
-        if let bare = try? APIClient.decoder.decode([PublicProfile].self, from: data) {
-            return bare
-        }
-        struct ResultsOnly: Decodable { let results: [PublicProfile] }
-        if let r = try? APIClient.decoder.decode(ResultsOnly.self, from: data) {
-            return r.results
-        }
-        return []
+        return try await api.requestList("users/", query: query)
     }
 
     /// Cache-aware people search. Persists the raw rows under `cacheKey`

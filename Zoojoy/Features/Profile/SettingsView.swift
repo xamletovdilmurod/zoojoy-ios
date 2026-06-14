@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Safe hex → Color for the profile-ring palette. Falls back to gray so a
+/// malformed literal can never become a force-unwrap crash.
+private func ringHex(_ s: String) -> Color { Color(profileHex: s) ?? .gray }
+
 @MainActor
 final class SettingsViewModel: ObservableObject {
     @Published var emojiStatuses: [EmojiStatusIcon] = []
@@ -55,15 +59,15 @@ struct SettingsView: View {
     ]
 
     private let ringChoices: [(key: String, colors: [Color], label: String)] = [
-        ("none",   [Color(white: 0.23)],                                              "Нет"),
-        ("gold",   [Color(profileHex: "#FFD700")!, Color(profileHex: "#D97706")!],    "Золотая"),
-        ("blue",   [Color(profileHex: "#5EBAFF")!, Color(profileHex: "#1E7FAA")!],    "Синяя"),
-        ("green",  [Color(profileHex: "#34D399")!, Color(profileHex: "#047857")!],    "Зелёная"),
-        ("purple", [Color(profileHex: "#C084FC")!, Color(profileHex: "#6B21A8")!],    "Фиолетовая"),
-        ("fire",   [Color(profileHex: "#FBBF24")!, Color(profileHex: "#EF4444")!],    "Огонь"),
-        ("sunset", [Color(profileHex: "#F472B6")!, Color(profileHex: "#FB923C")!],    "Закат"),
-        ("mint",   [Color(profileHex: "#A7F3D0")!, Color(profileHex: "#0F766E")!],    "Мята"),
-        ("ocean",  [Color(profileHex: "#22D3EE")!, Color(profileHex: "#1E3A8A")!],    "Океан"),
+        ("none",   [Color(white: 0.23)],                              "Нет"),
+        ("gold",   [ringHex("#FFD700"), ringHex("#D97706")],          "Золотая"),
+        ("blue",   [ringHex("#5EBAFF"), ringHex("#1E7FAA")],          "Синяя"),
+        ("green",  [ringHex("#34D399"), ringHex("#047857")],          "Зелёная"),
+        ("purple", [ringHex("#C084FC"), ringHex("#6B21A8")],          "Фиолетовая"),
+        ("fire",   [ringHex("#FBBF24"), ringHex("#EF4444")],          "Огонь"),
+        ("sunset", [ringHex("#F472B6"), ringHex("#FB923C")],          "Закат"),
+        ("mint",   [ringHex("#A7F3D0"), ringHex("#0F766E")],          "Мята"),
+        ("ocean",  [ringHex("#22D3EE"), ringHex("#1E3A8A")],          "Океан"),
     ]
 
     var body: some View {

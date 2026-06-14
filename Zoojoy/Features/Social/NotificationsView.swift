@@ -105,7 +105,8 @@ struct NotificationsView: View {
         )) {
             Button("Закрыть", role: .cancel) { peeked = nil }
         } message: {
-            Text(peeked?.body.isEmpty == false ? peeked!.body : "—")
+            let body = peeked?.body ?? ""
+            Text(body.isEmpty ? "—" : body)
         }
     }
 

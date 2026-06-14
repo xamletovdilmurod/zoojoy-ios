@@ -107,9 +107,11 @@ struct MissionView: View {
             Button("Отмена", role: .cancel) {}
             Button("Завершить", role: .destructive) { Task { await model.complete() } }
         } message: {
-            Text(model.mission?.assignedTo != nil
-                 ? "Назначен(а): \(model.mission!.assignedTo!.name). Миссия будет закрыта."
-                 : "Миссия будет помечена как завершённая.")
+            if let who = model.mission?.assignedTo?.name {
+                Text("Назначен(а): \(who). Миссия будет закрыта.")
+            } else {
+                Text("Миссия будет помечена как завершённая.")
+            }
         }
         .alert("Отклик отправлен", isPresented: $model.applySent) {
             Button("OK", role: .cancel) {}

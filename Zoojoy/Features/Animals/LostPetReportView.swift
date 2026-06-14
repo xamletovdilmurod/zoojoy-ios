@@ -158,11 +158,14 @@ struct LostPetReportView: View {
             Button {
                 model.captureLocation()
             } label: {
-                Label(model.coords != nil
-                      ? "Координаты сохранены (\(String(format: "%.4f", model.coords!.latitude)), \(String(format: "%.4f", model.coords!.longitude)))"
-                      : "Сохранить мои координаты",
-                      systemImage: "mappin.and.ellipse")
-                .foregroundStyle(model.coords != nil ? .green : .pink)
+                let coordsLabel: String = {
+                    if let c = model.coords {
+                        return "Координаты сохранены (\(String(format: "%.4f", c.latitude)), \(String(format: "%.4f", c.longitude)))"
+                    }
+                    return "Сохранить мои координаты"
+                }()
+                Label(coordsLabel, systemImage: "mappin.and.ellipse")
+                    .foregroundStyle(model.coords != nil ? .green : .pink)
             }
         }
         Section("Описание") {

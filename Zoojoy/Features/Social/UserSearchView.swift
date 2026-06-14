@@ -371,7 +371,10 @@ private struct ChannelSearchRow: View {
 private struct GroupSearchRow: View {
     let group: Conversation
 
-    private var title: String { (group.title?.isEmpty == false ? group.title! : "Группа") }
+    private var title: String {
+        let t = group.title ?? ""
+        return t.isEmpty ? "Группа" : t
+    }
 
     var body: some View {
         HStack(spacing: 12) {
