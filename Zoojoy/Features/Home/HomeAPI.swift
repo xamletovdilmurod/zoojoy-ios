@@ -41,6 +41,6 @@ enum HomeAPI {
     /// Unread-notification counter that feeds the header bell badge,
     /// mirroring RN's `getUnreadCount` poll.
     static func fetchUnreadCount() async throws -> Int {
-        try await SocialAPI.unreadCount().count
+        try await NotificationsAPI.unreadCount().count
     }
 }
