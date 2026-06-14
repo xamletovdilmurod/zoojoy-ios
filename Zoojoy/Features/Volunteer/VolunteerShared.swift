@@ -143,6 +143,7 @@ struct VolField: View {
     var multiline: Bool = false
     var keyboard: UIKeyboardType = .default
     var autocapitalization: TextInputAutocapitalization = .sentences
+    var disableAutocorrection: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -157,7 +158,7 @@ struct VolField: View {
             }
             .keyboardType(keyboard)
             .textInputAutocapitalization(autocapitalization)
-            .autocorrectionDisabled(autocapitalization == .never)
+            .autocorrectionDisabled(disableAutocorrection)
             .padding(13)
             .background(Color(.secondarySystemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))

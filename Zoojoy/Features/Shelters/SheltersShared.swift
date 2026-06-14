@@ -107,14 +107,14 @@ struct ShelterSectionHeader: View {
 struct ShelterEmptyState: View {
     let icon: String
     let title: String
-    var body: String = ""
+    var message: String = ""
 
-    var content: some View {
+    var body: some View {
         VStack(spacing: 10) {
             Image(systemName: icon).font(.system(size: 30)).foregroundStyle(.tint.opacity(0.6))
             Text(title).font(.subheadline.weight(.semibold))
-            if !body.isEmpty {
-                Text(body)
+            if !message.isEmpty {
+                Text(message)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -123,8 +123,6 @@ struct ShelterEmptyState: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
     }
-
-    var body: some View { content }
 }
 
 /// Russian number formatting helper for the donation totals (mirrors

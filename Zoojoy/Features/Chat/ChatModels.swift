@@ -46,7 +46,10 @@ struct ChatUser: Codable, Identifiable, Equatable, Hashable {
 
     var name: String { displayName ?? username ?? "Пользователь" }
     var avatarURL: URL? { avatarUrl.flatMap(URL.init(string:)) }
-    var emojiStatusIconURL: URL? { emojiStatusIcon?.url.flatMap(URL.init(string:)) }
+    var emojiStatusIconURL: URL? {
+        guard let s = emojiStatusIcon?.url else { return nil }
+        return URL(string: s)
+    }
 }
 
 // MARK: - Sticker

@@ -76,7 +76,7 @@ struct AdminHandbookView: View {
 
     var body: some View {
         List {
-            Section {
+            SwiftUI.Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("КАК ЧИТАТЬ", systemImage: "book.fill")
                         .font(.caption.bold()).foregroundStyle(.pink)
@@ -85,7 +85,7 @@ struct AdminHandbookView: View {
                 .padding(.vertical, 4)
             }
             ForEach(sections) { section in
-                Section {
+                SwiftUI.Section {
                     ForEach(section.body, id: \.self) { line in
                         Label {
                             Text(line).font(.subheadline)
@@ -98,7 +98,7 @@ struct AdminHandbookView: View {
                         .foregroundStyle(section.color)
                 }
             }
-            Section {
+            SwiftUI.Section {
                 Text("Версия памятки v1.0 · обновлять вместе с правками регламента")
                     .font(.caption2).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .center)

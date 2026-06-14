@@ -77,7 +77,7 @@ struct ShelterStoriesView: View {
         ScrollView {
             if model.stories.isEmpty {
                 ShelterEmptyState(icon: "photo", title: "Пока нет историй",
-                                  body: "Опубликуйте первую — она появится в лентах подписчиков на 24 часа.")
+                                  message: "Опубликуйте первую — она появится в лентах подписчиков на 24 часа.")
                     .padding(.top, 40)
             } else {
                 LazyVGrid(columns: columns, spacing: 12) {

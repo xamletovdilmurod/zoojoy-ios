@@ -119,7 +119,7 @@ struct ShelterView: View {
         return Group {
             if animals.isEmpty {
                 ShelterEmptyState(icon: "heart", title: "Нет активных карточек",
-                                  body: "Сейчас в приюте нет активных карточек питомцев.")
+                                  message: "Сейчас в приюте нет активных карточек питомцев.")
                     .padding(.horizontal)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
@@ -155,7 +155,7 @@ struct ShelterView: View {
         return Group {
             if stories.isEmpty {
                 ShelterEmptyState(icon: "film", title: "Историй пока нет",
-                                  body: "Подпишитесь — узнаете первыми, когда они появятся.")
+                                  message: "Подпишитесь — узнаете первыми, когда они появятся.")
                     .padding(.horizontal)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {

@@ -128,7 +128,7 @@ struct ShelterDashboardView: View {
                 }
                 if model.previewConversations.isEmpty {
                     ShelterEmptyState(icon: "message", title: "Сообщений пока нет",
-                                      body: "Свежие чаты появятся здесь.")
+                                      message: "Свежие чаты появятся здесь.")
                 }
             } header: {
                 HStack {

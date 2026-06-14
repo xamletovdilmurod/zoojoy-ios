@@ -276,35 +276,13 @@ struct StoryPollCard: View {
                 .padding(.bottom, 4)
 
             ForEach(poll.options) { opt in
-                let pct = Int((Double(opt.count) / Double(total) * 100).rounded())
-                let mine = poll.myVote == opt.index
-                Button {
-                    if !isMyStory { onVote(opt.index) }
-                } label: {
-                    ZStack(alignment: .leading) {
-                        GeometryReader { geo in
-                            (mine ? storyCoral.opacity(0.45) : Color.white.opacity(0.18))
-                                .frame(width: geo.size.width * Double(pct) / 100)
-                        }
-                        HStack {
-                            Text(opt.label)
-                                .font(.system(size: 13, weight: mine ? .bold : .semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Spacer()
-                            Text("\(pct)%")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 9)
-                    }
-                    .background(Color.white.opacity(0.08))
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .stroke(mine ? storyCoral : .white.opacity(0.15)))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-                .disabled(isMyStory)
+                StoryPollOptionRow(
+                    option: opt,
+                    percent: Int((Double(opt.count) / Double(total) * 100).rounded()),
+                    mine: poll.myVote == opt.index,
+                    isMyStory: isMyStory,
+                    onVote: onVote
+                )
             }
 
             Text(storyVotesLabel(poll.totalVotes))
@@ -316,5 +294,58 @@ struct StoryPollCard: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.55)))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.10)))
+    }
+}
+
+/// One tappable poll option row with its proportional fill bar.
+private struct StoryPollOptionRow: View {
+    let option: StoryPoll.Option
+    let percent: Int
+    let mine: Bool
+    let isMyStory: Bool
+    let onVote: (Int) -> Void
+
+    private var fillColor: Color {
+        mine ? storyCoral.opacity(0.45) : Color.white.opacity(0.18)
+    }
+
+    private var borderColor: Color {
+        mine ? storyCoral : .white.opacity(0.15)
+    }
+
+    private var bar: some View {
+        GeometryReader { geo in
+            fillColor.frame(width: geo.size.width * Double(percent) / 100)
+        }
+    }
+
+    private var label: some View {
+        HStack {
+            Text(option.label)
+                .font(.system(size: 13, weight: mine ? .bold : .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer()
+            Text("\(percent)%")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+    }
+
+    var body: some View {
+        Button {
+            if !isMyStory { onVote(option.index) }
+        } label: {
+            ZStack(alignment: .leading) {
+                bar
+                label
+            }
+            .background(Color.white.opacity(0.08))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderColor))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .disabled(isMyStory)
     }
 }

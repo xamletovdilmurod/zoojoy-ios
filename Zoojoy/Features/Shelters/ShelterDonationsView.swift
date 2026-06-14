@@ -94,7 +94,7 @@ struct ShelterDonationsView: View {
             Section("Последние пожертвования") {
                 if response.donations.isEmpty {
                     ShelterEmptyState(icon: "heart", title: "Пока пусто",
-                                      body: "Поделитесь QR — первые пожертвования появятся здесь.")
+                                      message: "Поделитесь QR — первые пожертвования появятся здесь.")
                 } else {
                     ForEach(response.donations) { donation in
                         donationRow(donation)

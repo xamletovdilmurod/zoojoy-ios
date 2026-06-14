@@ -118,11 +118,11 @@ struct NewMissionView: View {
                 VolField(title: "Описание", text: $model.description, placeholder: "Расскажите подробности…", multiline: true)
                 VolField(title: "Город", text: $model.city, placeholder: "Ташкент")
                 VolField(title: "Телефон", text: $model.phone, placeholder: "+998 90 123 45 67", keyboard: .phonePad)
-                VolField(title: "Telegram", text: $model.telegram, placeholder: "@your_username", autocapitalization: .never)
+                VolField(title: "Telegram", text: $model.telegram, placeholder: "@your_username", autocapitalization: .never, disableAutocorrection: true)
 
                 VStack(alignment: .leading, spacing: 6) {
                     VolField(title: model.linkLabel, text: $model.externalUrl,
-                             placeholder: "https://t.me/zoojoy_uz", keyboard: .URL, autocapitalization: .never)
+                             placeholder: "https://t.me/zoojoy_uz", keyboard: .URL, autocapitalization: .never, disableAutocorrection: true)
                     if model.showLinkHint {
                         Text("Для подписки укажите корректную ссылку (http/https).")
                             .font(.system(size: 11, weight: .bold)).foregroundStyle(volCoral)

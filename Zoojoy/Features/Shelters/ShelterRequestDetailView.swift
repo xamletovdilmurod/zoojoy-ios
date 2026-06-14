@@ -87,7 +87,7 @@ struct ShelterRequestDetailView: View {
                 let docs = request.documents ?? []
                 if docs.isEmpty {
                     ShelterEmptyState(icon: "doc.text", title: "Документы не приложены",
-                                      body: "Запросите документы у усыновителя, чтобы продолжить.")
+                                      message: "Запросите документы у усыновителя, чтобы продолжить.")
                 } else {
                     ForEach(docs) { doc in
                         HStack {

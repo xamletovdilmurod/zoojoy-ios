@@ -29,7 +29,7 @@ final class SupportViewModel: ObservableObject {
     func load(silent: Bool = false) async {
         if !silent { loading = true }
         do { messages = try await ProfileAPI.getSupportMessages() }
-        catch { if !silent { error = zjErrorMessage(error) } }
+        catch { if !silent { self.error = zjErrorMessage(error) } }
         if !silent { loading = false }
     }
 

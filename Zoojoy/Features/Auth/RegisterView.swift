@@ -149,7 +149,7 @@ struct RegisterView: View {
     }
 
     @ViewBuilder
-    private func field(_ label: String, icon: String, @ViewBuilder _ input: () -> some View) -> some View {
+    private func field(_ label: String, icon: String, @ViewBuilder _ input: @escaping () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             AuthFieldLabel(text: label)
             AuthInputRow(icon: icon, content: input)

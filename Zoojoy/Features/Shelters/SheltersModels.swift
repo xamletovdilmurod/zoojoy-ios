@@ -5,7 +5,7 @@ import Foundation
 /// strategy, so properties stay camelCase with no CodingKeys. Most fields
 /// carry defaults so a leaner list payload (no `recentAnimals` etc.) never
 /// breaks decoding.
-struct Shelter: Codable, Identifiable, Equatable {
+struct Shelter: Codable, Identifiable, Equatable, Hashable {
     let id: Int
     let slug: String
     var name: String = ""
@@ -49,6 +49,8 @@ struct Shelter: Codable, Identifiable, Equatable {
 
     /// True when the shelter has a usable map coordinate.
     var hasCoordinate: Bool { latitude != nil && longitude != nil }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// A single active animal as embedded on the shelter detail's

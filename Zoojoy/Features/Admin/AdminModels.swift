@@ -128,7 +128,7 @@ enum AdminRole: String, CaseIterable {
 
 /// `GET /admin/chat/` row. `lastMessage` is the full rich message shape
 /// (text + every media kind) so the monitor can preview media inline.
-struct AdminConvo: Codable, Equatable, Identifiable {
+struct AdminConvo: Decodable, Equatable, Identifiable {
     let id: Int
     var participants: [AdminUserRef] = []
     var lastMessage: AdminConvoMessage? = nil
@@ -140,7 +140,7 @@ struct AdminConvo: Codable, Equatable, Identifiable {
 
 /// The rich last-message preview shape returned in the chat monitor.
 /// Mirrors the RN `LastMessagePreview` fields.
-struct AdminConvoMessage: Codable, Equatable {
+struct AdminConvoMessage: Decodable, Equatable {
     var id: Int? = nil
     var sender: AdminUserRef? = nil
     var text: String? = nil
