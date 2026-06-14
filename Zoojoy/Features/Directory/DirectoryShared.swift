@@ -34,9 +34,18 @@ struct DirLogo: View {
     var body: some View {
         Group {
             if let url, let parsed = URL(string: url), !url.isEmpty {
-                AsyncImage(url: parsed) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: { placeholder }
+                AsyncImage(url: parsed) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: size, height: size)
+                            .clipped()
+                    } else {
+                        placeholder
+                    }
+                }
+                .frame(width: size, height: size)
             } else {
                 placeholder
             }
@@ -52,6 +61,7 @@ struct DirLogo: View {
                 .font(.system(size: size * 0.42, weight: .black))
                 .foregroundStyle(Color.dirCoral)
         }
+        .frame(width: size, height: size)
     }
 }
 

@@ -30,7 +30,12 @@ struct ChatComposer: View {
 
     @StateObject private var voice = VoiceRecorder()
     @State private var photoItem: PhotosPickerItem?
-    @State private var showEmoji = false
+    /// Telegram-style INLINE emoji keyboard: when true a ~280pt emoji grid
+    /// swaps in BELOW the composer in place of the system keyboard. Tapping
+    /// the smile toggles it; tapping the abc button or the text field
+    /// returns to the system keyboard. Never a modal sheet.
+    @State private var showEmojiPanel = false
+    @FocusState private var fieldFocused: Bool
 
     // Hold-to-record gesture state.
     @State private var holdActive = false
@@ -66,21 +71,32 @@ struct ChatComposer: View {
                 // the mic — slide the finger up onto it to lock hands-free.
                 if holdActive && !locked && voice.isRecording { lockedHint }
             }
+            // Inline emoji panel, swapped in below the composer in place of
+            // the system keyboard (Telegram-style). It animates up from the
+            // bottom and pushes nothing else off-screen because the parent
+            // already sits on the keyboard's safe-area inset.
+            if showEmojiPanel {
+                InlineEmojiPanel { onEmoji($0) }
+                    .frame(height: 280)
+                    .transition(.move(edge: .bottom))
+            }
         }
         .background(.bar)
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: voice.isRecording)
         .animation(.snappy(duration: 0.18), value: hasText)
+        .animation(.spring(response: 0.3, dampingFraction: 0.9), value: showEmojiPanel)
         .onChange(of: photoItem) { _, item in
             if let item { onPickPhoto(item); photoItem = nil }
+        }
+        // Bringing the system keyboard up (tapping the field) must dismiss
+        // the emoji panel so the two never fight for the bottom slot.
+        .onChange(of: fieldFocused) { _, focused in
+            if focused && showEmojiPanel { showEmojiPanel = false }
         }
         .alert("Доступ к микрофону", isPresented: $micDenied) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Разрешите доступ к микрофону в Настройках.")
-        }
-        .sheet(isPresented: $showEmoji) {
-            EmojiKeyboardSheet { onEmoji($0) }
-                .presentationDetents([.height(280), .medium])
         }
     }
 
@@ -109,6 +125,7 @@ struct ChatComposer: View {
             TextField(editing ? "Измени сообщение…" : "Сообщение",
                       text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
+                .focused($fieldFocused)
                 .lineLimit(1...6)
                 .font(.body)
                 .padding(.vertical, 9)
@@ -126,14 +143,31 @@ struct ChatComposer: View {
         )
     }
 
+    /// Smile ⇄ keyboard toggle, Telegram-exact: when the inline emoji panel
+    /// is open the glyph flips to a keyboard so the same button swaps back
+    /// to the system keyboard.
     private var emojiButton: some View {
-        Button { showEmoji = true } label: {
-            Image(systemName: "face.smiling")
+        Button { toggleEmojiPanel() } label: {
+            Image(systemName: showEmojiPanel ? "keyboard" : "face.smiling")
                 .font(.system(size: 22))
                 .foregroundStyle(.secondary)
                 .frame(width: 34, height: 38)
+                .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
+    }
+
+    /// Smile tapped: if the panel is showing, return to the keyboard;
+    /// otherwise resign the keyboard FIRST (so it slides down) and raise the
+    /// emoji panel in its place. Matches Telegram's keyboard ⇄ emoji swap.
+    private func toggleEmojiPanel() {
+        if showEmojiPanel {
+            showEmojiPanel = false
+            fieldFocused = true
+        } else {
+            fieldFocused = false
+            showEmojiPanel = true
+        }
     }
 
     private var attachButton: some View {
@@ -364,14 +398,16 @@ private struct BlinkModifier: ViewModifier {
     }
 }
 
-// MARK: - Emoji keyboard sheet
+// MARK: - Inline emoji keyboard panel
 
-/// A lightweight emoji picker for the composer's smile button. Mirrors the
-/// RN sticker/emoji panel just enough to insert a glyph into the draft;
-/// the full sticker packs stay out of scope for the native composer.
-struct EmojiKeyboardSheet: View {
+/// Telegram-style INLINE emoji keyboard: a fixed-height grid that swaps in
+/// below the composer in place of the system keyboard (NOT a modal sheet).
+/// Tapping a glyph inserts it into the draft; the composer's smile/keyboard
+/// button raises and dismisses this panel. Mirrors the RN sticker/emoji
+/// panel just enough to insert a glyph; full sticker packs stay out of
+/// scope for the native composer.
+struct InlineEmojiPanel: View {
     let onPick: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
 
     private static let groups: [(String, [String])] = [
         ("Смайлы", ["😀","😁","😂","🤣","😊","😍","😘","😉","😎","🥳","😋","🤗","🤔","😴","😭","😢","😡","🥺","😅","😇"]),
@@ -384,40 +420,33 @@ struct EmojiKeyboardSheet: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
-                    ForEach(Self.groups, id: \.0) { group in
-                        Section {
-                            LazyVGrid(columns: columns, spacing: 6) {
-                                ForEach(group.1, id: \.self) { emoji in
-                                    Button { onPick(emoji) } label: {
-                                        Text(emoji).font(.system(size: 30))
-                                            .frame(maxWidth: .infinity, minHeight: 38)
-                                    }
-                                    .buttonStyle(.plain)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                ForEach(Self.groups, id: \.0) { group in
+                    Section {
+                        LazyVGrid(columns: columns, spacing: 6) {
+                            ForEach(group.1, id: \.self) { emoji in
+                                Button { onPick(emoji) } label: {
+                                    Text(emoji).font(.system(size: 30))
+                                        .frame(maxWidth: .infinity, minHeight: 38)
                                 }
+                                .buttonStyle(.plain)
                             }
-                        } header: {
-                            Text(group.0)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 4)
-                                .background(.bar)
                         }
+                    } header: {
+                        Text(group.0)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 4)
+                            .background(.bar)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
             }
-            .navigationTitle("Эмодзи")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Готово") { dismiss() }
-                }
-            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
+        .background(Color(.secondarySystemBackground))
     }
 }

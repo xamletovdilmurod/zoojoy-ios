@@ -31,9 +31,16 @@ struct ConversationView: View {
     /// (name + avatar) renders with zero blank frame on open.
     private let seed: Conversation?
 
-    init(conversationId: Int, seed: Conversation? = nil) {
+    /// True when this thread is presented as a full-screen cover (from the
+    /// chat list) rather than pushed onto an existing stack. Drives a
+    /// leading back-chevron that dismisses the cover — the cover model is
+    /// what keeps the chat-list tab bar from disappearing after a pop.
+    private let presentedAsCover: Bool
+
+    init(conversationId: Int, seed: Conversation? = nil, presentedAsCover: Bool = false) {
         _model = StateObject(wrappedValue: ConversationViewModel(conversationId: conversationId))
         self.seed = seed
+        self.presentedAsCover = presentedAsCover
     }
 
     /// Typed navigation value for the 1:1 header tap (avoids colliding with
@@ -52,8 +59,15 @@ struct ConversationView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            if presentedAsCover {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.backward")
+                            .font(.body.weight(.semibold))
+                    }
+                }
+            }
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -94,8 +108,13 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $showCircleRecorder) {
             CircleRecorderView(conversationId: model.conversationId) { localURL, duration in
-                showCircleRecorder = false
+                // Insert the optimistic round FIRST (synchronously, off the
+                // local file) so the bubble is already in the thread before
+                // the recorder sheet even starts dismissing — the round
+                // appears the instant the recorder closes, never gated by
+                // the sheet teardown. Upload runs afterward in sendCircle.
                 if let localURL { model.sendCircle(localURL: localURL, duration: duration) }
+                showCircleRecorder = false
             }
         }
         .sheet(isPresented: $showGroupMembers) {

@@ -60,6 +60,12 @@ struct PetThumbPlaceholder: View {
 }
 
 /// AsyncImage with the standard pet placeholder.
+///
+/// `.scaledToFill()` lets the loaded image overflow the frame a call
+/// site assigns in whichever axis it doesn't pin; the trailing
+/// `.clipped()` keeps those overflow pixels from bleeding past the
+/// frame (and pushing siblings), so a portrait photo dropped into a
+/// fixed-height hero or a square thumb can never render oversized.
 struct PetAsyncImage: View {
     let url: URL?
     var species: Species? = nil
@@ -69,6 +75,7 @@ struct PetAsyncImage: View {
         } placeholder: {
             PetThumbPlaceholder(species: species)
         }
+        .clipped()
     }
 }
 

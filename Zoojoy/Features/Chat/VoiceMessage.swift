@@ -25,7 +25,13 @@ struct VoiceMessageView: View {
     @State private var dragRatio: CGFloat?
 
     private static let barCount = 44
-    private var bars: [CGFloat] { Self.waveform(seed: url?.absoluteString ?? "v", count: Self.barCount) }
+    // Seed the static waveform off the STABLE media key, not the raw URL:
+    // a signed voice URL rotates its `:timestamp:signature` each fetch, so
+    // seeding on `absoluteString` reshuffled the bars on every chat
+    // re-entry. The stable key keeps the same clip's waveform identical.
+    private var bars: [CGFloat] {
+        Self.waveform(seed: url.map { ChatMediaCache.stableKey($0) } ?? "v", count: Self.barCount)
+    }
 
     /// The URL the player actually loads — the downloaded copy if we have
     /// it, else the (possibly local optimistic) `url`.

@@ -134,7 +134,12 @@ struct DirectoryEntryView: View {
             if let url = URL(string: entry.coverUrl), !entry.coverUrl.isEmpty {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image {
-                        image.resizable().scaledToFill()
+                        image
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxWidth: .infinity)
+                            .frame(height: dirCoverHeight)
+                            .clipped()
                     } else {
                         coralGradient
                     }

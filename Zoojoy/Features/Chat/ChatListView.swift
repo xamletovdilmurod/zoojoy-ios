@@ -172,11 +172,26 @@ final class ChatListViewModel: ObservableObject {
     }
 }
 
+/// Identifiable wrapper so a bare conversation id can drive a
+/// `.fullScreenCover(item:)` (Saved Messages / a freshly-created group,
+/// where we hold only the id and not a seed `Conversation`).
+private struct ConversationIdBox: Identifiable, Equatable { let id: Int }
+
 struct ChatListView: View {
     @StateObject private var model = ChatListViewModel()
     @EnvironmentObject private var auth: AuthStore
-    @State private var path = NavigationPath()
     @State private var showNewGroup = false
+
+    /// The conversation opened as a full-screen cover. Presenting the
+    /// thread as a cover (instead of a NavigationLink push) is what keeps
+    /// the tab bar from vanishing on the list after a pop: a cover sits
+    /// ABOVE the tab bar while open and reliably restores it on dismiss,
+    /// sidestepping the long-standing SwiftUI `.toolbar(.hidden, for:
+    /// .tabBar)` non-restore bug on a pushed destination.
+    @State private var openConversation: Conversation?
+    /// Saved Messages / freshly-created group are addressed only by id (no
+    /// seed Conversation in hand), so they get a parallel id trigger.
+    @State private var openConversationId: ConversationIdBox?
 
     /// The signed-in user's id — used to render a read-receipt mark on a
     /// row whose last message is mine (matching the RN list).
@@ -186,7 +201,7 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             content
                 .navigationTitle("Сообщения")
                 .navigationBarTitleDisplayMode(.large)
@@ -197,18 +212,26 @@ struct ChatListView: View {
                         }
                     }
                 }
-                .navigationDestination(for: Conversation.self) { convo in
-                    ConversationView(conversationId: convo.id, seed: convo)
-                }
-                .navigationDestination(for: Int.self) { id in
-                    ConversationView(conversationId: id)
-                }
                 .sheet(isPresented: $showNewGroup) {
                     NewGroupView { newId in
                         showNewGroup = false
-                        path.append(newId)
+                        openConversationId = ConversationIdBox(id: newId)
                     }
                 }
+        }
+        // Present the thread ABOVE the tab bar as a cover, each wrapped in
+        // its OWN NavigationStack so the in-thread title/toolbar still work.
+        // Dismissing the cover restores the tab bar reliably — the fix for
+        // the recurring "menu disappears on the list" bug.
+        .fullScreenCover(item: $openConversation) { convo in
+            NavigationStack {
+                ConversationView(conversationId: convo.id, seed: convo, presentedAsCover: true)
+            }
+        }
+        .fullScreenCover(item: $openConversationId) { box in
+            NavigationStack {
+                ConversationView(conversationId: box.id, presentedAsCover: true)
+            }
         }
         .task {
             await model.load()
@@ -243,7 +266,7 @@ struct ChatListView: View {
 
                 if model.tab == .all {
                     Button {
-                        Task { if let id = await model.openSavedMessages() { path.append(id) } }
+                        Task { if let id = await model.openSavedMessages() { openConversationId = ConversationIdBox(id: id) } }
                     } label: {
                         SavedMessagesRow()
                     }
@@ -251,12 +274,15 @@ struct ChatListView: View {
                 }
 
                 ForEach(model.filtered) { convo in
-                    NavigationLink(value: convo) {
+                    Button {
+                        openConversation = convo
+                    } label: {
                         ConversationRow(conversation: convo,
                                         pinned: model.isPinned(convo),
                                         muted: model.isMuted(convo),
                                         meId: meId)
                     }
+                    .buttonStyle(.plain)
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         Button {
                             Task { await model.togglePin(convo) }

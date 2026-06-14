@@ -35,28 +35,36 @@ final class StoryComposerViewModel: ObservableObject {
 
     /// Loads whatever the picker returned. A single video → video story;
     /// one or more images → photo/carousel story.
+    ///
+    /// Both branches load the raw bytes via `loadTransferable(type:
+    /// Data.self)` — the same path `PhotoLoader` and `ChannelComposer`
+    /// use, which PhotosUI satisfies for *both* stills and movies. The
+    /// image-vs-video decision is made from `supportedContentTypes`
+    /// (does any conform to `.movie`), never by attempting a movie-only
+    /// `FileRepresentation` transfer that silently fails on a photo.
     func loadPicked() async {
         loadingMedia = true
         defer { loadingMedia = false }
+        let items = pickerItems
         video = nil
         images = []
         previews = []
-        guard !pickerItems.isEmpty else { return }
+        guard !items.isEmpty else { return }
 
-        // Video case: the picker returned a movie. Try movie transfer
-        // on the first item.
-        if let first = pickerItems.first,
-           let movie = try? await first.loadTransferable(type: StoryMovie.self) {
-            if let data = try? Data(contentsOf: movie.url) {
+        // Video case: the first selected item reports a movie content
+        // type. PhotosPicker still hands its file's bytes back through
+        // `Data.self`, so no custom Transferable is needed.
+        if let first = items.first,
+           first.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            if let data = try? await first.loadTransferable(type: Data.self) {
                 video = .init(data: data, filename: "story.mp4", mime: "video/mp4")
-                try? FileManager.default.removeItem(at: movie.url)
-                return
             }
+            return
         }
 
         // Image case: load up to 5 frames.
         var loaded: [StoriesAPI.UploadMedia] = []
-        for item in pickerItems.prefix(5) {
+        for item in items.prefix(5) {
             if let data = try? await item.loadTransferable(type: Data.self) {
                 let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
                 loaded.append(.init(
@@ -159,7 +167,7 @@ struct StoryComposerView: View {
                 }
             }
             .onAppear { model.anchorAnimalId = anchorAnimalId }
-            .onChange(of: model.pickerItems) { _ in Task { await model.loadPicked() } }
+            .onChange(of: model.pickerItems) { _, _ in Task { await model.loadPicked() } }
         }
     }
 
@@ -243,21 +251,4 @@ struct StoryComposerView: View {
 
 private extension String {
     var nilIfEmptyStory: String? { isEmpty ? nil : self }
-}
-
-/// PhotosPicker movie transferable — copies the picked clip to a temp
-/// file we can read into `Data` for the multipart upload.
-struct StoryMovie: Transferable {
-    let url: URL
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(contentType: .movie) { movie in
-            SentTransferredFile(movie.url)
-        } importing: { received in
-            let dst = FileManager.default.temporaryDirectory
-                .appendingPathComponent("story-\(UUID().uuidString).mp4")
-            try? FileManager.default.removeItem(at: dst)
-            try FileManager.default.copyItem(at: received.file, to: dst)
-            return StoryMovie(url: dst)
-        }
-    }
 }

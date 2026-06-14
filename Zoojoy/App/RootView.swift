@@ -184,10 +184,12 @@ struct MoreMenuView: View {
             Label(route.title, systemImage: route.icon)
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
                 .padding(.horizontal, 14)
                 .glassRow()
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)

@@ -14,11 +14,14 @@ final class MyAnimalsViewModel: ObservableObject {
             animals = cached
         }
         do {
-            let rows = try await AnimalsAPI.fetchMyAnimals().results
-            animals = rows
-            if let bytes = try? CatalogViewModel.cacheEncoder.encode(rows) {
-                ResponseCache.shared.store(bytes, for: cacheKey)
-            }
+            // Share the envelope-safe + per-row-defensive list path the
+            // catalog uses. It caches the RAW server bytes, so a cache
+            // read decodes through the exact same global decoder as the
+            // network read — no separate encoder whose date/key format
+            // could drift from `APIClient.decoder` and silently drop
+            // every row on the cached paint.
+            animals = try await APIClient.shared.requestListCached(
+                "animals/", query: ["mine": "1"], cacheKey: cacheKey)
         } catch { if animals.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
     }

@@ -33,16 +33,91 @@ enum ChatMediaCache {
         return d
     }()
 
-    /// Deterministic on-disk path for a remote URL — same URL always maps
-    /// to the same file, so a finished download is reused on next mount.
+    /// Deterministic on-disk path for a remote URL — same LOGICAL file
+    /// always maps to the same slot, even after the server rotates the
+    /// URL's signature. Keying on a STABLE identifier (not the raw URL)
+    /// is the fix for re-entering a chat re-downloading everything:
+    /// `secure-chat-media` URLs carry a rotating `:timestamp:signature`
+    /// suffix, so hashing `absoluteString` forked a fresh cache slot on
+    /// every fetch → permanent cache miss. Mirrors RN `mediaCache.stableKey`.
     static func path(for url: URL, kind: Kind) -> URL {
-        let key = url.absoluteString
-        let hashed = Data(key.utf8).base64EncodedString()
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "=", with: "")
-        let ext = url.pathExtension.isEmpty ? defaultExt(kind) : url.pathExtension
+        let hashed = hash(stableKey(url))
+        let ext = stableExtension(for: url, kind: kind)
         return dir.appendingPathComponent("\(kind.rawValue)-\(hashed).\(ext)")
+    }
+
+    /// Reduce a URL to a STABLE identifier that doesn't rotate when the
+    /// server hands us a fresh signature. Three layers, matching the RN
+    /// `stableKey()`:
+    ///   1. Best: base64-decode the signed payload, parse JSON, key off
+    ///      the relative file path (`"p"`) + audience (`"a"`) inside —
+    ///      immune to ALL URL-level encoding differences.
+    ///   2. Fallback: the raw base64 payload chunk (stable on its own —
+    ///      only the appended `:timestamp:signature` rotate).
+    ///   3. Last resort: the URL with the query string stripped, so a
+    ///      `?v=2` cache-bust hint doesn't fork the slot.
+    static func stableKey(_ url: URL) -> String {
+        let s = url.absoluteString
+        if let range = s.range(of: "secure-chat-media/") {
+            let after = s[range.upperBound...]
+            // The token runs up to the next path/query/fragment delimiter.
+            let tokenSlice = after.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+            var token = String(tokenSlice)
+            // Normalise URL-encoded colons so split sees the real
+            // Django signer separators regardless of HTTP-client encoding.
+            if token.range(of: "%3A", options: .caseInsensitive) != nil {
+                token = token.replacingOccurrences(of: "%3A", with: ":", options: .caseInsensitive)
+            }
+            if let payloadB64 = token.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first,
+               !payloadB64.isEmpty {
+                let chunk = String(payloadB64)
+                if let json = b64URLDecode(chunk),
+                   let data = json.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let p = obj["p"] as? String, !p.isEmpty {
+                    let a = obj["a"] as? String ?? ""
+                    return "sec:\(p)::\(a)"
+                }
+                // Couldn't decode (e.g. Django compressed-payload `.`
+                // prefix) — the raw payload chunk is itself stable.
+                return "sec:\(chunk)"
+            }
+        }
+        // Non-secured URL — strip the query so a cache-bust hint doesn't fork.
+        if let qIdx = s.firstIndex(of: "?") { return String(s[..<qIdx]) }
+        return s
+    }
+
+    /// Pick a stable file extension. For signed URLs the path ends in the
+    /// token (no real extension), so fall back to the per-kind default
+    /// rather than letting the volatile token influence the slot name.
+    private static func stableExtension(for url: URL, kind: Kind) -> String {
+        let ext = url.pathExtension
+        // A signed token isn't a real extension; keep slots deterministic.
+        if ext.isEmpty || ext.count > 5 || url.absoluteString.contains("secure-chat-media/") {
+            return defaultExt(kind)
+        }
+        return ext
+    }
+
+    /// Cheap stable 8-char hex hash — matches the RN `hash()` so the
+    /// debugging mental model is identical. Collisions only ever mean a
+    /// duplicate download once, never a wrong file.
+    private static func hash(_ s: String) -> String {
+        var h: Int32 = 0
+        for b in s.utf8 { h = h &* 31 &+ Int32(b) }
+        return String(format: "%08x", UInt32(bitPattern: h))
+    }
+
+    /// Decode Django signing's URL-safe base64 (standard alphabet swap +
+    /// padding restore). Returns the decoded UTF-8 string, or nil.
+    private static func b64URLDecode(_ s: String) -> String? {
+        var std = s.replacingOccurrences(of: "-", with: "+")
+                   .replacingOccurrences(of: "_", with: "/")
+        let pad = (4 - (std.count % 4)) % 4
+        std += String(repeating: "=", count: pad)
+        guard let data = Data(base64Encoded: std) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     static func cached(for url: URL, kind: Kind) -> URL? {
