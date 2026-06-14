@@ -1,0 +1,53 @@
+default_platform(:ios)
+
+# The UDID of Farruh's test iPhone (the device currently on USB). Can be
+# overridden with the TEST_DEVICE_UDID secret if the phone changes.
+DEFAULT_TEST_UDID = "00008110-000C396A0A07A01E"
+
+platform :ios do
+  desc "Generate the Xcode project, sign with a development profile, and emit a sideloadable Zoojoy.ipa"
+  lane :device_build do
+    setup_ci # creates a throwaway keychain on the CI runner
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_KEY_CONTENT"),
+      is_key_content_base64: true
+    )
+
+    sh("cd .. && xcodegen generate")
+
+    udid = ENV["TEST_DEVICE_UDID"].to_s.empty? ? DEFAULT_TEST_UDID : ENV["TEST_DEVICE_UDID"]
+    register_devices(
+      devices: { "Zoojoy test iPhone" => udid },
+      api_key: api_key
+    )
+
+    match(
+      type: "development",
+      readonly: false,
+      force_for_new_devices: true,
+      api_key: api_key
+    )
+
+    profile = "match Development com.zoojoy.app"
+    team = ENV.fetch("DEVELOPMENT_TEAM")
+
+    build_app(
+      scheme: "Zoojoy",
+      export_method: "development",
+      output_directory: "build",
+      output_name: "Zoojoy.ipa",
+      xcargs: "DEVELOPMENT_TEAM=#{team} " \
+              "PROVISIONING_PROFILE_SPECIFIER=\"#{profile}\" " \
+              "CODE_SIGN_IDENTITY=\"Apple Development\" " \
+              "CODE_SIGN_STYLE=Manual",
+      export_options: {
+        signingStyle: "manual",
+        teamID: team,
+        provisioningProfiles: { "com.zoojoy.app" => profile }
+      }
+    )
+  end
+end

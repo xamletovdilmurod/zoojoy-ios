@@ -1,0 +1,8 @@
+git_url(ENV["MATCH_GIT_URL"])
+git_branch("main")
+storage_mode("git")
+type("development")
+app_identifier(["com.zoojoy.app"])
+# match generates the signing certificate + private key inside the CI
+# runner on first run (no Mac needed) and stores them encrypted in the
+# certs repo, so every later build re-uses the same identity.

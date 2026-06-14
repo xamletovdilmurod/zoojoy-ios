@@ -1,0 +1,228 @@
+import Foundation
+
+/// Thin async/await client over the Zoojoy Django REST API.
+///
+/// Mirrors the React Native `lib/api/client.ts` contract:
+///   • base URL https://www.zoojoy.uz/api/v1, uploads via upload.zoojoy.uz
+///   • JWT `Authorization: Bearer <access>` on every request
+///   • on HTTP 401, refresh once via /auth/token/refresh/ and retry;
+///     only a 401 *from the refresh endpoint* means "really logged out"
+///     — everything else is transient and keeps the session.
+///
+/// It's an `actor` so the single-flight token refresh needs no locks:
+/// concurrent 401s await the same in-flight refresh.
+actor APIClient {
+    static let shared = APIClient()
+
+    static let baseURL = URL(string: "https://www.zoojoy.uz/api/v1")!
+    static let uploadBaseURL = URL(string: "https://upload.zoojoy.uz/api/v1")!
+
+    private let session: URLSession
+    private let tokens = TokenStore.shared
+    private var refreshTask: Task<Bool, Never>?
+
+    /// Set by AuthStore so a dead refresh token can tear the session down.
+    var onAuthFailed: (@Sendable () async -> Void)?
+    func setOnAuthFailed(_ handler: @escaping @Sendable () async -> Void) {
+        onAuthFailed = handler
+    }
+
+    init() {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        config.waitsForConnectivity = true
+        session = URLSession(configuration: config)
+    }
+
+    // MARK: - Public request surface
+
+    enum Method: String { case get = "GET", post = "POST", patch = "PATCH", put = "PUT", delete = "DELETE" }
+
+    /// Decodes the JSON body into `T`. Pass `authed: false` for the
+    /// public endpoints (login, captcha, version) that need no token.
+    func request<T: Decodable>(
+        _ path: String,
+        method: Method = .get,
+        query: [String: String?] = [:],
+        body: Encodable? = nil,
+        authed: Bool = true,
+        upload: Bool = false
+    ) async throws -> T {
+        let data = try await requestData(path, method: method, query: query, body: body, authed: authed, upload: upload)
+        if T.self == EmptyResponse.self { return EmptyResponse() as! T }
+        do {
+            return try Self.decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.decoding(error)
+        }
+    }
+
+    /// Raw-data variant for endpoints whose body we don't decode.
+    @discardableResult
+    func requestData(
+        _ path: String,
+        method: Method = .get,
+        query: [String: String?] = [:],
+        body: Encodable? = nil,
+        authed: Bool = true,
+        upload: Bool = false
+    ) async throws -> Data {
+        let request = try buildRequest(path, method: method, query: query, body: body, authed: authed, upload: upload)
+
+        let (data, response) = try await send(request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.server(status: -1, message: nil)
+        }
+
+        if http.statusCode == 401, authed {
+            // Single-flight refresh, then retry exactly once.
+            if await refreshAccessToken() {
+                // buildRequest re-reads the now-refreshed access token.
+                let retry = try buildRequest(path, method: method, query: query, body: body, authed: authed, upload: upload)
+                let (rData, rResponse) = try await send(retry)
+                guard let rHttp = rResponse as? HTTPURLResponse else {
+                    throw APIError.server(status: -1, message: nil)
+                }
+                try Self.throwIfError(rHttp, rData)
+                return rData
+            }
+        }
+
+        try Self.throwIfError(http, data)
+        return data
+    }
+
+    // MARK: - Token refresh (single-flight)
+
+    private func refreshAccessToken() async -> Bool {
+        if let task = refreshTask { return await task.value }
+        let task = Task<Bool, Never> { [tokens, session] in
+            guard let refresh = tokens.refresh else {
+                await self.handleAuthFailed()
+                return false
+            }
+            var req = URLRequest(url: Self.baseURL.appendingPathComponent("auth/token/refresh/"))
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["refresh": refresh])
+            req.timeoutInterval = 15
+            do {
+                let (data, response) = try await session.data(for: req)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                if status == 401 {
+                    await self.handleAuthFailed()
+                    return false
+                }
+                guard status == 200,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let access = json["access"] as? String else {
+                    // Transient (5xx, proxy munge, …) — keep the session.
+                    return false
+                }
+                tokens.access = access
+                return true
+            } catch {
+                // Network/offline — transient, keep the session.
+                return false
+            }
+        }
+        refreshTask = task
+        let result = await task.value
+        refreshTask = nil
+        return result
+    }
+
+    private func handleAuthFailed() async {
+        tokens.clear()
+        await onAuthFailed?()
+    }
+
+    // MARK: - Plumbing
+
+    private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.data(for: request)
+        } catch {
+            throw APIError.transport(error)
+        }
+    }
+
+    private func buildRequest(
+        _ path: String,
+        method: Method,
+        query: [String: String?],
+        body: Encodable?,
+        authed: Bool,
+        upload: Bool
+    ) throws -> URLRequest {
+        let base = upload ? Self.uploadBaseURL : Self.baseURL
+        guard var components = URLComponents(
+            url: base.appendingPathComponent(path),
+            resolvingAgainstBaseURL: false
+        ) else { throw APIError.invalidURL }
+
+        let items = query.compactMap { key, value -> URLQueryItem? in
+            guard let value else { return nil }
+            return URLQueryItem(name: key, value: value)
+        }
+        if !items.isEmpty { components.queryItems = items }
+        guard let url = components.url else { throw APIError.invalidURL }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = method.rawValue
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if authed, let header = tokens.bearerHeader() {
+            request.setValue(header, forHTTPHeaderField: "Authorization")
+        }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try Self.encoder.encode(AnyEncodable(body))
+        }
+        return request
+    }
+
+    private static func throwIfError(_ http: HTTPURLResponse, _ data: Data) throws {
+        guard !(200...299).contains(http.statusCode) else { return }
+        let message = (try? decoder.decode(APIErrorBody.self, from: data))?.message
+        throw APIError.server(status: http.statusCode, message: message)
+    }
+
+    // MARK: - Coders
+
+    static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let string = try container.decode(String.self)
+            if let date = Self.isoFractional.date(from: string) ?? Self.isoPlain.date(from: string) {
+                return date
+            }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Bad date: \(string)")
+        }
+        return decoder
+    }()
+
+    static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return encoder
+    }()
+
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let isoPlain = ISO8601DateFormatter()
+}
+
+/// Returned for endpoints with no useful body (logout, save toggles we ignore).
+struct EmptyResponse: Decodable {}
+
+/// Lets `request(body:)` take any `Encodable` without a generic param.
+private struct AnyEncodable: Encodable {
+    private let encodeFunc: (Encoder) throws -> Void
+    init(_ wrapped: Encodable) { encodeFunc = wrapped.encode }
+    func encode(to encoder: Encoder) throws { try encodeFunc(encoder) }
+}

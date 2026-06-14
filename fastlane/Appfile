@@ -1,0 +1,3 @@
+app_identifier("com.zoojoy.app")
+# Apple Team ID — supplied by the DEVELOPMENT_TEAM secret in CI.
+team_id(ENV["DEVELOPMENT_TEAM"])
