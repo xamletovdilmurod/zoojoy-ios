@@ -1,0 +1,415 @@
+import SwiftUI
+
+@MainActor
+final class ChannelViewModel: ObservableObject {
+    let slug: String
+
+    @Published var channel: Channel?
+    @Published var posts: [ChannelPost] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var actionError: String?
+
+    init(slug: String) { self.slug = slug }
+
+    /// Posts come back newest-first (-created_at); the design reads
+    /// top→bottom oldest→newest, so we reverse for display.
+    var orderedPosts: [ChannelPost] { posts.reversed() }
+
+    func load() async {
+        loading = true
+        error = nil
+        async let channelTask = ChannelsAPI.fetchChannel(slug: slug)
+        async let postsTask = ChannelsAPI.fetchChannelPosts(slug: slug)
+        let ch = try? await channelTask
+        let ps = try? await postsTask
+        if let ch { channel = ch }
+        if let ps { posts = ps }
+        if channel == nil { error = "Не удалось загрузить канал." }
+        loading = false
+    }
+
+    func refreshPosts() async {
+        if let ps = try? await ChannelsAPI.fetchChannelPosts(slug: slug) { posts = ps }
+        if let ch = try? await ChannelsAPI.fetchChannel(slug: slug) { channel = ch }
+    }
+
+    func toggleSubscribe() async {
+        do {
+            let r = try await ChannelsAPI.toggleSubscribe(slug: slug)
+            channel?.isSubscribed = r.isSubscribed
+            channel?.subscribersCount = r.subscribersCount
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+    }
+
+    func submitPost(text: String, media: [ChannelUploadFile], poll: ChannelPollPayload?) async -> Bool {
+        do {
+            let saved = try await ChannelsAPI.createChannelPost(slug: slug, text: text, media: media, poll: poll)
+            posts.insert(saved, at: 0)
+            await refreshPosts()
+            return true
+        } catch {
+            actionError = zjErrorMessage(error)
+            return false
+        }
+    }
+
+    func editPost(id: Int, text: String) async -> Bool {
+        do {
+            let saved = try await ChannelsAPI.editChannelPost(slug: slug, postId: id, text: text)
+            if let idx = posts.firstIndex(where: { $0.id == id }) { posts[idx] = saved }
+            return true
+        } catch {
+            actionError = zjErrorMessage(error)
+            return false
+        }
+    }
+
+    func deletePost(id: Int) async {
+        do {
+            try await ChannelsAPI.deleteChannelPost(slug: slug, postId: id)
+            posts.removeAll { $0.id == id }
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+    }
+
+    func vote(postId: Int, options: [Int]) async {
+        do {
+            let saved = try await ChannelsAPI.voteChannelPoll(slug: slug, postId: postId, options: options)
+            if let idx = posts.firstIndex(where: { $0.id == postId }) { posts[idx] = saved }
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+    }
+}
+
+/// Channel feed — posts, subscribe banner, and an owner-only composer.
+/// Public entry point for a single channel, addressed by slug.
+struct ChannelView: View {
+    let slug: String
+
+    @EnvironmentObject private var auth: AuthStore
+    @StateObject private var model: ChannelViewModel
+    @State private var editingPost: ChannelPost?
+    @State private var editText = ""
+    @State private var pendingDelete: ChannelPost?
+
+    init(slug: String) {
+        self.slug = slug
+        _model = StateObject(wrappedValue: ChannelViewModel(slug: slug))
+    }
+
+    private var isSignedIn: Bool {
+        if case .signedIn = auth.phase { return true }
+        return false
+    }
+
+    private var authorName: String {
+        if case let .signedIn(user) = auth.phase { return user.name }
+        return model.channel?.title ?? "Канал"
+    }
+
+    var body: some View {
+        Group {
+            if model.loading && model.channel == nil {
+                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.error, model.channel == nil {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if let channel = model.channel {
+                feed(channel: channel)
+            }
+        }
+        .navigationTitle(model.channel?.title ?? "Канал")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let channel = model.channel {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        ChannelInfoView(slug: slug)
+                    } label: {
+                        ChannelAvatar(channel: channel, size: 30)
+                    }
+                }
+            }
+        }
+        .task { if model.channel == nil { await model.load() } }
+        .sheet(item: $editingPost) { post in
+            EditPostSheet(initialText: post.text) { newText in
+                Task {
+                    if await model.editPost(id: post.id, text: newText) { editingPost = nil }
+                }
+            } onCancel: { editingPost = nil }
+        }
+        .alert("Удалить пост?", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        )) {
+            Button("Отмена", role: .cancel) { pendingDelete = nil }
+            Button("Удалить", role: .destructive) {
+                if let post = pendingDelete { Task { await model.deletePost(id: post.id) } }
+                pendingDelete = nil
+            }
+        } message: {
+            Text("Действие нельзя отменить.")
+        }
+        .alert("Не удалось", isPresented: Binding(
+            get: { model.actionError != nil },
+            set: { if !$0 { model.actionError = nil } }
+        )) {
+            Button("ОК", role: .cancel) { model.actionError = nil }
+        } message: {
+            Text(model.actionError ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private func feed(channel: Channel) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if model.orderedPosts.isEmpty {
+                        ContentUnavailableView("Пока нет постов",
+                                               systemImage: "doc.text",
+                                               description: nil)
+                            .padding(.top, 60)
+                    } else {
+                        ForEach(model.orderedPosts) { post in
+                            ChannelPostCard(post: post,
+                                            canManage: channel.canPost,
+                                            onVote: { opts in Task { await model.vote(postId: post.id, options: opts) } },
+                                            onEdit: { editingPost = post },
+                                            onDelete: { pendingDelete = post })
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+            .refreshable { await model.refreshPosts() }
+
+            Divider()
+
+            if channel.canPost {
+                ChannelComposer(authorName: authorName) { text, media, poll in
+                    await model.submitPost(text: text, media: media, poll: poll)
+                }
+            } else {
+                subscribeBar(channel: channel)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func subscribeBar(channel: Channel) -> some View {
+        Group {
+            if isSignedIn {
+                Button {
+                    Task { await model.toggleSubscribe() }
+                } label: {
+                    Text(channel.isSubscribed ? "Вы подписаны" : "ПОДПИСАТЬСЯ")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(channel.isSubscribed ? Color(.systemGray) : Color(red: 0.13, green: 0.62, blue: 0.85))
+            } else {
+                Text("Войдите, чтобы подписаться")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+}
+
+/// A single post bubble: optional image, media badges, poll, text, and a
+/// view-count / timestamp footer. Owners get an edit/delete context menu.
+struct ChannelPostCard: View {
+    let post: ChannelPost
+    let canManage: Bool
+    var onVote: ([Int]) -> Void = { _ in }
+    var onEdit: () -> Void = {}
+    var onDelete: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let url = post.imageURL {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Color(.tertiarySystemBackground)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 280)
+                .clipped()
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                mediaBadges
+
+                if let poll = post.poll {
+                    ChannelPollView(poll: poll, onVote: onVote)
+                }
+
+                if !post.text.isEmpty {
+                    Text(post.text)
+                        .font(.body)
+                        .textSelection(.enabled)
+                }
+
+                HStack(spacing: 4) {
+                    Spacer()
+                    Image(systemName: "eye")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("\(post.viewsCount)  ·  \(footerDate)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(12)
+        }
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contextMenu {
+            if canManage {
+                Button { onEdit() } label: { Label("Редактировать", systemImage: "pencil") }
+                Button(role: .destructive) { onDelete() } label: { Label("Удалить", systemImage: "trash") }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var mediaBadges: some View {
+        HStack(spacing: 8) {
+            if post.videoURL != nil { mediaBadge("video.fill", "Видео") }
+            if post.circleVideoURL != nil { mediaBadge("circle.circle.fill", "Кружок") }
+            if post.audioURL != nil { mediaBadge("waveform", "Голосовое") }
+        }
+    }
+
+    private func mediaBadge(_ symbol: String, _ label: String) -> some View {
+        Label(label, systemImage: symbol)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color(.tertiarySystemBackground), in: Capsule())
+    }
+
+    private var footerDate: String {
+        guard let date = post.createdAt else { return "" }
+        if Calendar.current.isDateInToday(date) {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            return f.string(from: date)
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ru_RU")
+        f.dateFormat = "d MMM"
+        return f.string(from: date)
+    }
+}
+
+/// Inline poll renderer: shows options with vote bars once the viewer has
+/// voted (or for anonymous results), tappable to cast a vote otherwise.
+struct ChannelPollView: View {
+    let poll: ChannelPoll
+    var onVote: ([Int]) -> Void
+
+    private var showResults: Bool { poll.hasVoted }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: poll.isQuiz ? "checkmark.circle" : "chart.bar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(poll.question)
+                    .font(.subheadline.weight(.semibold))
+            }
+
+            ForEach(poll.options) { option in
+                Button {
+                    if !poll.hasVoted { onVote([option.index]) }
+                } label: {
+                    optionRow(option)
+                }
+                .buttonStyle(.plain)
+                .disabled(poll.hasVoted)
+            }
+
+            Text("\(poll.totalVotes) " + pluralRu(poll.totalVotes, "голос", "голоса", "голосов"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func optionRow(_ option: ChannelPoll.Option) -> some View {
+        let isMine = poll.myVotes.contains(option.index)
+        HStack {
+            if isMine {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+            }
+            Text(option.label).font(.subheadline)
+            Spacer()
+            if showResults {
+                Text(percentLabel(option.count))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+    }
+
+    private func percentLabel(_ count: Int) -> String {
+        guard poll.totalVotes > 0 else { return "0%" }
+        return "\(Int(round(Double(count) / Double(poll.totalVotes) * 100)))%"
+    }
+}
+
+/// Bottom sheet for editing a post's text (media stays as-is).
+struct EditPostSheet: View {
+    @State private var text: String
+    var onSave: (String) -> Void
+    var onCancel: () -> Void
+
+    init(initialText: String, onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+        _text = State(initialValue: initialText)
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Текст поста") {
+                    TextField("Текст", text: $text, axis: .vertical)
+                        .lineLimit(4...12)
+                }
+            }
+            .navigationTitle("Редактировать пост")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Отмена", action: onCancel)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Сохранить") { onSave(text) }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}

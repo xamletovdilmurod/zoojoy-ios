@@ -39,7 +39,11 @@ struct AnimalsListView: View {
                     }
                 } else {
                     List(model.animals) { animal in
-                        AnimalRow(animal: animal)
+                        NavigationLink {
+                            AnimalDetailView(slug: animal.slug)
+                        } label: {
+                            AnimalRow(animal: animal)
+                        }
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }

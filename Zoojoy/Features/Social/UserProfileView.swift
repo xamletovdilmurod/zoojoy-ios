@@ -1,0 +1,529 @@
+import SwiftUI
+
+@MainActor
+final class UserProfileViewModel: ObservableObject {
+    @Published var profile: PublicProfile?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var busyMute = false
+    @Published var busySave = false
+
+    let username: String
+
+    init(username: String) { self.username = username }
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            profile = try await UsersAPI.fetchPublicProfile(username: username)
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+
+    func toggleMute() async {
+        guard !busyMute else { return }
+        busyMute = true
+        defer { busyMute = false }
+        do {
+            let r = try await UsersAPI.toggleMute(username: username)
+            profile?.isMutedByMe = r.muted
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+    }
+
+    func toggleSave() async {
+        guard !busySave else { return }
+        busySave = true
+        defer { busySave = false }
+        do {
+            if profile?.isSavedByMe == true {
+                let r = try await UsersAPI.unsaveContact(username: username)
+                profile?.isSavedByMe = r.saved
+            } else {
+                let nickname = profile?.displayName ?? ""
+                let r = try await UsersAPI.saveContact(username: username, nickname: nickname)
+                profile?.isSavedByMe = r.saved
+            }
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+    }
+}
+
+/// Another user's PUBLIC profile (app/u/[username]). Blue hero with a
+/// large ringed avatar, tier banner, action strip (написать /
+/// заглушить / поделиться / ещё), stories ring + archive strip,
+/// channels, and an info card. The current user's OWN profile lives in
+/// the Profile domain (`ProfileView`).
+struct UserProfileView: View {
+    @StateObject private var model: UserProfileViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var showMore = false
+
+    init(username: String) {
+        _model = StateObject(wrappedValue: UserProfileViewModel(username: username))
+    }
+
+    var body: some View {
+        Group {
+            if let p = model.profile {
+                content(p)
+            } else if model.loading {
+                ProgressView("Загрузка…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(SocPalette.pageBG)
+            } else {
+                ContentUnavailableView {
+                    Label("Не удалось загрузить", systemImage: "person.crop.circle.badge.exclamationmark")
+                } description: {
+                    Text(model.error ?? "Профиль недоступен.")
+                } actions: {
+                    Button("Повторить") { Task { await model.load() } }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(SocPalette.pageBG)
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task { if model.profile == nil { await model.load() } }
+    }
+
+    private func content(_ p: PublicProfile) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                hero(p)
+                if let banner = TierBannerSpec.spec(for: p.verifiedTier) {
+                    tierBanner(banner, customTitle: p.customTitle)
+                }
+                actionStrip(p)
+                storiesSection(p)
+                archiveSection(p)
+                channelsSection(p)
+                infoCard(p)
+            }
+            .padding(.bottom, 48)
+        }
+        .background(SocPalette.pageBG.ignoresSafeArea())
+        .confirmationDialog("", isPresented: $showMore, titleVisibility: .hidden) {
+            Button(p.isSavedByMe == true ? "Удалить из контактов" : "Добавить в контакты") {
+                Task { await model.toggleSave() }
+            }
+            if let url = p.shareURL {
+                ShareLink(item: url) { Text("Скопировать ссылку") }
+            }
+            Button("Пожаловаться") {
+                // TODO: cross-domain — отправить жалобу
+            }
+            Button(p.isBlockedByMe == true ? "Заблокирован" : "Заблокировать", role: .destructive) {
+                // TODO: cross-domain — blockUser(\(p.id))
+            }
+            Button("Отмена", role: .cancel) {}
+        }
+    }
+
+    // MARK: Hero
+
+    private func hero(_ p: PublicProfile) -> some View {
+        ZStack(alignment: .top) {
+            ProfileHeroBackground(colorHex: p.profileBackgroundColor,
+                                  iconSlug: p.profileBackgroundText)
+                .frame(height: 320)
+                .clipped()
+
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 56)
+                SocRingedAvatar(url: p.avatarURL, initials: p.initials,
+                                size: 148, ring: p.profileRing)
+                    .padding(.top, 8)
+
+                HStack(spacing: 8) {
+                    Text(p.displayName.isEmpty ? p.username : p.displayName)
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                    if p.verifiedTier.hasTick {
+                        SocVerifiedTick(tier: p.verifiedTier, size: 22)
+                    }
+                    if let icon = p.emojiStatusIcon?.imageURL {
+                        AsyncImage(url: icon) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                            .frame(width: 22, height: 22)
+                    } else if !p.emojiStatus.isEmpty {
+                        Text(p.emojiStatus).font(.system(size: 18))
+                    }
+                }
+                .padding(.top, 18)
+                .padding(.horizontal, 16)
+
+                HStack(spacing: 6) {
+                    if p.isOnline {
+                        Circle().fill(Color(red: 0.06, green: 0.72, blue: 0.51))
+                            .frame(width: 7, height: 7)
+                    }
+                    Text(lastSeenText(p))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    private func lastSeenText(_ p: PublicProfile) -> String {
+        if p.isOnline { return "в сети" }
+        if let seen = p.lastSeen { return "был(а) \(seen.socTimeAgo)" }
+        return "был(а) недавно"
+    }
+
+    // MARK: Tier banner
+
+    private func tierBanner(_ spec: TierBannerSpec, customTitle: String) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.20)).frame(width: 40, height: 40)
+                Text(spec.emoji).font(.system(size: 22))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(spec.title).font(.headline.weight(.black)).foregroundStyle(.white)
+                Text(customTitle.isEmpty ? spec.subtitle : customTitle)
+                    .font(.caption).foregroundStyle(.white.opacity(0.85))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LinearGradient(colors: spec.colors, startPoint: .leading, endPoint: .trailing))
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+    }
+
+    // MARK: Action strip
+
+    private func actionStrip(_ p: PublicProfile) -> some View {
+        HStack(spacing: 8) {
+            actionBtn(symbol: "bubble.left", label: "Написать", tint: SocPalette.link) {
+                // TODO: cross-domain — startDirect(\(p.username))
+            }
+            actionBtn(symbol: p.isMutedByMe == true ? "bell" : "bell.slash",
+                      label: p.isMutedByMe == true ? "Включить" : "Заглушить",
+                      tint: p.isMutedByMe == true ? Color(red: 0.96, green: 0.62, blue: 0.04) : SocPalette.link,
+                      busy: model.busyMute) {
+                Task { await model.toggleMute() }
+            }
+            if let url = p.shareURL {
+                ShareLink(item: url) {
+                    actionBtnLabel(symbol: "square.and.arrow.up", label: "Поделиться", tint: SocPalette.link)
+                }
+                .buttonStyle(.plain)
+            }
+            actionBtn(symbol: "ellipsis", label: "Ещё", tint: SocPalette.link) {
+                showMore = true
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+    }
+
+    private func actionBtn(symbol: String, label: String, tint: Color,
+                           busy: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            actionBtnLabel(symbol: symbol, label: label, tint: tint, busy: busy)
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+    }
+
+    private func actionBtnLabel(symbol: String, label: String, tint: Color, busy: Bool = false) -> some View {
+        VStack(spacing: 6) {
+            if busy {
+                ProgressView().tint(tint).frame(height: 20)
+            } else {
+                Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(tint)
+            }
+            Text(label).font(.caption2.weight(.bold)).foregroundStyle(tint)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(SocPalette.cardBG))
+    }
+
+    // MARK: Stories
+
+    @ViewBuilder
+    private func storiesSection(_ p: PublicProfile) -> some View {
+        if let stories = p.stories, !stories.isEmpty {
+            section(title: "ИСТОРИИ", right: "\(stories.count)") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(stories) { s in
+                            Button {
+                                // TODO: cross-domain — открыть истории /stories/u/\(p.username)
+                            } label: {
+                                storyThumb(thumb: s.thumbURL, ring: s.kind.socRingColor,
+                                           ringWidth: 2, isVideo: s.isVideo,
+                                           caption: s.caption, badge: nil)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func archiveSection(_ p: PublicProfile) -> some View {
+        if let archive = p.pastStories {
+            if archive.isEmpty {
+                section(title: "АРХИВ", right: "0") {
+                    Text("Истёкшие истории появятся здесь.")
+                        .font(.footnote)
+                        .foregroundStyle(SocPalette.label)
+                        .padding(.horizontal, 16).padding(.vertical, 18)
+                }
+            } else {
+                section(title: "АРХИВ", right: "\(archive.count)") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(archive) { s in
+                                Button {
+                                    // TODO: cross-domain — открыть архивную историю в StoryViewer
+                                } label: {
+                                    storyThumb(thumb: s.thumbURL, ring: s.kind.socRingColor.opacity(0.4),
+                                               ringWidth: 1.5, isVideo: s.isVideo,
+                                               caption: s.caption,
+                                               badge: s.createdAt?.socAgoShort)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                    }
+                }
+            }
+        }
+    }
+
+    private func storyThumb(thumb: URL?, ring: Color, ringWidth: CGFloat,
+                            isVideo: Bool, caption: String, badge: String?) -> some View {
+        ZStack(alignment: .topTrailing) {
+            ZStack {
+                SocPalette.cardBG
+                if let thumb {
+                    AsyncImage(url: thumb) { $0.resizable().scaledToFill() } placeholder: {
+                        Image(systemName: "photo").foregroundStyle(SocPalette.label)
+                    }
+                } else {
+                    Image(systemName: "photo").foregroundStyle(SocPalette.label)
+                }
+            }
+            .frame(width: 96, height: 130)
+            .clipped()
+
+            if let badge {
+                Text(badge)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color(red: 0.9, green: 0.87, blue: 0.79))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.65)))
+                    .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if isVideo {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 10)).foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Color.black.opacity(0.55)))
+                    .padding(6)
+            }
+            if !caption.isEmpty {
+                Text(caption)
+                    .font(.system(size: 10)).foregroundStyle(.white)
+                    .lineLimit(2)
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.black.opacity(0.55))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+        .frame(width: 96, height: 130)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(ring, lineWidth: ringWidth)
+        )
+    }
+
+    // MARK: Channels
+
+    @ViewBuilder
+    private func channelsSection(_ p: PublicProfile) -> some View {
+        if !p.channels.isEmpty {
+            let total = p.channels.reduce(0) { $0 + $1.subscribersCount }
+            section(title: "КАНАЛЫ", right: "\(total) подписчиков") {
+                VStack(spacing: 0) {
+                    ForEach(Array(p.channels.enumerated()), id: \.element.id) { idx, c in
+                        Button {
+                            // TODO: cross-domain — открыть канал /channels/\(c.slug)
+                        } label: {
+                            HStack(spacing: 12) {
+                                channelAvatar(c)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 4) {
+                                        Text(c.title)
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundStyle(SocPalette.value)
+                                            .lineLimit(1)
+                                        if c.isVerified { SocVerifiedTick(tier: .verified, size: 12) }
+                                    }
+                                    Text("\(c.subscribersCount) подписчиков")
+                                        .font(.caption).foregroundStyle(SocPalette.label)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 12)
+                        }
+                        .buttonStyle(.plain)
+                        if idx < p.channels.count - 1 {
+                            Rectangle().fill(SocPalette.divider).frame(height: 0.5)
+                                .padding(.leading, 14)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func channelAvatar(_ c: PublicChannelSummary) -> some View {
+        ZStack {
+            Color(red: 1.0, green: 0.55, blue: 0.38)
+            if let url = c.avatarURL {
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+            } else {
+                Text(String(c.title.prefix(1)).uppercased())
+                    .font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .clipShape(Circle())
+    }
+
+    // MARK: Info card
+
+    private func infoCard(_ p: PublicProfile) -> some View {
+        section(title: nil, right: nil) {
+            VStack(spacing: 0) {
+                infoRow(label: "Имя пользователя") {
+                    Text("@\(p.username)")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(SocPalette.link)
+                }
+                if !p.bio.isEmpty {
+                    divider
+                    infoRow(label: "О себе") {
+                        Text(p.bio).font(.system(size: 15)).foregroundStyle(SocPalette.value)
+                    }
+                }
+                if !p.city.isEmpty {
+                    divider
+                    infoRow(label: "Город") {
+                        Text(p.city).font(.system(size: 15)).foregroundStyle(SocPalette.value)
+                    }
+                }
+                if let joined = p.dateJoined {
+                    divider
+                    infoRow(label: "В сети с") {
+                        Text(joined.socJoined).font(.system(size: 15)).foregroundStyle(SocPalette.value)
+                    }
+                }
+                if p.listingsCount > 0 {
+                    divider
+                    infoRow(label: "Объявления") {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.stack.3d.up").font(.caption).foregroundStyle(SocPalette.coral)
+                            Text("\(p.listingsCount)").font(.system(size: 15)).foregroundStyle(SocPalette.value)
+                        }
+                    }
+                }
+                if p.referralsCount > 0 {
+                    divider
+                    infoRow(label: "Приглашения") {
+                        HStack(spacing: 6) {
+                            Image(systemName: "person.badge.plus").font(.caption)
+                                .foregroundStyle(Color(red: 0.2, green: 0.83, blue: 0.6))
+                            Text("\(p.referralsCount)").font(.system(size: 15)).foregroundStyle(SocPalette.value)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func infoRow<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 13)).foregroundStyle(SocPalette.label)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(SocPalette.divider).frame(height: 0.5)
+    }
+
+    // MARK: Section shell
+
+    private func section<Content: View>(title: String?, right: String?,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if title != nil || right != nil {
+                HStack {
+                    if let title { Text(title).font(.caption).foregroundStyle(SocPalette.label) }
+                    Spacer()
+                    if let right { Text(right).font(.caption).foregroundStyle(SocPalette.label) }
+                }
+                .padding(.horizontal, 28)
+            }
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(SocPalette.cardBG))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 12)
+        }
+        .padding(.top, 22)
+    }
+}
+
+/// Tier banner spec (CEO / Developer / Verified). Premium intentionally
+/// has no banner — it shows only the gold tick next to the name.
+private struct TierBannerSpec {
+    let title: String
+    let subtitle: String
+    let emoji: String
+    let colors: [Color]
+
+    static func spec(for tier: VerifiedTier) -> TierBannerSpec? {
+        switch tier {
+        case .ceo:
+            return .init(title: "Основатель", subtitle: "Команда Zoojoy", emoji: "👑",
+                         colors: [Color(red: 1, green: 0.84, blue: 0), Color(red: 0.85, green: 0.46, blue: 0.04)])
+        case .developer:
+            return .init(title: "Разработчик", subtitle: "Команда Zoojoy", emoji: "💻",
+                         colors: [Color(red: 0.06, green: 0.72, blue: 0.51), Color(red: 0.02, green: 0.59, blue: 0.41)])
+        case .verified:
+            return .init(title: "Проверенный аккаунт", subtitle: "Подтверждён Zoojoy", emoji: "✓",
+                         colors: [Color(red: 0.13, green: 0.62, blue: 0.85), Color(red: 0.12, green: 0.5, blue: 0.67)])
+        default:
+            return nil
+        }
+    }
+}

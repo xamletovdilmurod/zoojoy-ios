@@ -1,0 +1,154 @@
+import SwiftUI
+
+@MainActor
+final class AdminSettingsViewModel: ObservableObject {
+    @Published var draft = SiteSettings()
+    @Published var loading = false
+    @Published var saving = false
+    @Published var error: String?
+    @Published var savedToast = false
+    private var loaded = false
+
+    func load() async {
+        loading = true; error = nil
+        do {
+            draft = try await AdminAPI.siteSettings()
+            loaded = true
+        } catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    var isReady: Bool { loaded }
+
+    func save(_ patch: SiteSettingsPatch) async {
+        saving = true; defer { saving = false }
+        do {
+            draft = try await AdminAPI.patchSiteSettings(patch)
+            savedToast = true
+        } catch { self.error = zjErrorMessage(error) }
+    }
+
+    func saveBanner() async {
+        await save(SiteSettingsPatch(
+            bannerEnabled: draft.bannerEnabled ?? false,
+            bannerTextRu: draft.bannerTextRu ?? "",
+            bannerTextEn: draft.bannerTextEn ?? "",
+            bannerTextUz: draft.bannerTextUz ?? ""))
+    }
+
+    func saveAdoptionRules() async {
+        let version = (draft.adoptionRulesVersion ?? "").trimmingCharacters(in: .whitespaces)
+        await save(SiteSettingsPatch(
+            adoptionRulesVersion: version.isEmpty ? "v1.0" : version,
+            adoptionRulesRu: draft.adoptionRulesRu ?? "",
+            adoptionRulesEn: draft.adoptionRulesEn ?? "",
+            adoptionRulesUz: draft.adoptionRulesUz ?? ""))
+    }
+
+    func saveVersion() async {
+        await save(SiteSettingsPatch(
+            mobileLatestVersion: draft.mobileLatestVersion ?? "",
+            mobileMinVersion: draft.mobileMinVersion ?? "",
+            mobileChangelogRu: draft.mobileChangelogRu ?? "",
+            mobileStoreUrlIos: draft.mobileStoreUrlIos ?? "",
+            mobileStoreUrlAndroid: draft.mobileStoreUrlAndroid ?? ""))
+    }
+}
+
+/// Site-settings editor for the SiteSettings singleton. Per-section save.
+struct AdminSettingsView: View {
+    @StateObject private var model = AdminSettingsViewModel()
+
+    var body: some View {
+        Group {
+            if model.loading && !model.isReady {
+                ProgressView("Загрузка…")
+            } else if let error = model.error, !model.isReady {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                Form {
+                    Section("Баннер сайта") {
+                        Toggle("Показывать баннер", isOn: bind(\.bannerEnabled, default: false))
+                        field("RU", bind(\.bannerTextRu), multiline: true)
+                        field("EN", bind(\.bannerTextEn), multiline: true)
+                        field("UZ", bind(\.bannerTextUz), multiline: true)
+                        saveButton { await model.saveBanner() }
+                    }
+
+                    Section("Регламент усыновления") {
+                        field("Версия", bind(\.adoptionRulesVersion), placeholder: "v1.0")
+                        field("RU", bind(\.adoptionRulesRu), multiline: true, tall: true)
+                        field("EN", bind(\.adoptionRulesEn), multiline: true, tall: true)
+                        field("UZ", bind(\.adoptionRulesUz), multiline: true, tall: true)
+                        saveButton { await model.saveAdoptionRules() }
+                    }
+
+                    Section("Версия приложения") {
+                        field("Последняя версия", bind(\.mobileLatestVersion), placeholder: "1.4.0")
+                        field("Минимальная поддерживаемая", bind(\.mobileMinVersion), placeholder: "1.0.0")
+                        field("Что нового (RU)", bind(\.mobileChangelogRu), multiline: true, tall: true)
+                        field("App Store URL", bind(\.mobileStoreUrlIos), autocaps: false)
+                        field("Google Play URL", bind(\.mobileStoreUrlAndroid), autocaps: false)
+                        saveButton { await model.saveVersion() }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Настройки сайта")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if !model.isReady { await model.load() } }
+        .alert("Сохранено ✓", isPresented: $model.savedToast) { Button("OK") {} }
+        .alert("Не удалось сохранить", isPresented: Binding(
+            get: { model.error != nil && model.isReady },
+            set: { if !$0 { model.error = nil } }
+        )) {
+            Button("OK") { model.error = nil }
+        } message: { if let e = model.error { Text(e) } }
+    }
+
+    // MARK: Field helpers
+
+    @ViewBuilder
+    private func field(_ label: String, _ value: Binding<String>, placeholder: String = "", multiline: Bool = false, tall: Bool = false, autocaps: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label.uppercased()).font(.caption2.bold()).foregroundStyle(.secondary)
+            if multiline {
+                TextField(placeholder, text: value, axis: .vertical)
+                    .lineLimit(tall ? 5...12 : 2...5)
+            } else {
+                TextField(placeholder, text: value)
+                    .textInputAutocapitalization(autocaps ? .sentences : .never)
+                    .autocorrectionDisabled(!autocaps)
+            }
+        }
+    }
+
+    private func saveButton(_ action: @escaping () async -> Void) -> some View {
+        Button {
+            Task { await action() }
+        } label: {
+            HStack {
+                if model.saving { ProgressView() }
+                Text("Сохранить").bold()
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(model.saving)
+    }
+
+    // MARK: Binding bridges (optional String/Bool → non-optional)
+
+    private func bind(_ keyPath: WritableKeyPath<SiteSettings, String?>) -> Binding<String> {
+        Binding(
+            get: { model.draft[keyPath: keyPath] ?? "" },
+            set: { model.draft[keyPath: keyPath] = $0 }
+        )
+    }
+    private func bind(_ keyPath: WritableKeyPath<SiteSettings, Bool?>, default def: Bool) -> Binding<Bool> {
+        Binding(
+            get: { model.draft[keyPath: keyPath] ?? def },
+            set: { model.draft[keyPath: keyPath] = $0 }
+        )
+    }
+}

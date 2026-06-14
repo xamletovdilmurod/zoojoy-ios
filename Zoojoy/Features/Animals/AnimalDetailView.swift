@@ -1,0 +1,487 @@
+import SwiftUI
+import UIKit
+
+@MainActor
+final class AnimalDetailViewModel: ObservableObject {
+    @Published var detail: AnimalDetail?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var actionError: String?
+    @Published var actionBusy = false
+
+    let slug: String
+    init(slug: String) { self.slug = slug }
+
+    func load() async {
+        loading = true; error = nil
+        do { detail = try await AnimalsAPI.fetchAnimal(slug: slug) }
+        catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    func toggleSave() async {
+        guard let d = detail else { return }
+        do {
+            let saved = try await AnimalsAPI.toggleSave(slug: slug)
+            detail = d.withSaved(saved)
+        } catch { actionError = zjErrorMessage(error) }
+    }
+
+    func setStatus(_ status: String) async {
+        actionBusy = true; defer { actionBusy = false }
+        do { detail = try await AnimalsAPI.patchAnimal(slug: slug, .init(status: status)) }
+        catch { actionError = zjErrorMessage(error) }
+    }
+
+    func delete() async -> Bool {
+        actionBusy = true; defer { actionBusy = false }
+        do { try await AnimalsAPI.deleteAnimal(slug: slug); return true }
+        catch { actionError = zjErrorMessage(error); return false }
+    }
+
+    func sendAdoptionRequest(_ message: String) async -> AdoptionRequest? {
+        actionBusy = true; defer { actionBusy = false }
+        do { return try await AnimalsAPI.createAdoptionRequest(animalSlug: slug, introMessage: message) }
+        catch { actionError = zjErrorMessage(error); return nil }
+    }
+}
+
+private extension AnimalDetail {
+    func withSaved(_ saved: Bool) -> AnimalDetail {
+        AnimalDetail(id: id, slug: slug, title: title, species: species, breed: breed,
+                     ageMonths: ageMonths, gender: gender, listingType: listingType, price: price,
+                     status: status, city: city, isVaccinated: isVaccinated, isSterilized: isSterilized,
+                     viewsCount: viewsCount, primaryImage: primaryImage, isSaved: saved, owner: owner,
+                     createdAt: createdAt, description: description, specialNeeds: specialNeeds,
+                     images: images, updatedAt: updatedAt, shelter: shelter,
+                     interestedChatsCount: interestedChatsCount, lostReport: lostReport)
+    }
+}
+
+/// Public entry point for the animal detail screen.
+struct AnimalDetailView: View {
+    let slug: String
+    @StateObject private var model: AnimalDetailViewModel
+    @EnvironmentObject private var auth: AuthStore
+
+    @State private var requestSheet = false
+    @State private var showDeleteConfirm = false
+    @State private var showCloseConfirm = false
+    @State private var deleted = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(slug: String) {
+        self.slug = slug
+        _model = StateObject(wrappedValue: AnimalDetailViewModel(slug: slug))
+    }
+
+    private var currentUserId: Int? {
+        if case let .signedIn(user) = auth.phase { return user.id }
+        return nil
+    }
+    private var isOwner: Bool {
+        guard let d = model.detail else { return false }
+        return currentUserId == d.owner.id
+    }
+
+    var body: some View {
+        Group {
+            if let d = model.detail {
+                content(d)
+            } else if model.loading {
+                ProgressView("Загрузка…")
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                Color.clear
+            }
+        }
+        .navigationTitle(model.detail?.title ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.detail == nil { await model.load() } }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil },
+            set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        .onChange(of: deleted) { _, gone in if gone { dismiss() } }
+    }
+
+    @ViewBuilder
+    private func content(_ d: AnimalDetail) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                GalleryView(urls: d.gallery, closed: d.isClosed, listingType: d.listingType,
+                            species: d.species)
+
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(d.title).font(.largeTitle.bold())
+                        Text(d.headerLine).foregroundStyle(.secondary)
+                    }
+
+                    factChips(d)
+
+                    if let report = d.lostReport, report.status == .active {
+                        LostAlertCard(report: report)
+                    }
+
+                    if !d.description.isEmpty {
+                        Text(d.description).font(.body)
+                    }
+
+                    if !d.specialNeeds.isEmpty {
+                        specialNeedsCard(d.specialNeeds)
+                    }
+
+                    ownerCard(d)
+
+                    actions(d)
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+            }
+        }
+        .toolbar {
+            if !isOwner && !d.isClosed {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await model.toggleSave() } } label: {
+                        Image(systemName: d.isSaved ? "heart.fill" : "heart")
+                            .foregroundStyle(d.isSaved ? .pink : .secondary)
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $requestSheet) {
+            AdoptionRequestComposer(animalTitle: d.title) { message in
+                let req = await model.sendAdoptionRequest(message)
+                return req != nil
+            }
+        }
+        .confirmationDialog("Удалить объявление?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                Task { if await model.delete() { deleted = true } }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Это действие нельзя отменить.") }
+        .confirmationDialog(
+            d.listingType == .sale ? "Пометить как продано?" : "Пометить как пристроено?",
+            isPresented: $showCloseConfirm, titleVisibility: .visible
+        ) {
+            Button("Да") { Task { await model.setStatus("closed") } }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Объявление скроется из поиска, можно будет снова открыть.") }
+    }
+
+    @ViewBuilder
+    private func factChips(_ d: AnimalDetail) -> some View {
+        HStack(spacing: 8) {
+            if d.isVaccinated { Chip(text: "✓ Привит", color: .green) }
+            if d.isSterilized { Chip(text: "✓ Стерилизован", color: .blue) }
+            if d.listingType == .sale, let price = d.price {
+                Chip(text: "\(rubFormat(price)) сум", color: .orange)
+            } else if d.listingType == .free {
+                Chip(text: "Бесплатно", color: .green)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func specialNeedsCard(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("⚠️ ОСОБЕННОСТИ").font(.caption.bold()).foregroundStyle(.orange)
+            Text(text).font(.subheadline)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private func ownerCard(_ d: AnimalDetail) -> some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: d.owner.avatarUrl.flatMap(URL.init(string:))) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                ZStack {
+                    Color.pink.opacity(0.15)
+                    Text(String(d.owner.displayName.prefix(1)).uppercased())
+                        .font(.headline).foregroundStyle(.pink)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading) {
+                Text(d.owner.displayName).font(.headline)
+                Text(d.city).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding()
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private func actions(_ d: AnimalDetail) -> some View {
+        VStack(spacing: 10) {
+            if isOwner {
+                VStack(spacing: 8) {
+                    NavigationLink {
+                        EditAnimalView(slug: slug) { Task { await model.load() } }
+                    } label: { ActionRow(systemImage: "pencil", title: "Редактировать") }
+
+                    if !d.isClosed {
+                        Button { showCloseConfirm = true } label: {
+                            ActionRow(systemImage: "house",
+                                      title: d.listingType == .sale ? "Продано" : "Пристроен")
+                        }
+                    } else {
+                        Button { Task { await model.setStatus("active") } } label: {
+                            ActionRow(systemImage: "arrow.clockwise", title: "Открыть снова")
+                        }
+                    }
+                    Button(role: .destructive) { showDeleteConfirm = true } label: {
+                        ActionRow(systemImage: "trash", title: "Удалить объявление", tint: .red)
+                    }
+                }
+            } else if d.isClosed {
+                VStack(spacing: 6) {
+                    Image(systemName: "house").font(.title2)
+                    Text("Уже нашёл дом").font(.headline)
+                    Text(d.listingType == .sale ? "Этот питомец продан" : "Этот питомец пристроен")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity).padding()
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            } else if currentUserId != nil, currentUserId != d.owner.id {
+                Button { requestSheet = true } label: {
+                    Label("Подать заявку на усыновление", systemImage: "heart.text.square")
+                        .font(.headline).frame(maxWidth: .infinity).padding()
+                        .background(.tint, in: RoundedRectangle(cornerRadius: 16))
+                        .foregroundStyle(.white)
+                }
+                if let n = d.interestedChatsCount, n > 0 {
+                    Text("🐾 \(n) \(pluralRu(n, "человек", "человека", "человек")) уже интересуются")
+                        .font(.caption.bold()).foregroundStyle(.pink)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+
+            if d.shelter != nil, currentUserId != nil, currentUserId != d.owner.id {
+                NavigationLink {
+                    GuardianView(slug: slug)
+                } label: {
+                    Label("💜 Стать куратором", systemImage: "heart")
+                        .font(.headline).frame(maxWidth: .infinity).padding()
+                        .background(Color.purple, in: RoundedRectangle(cornerRadius: 16))
+                        .foregroundStyle(.white)
+                }
+            }
+
+            NavigationLink {
+                PetDiaryView(slug: slug, animalTitle: d.title, primaryImage: d.primaryImage,
+                             ownerId: d.owner.id)
+            } label: {
+                Label("Дневник питомца", systemImage: "book")
+                    .font(.headline).frame(maxWidth: .infinity).padding()
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.pink.opacity(0.4)))
+                    .foregroundStyle(.pink)
+            }
+
+            if isOwner {
+                NavigationLink {
+                    LostPetReportView(slug: slug, animalTitle: d.title,
+                                      city: d.city, primaryImage: d.primaryImage)
+                } label: {
+                    Label("Питомец потерялся", systemImage: "exclamationmark.triangle")
+                        .font(.headline).frame(maxWidth: .infinity).padding()
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.4)))
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Gallery
+
+private struct GalleryView: View {
+    let urls: [String]
+    let closed: Bool
+    let listingType: ListingType
+    let species: Species
+    @State private var index = 0
+
+    var body: some View {
+        ZStack {
+            if urls.isEmpty {
+                ZStack {
+                    Color(.secondarySystemBackground)
+                    Text("🐾").font(.system(size: 72))
+                }
+                .frame(height: 320)
+            } else {
+                TabView(selection: $index) {
+                    ForEach(Array(urls.enumerated()), id: \.offset) { i, u in
+                        PetAsyncImage(url: URL(string: u), species: species)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 320).clipped().tag(i)
+                    }
+                }
+                .frame(height: 320)
+                .tabViewStyle(.page(indexDisplayMode: urls.count > 1 ? .automatic : .never))
+            }
+            if closed {
+                Color.black.opacity(0.45)
+                Text(listingType == .sale ? "ПРОДАНО" : "ПРИСТРОЕН")
+                    .font(.headline.bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .background(Color.black.opacity(0.6), in: Capsule())
+                    .rotationEffect(.degrees(-6))
+            }
+        }
+        .frame(height: 320)
+    }
+}
+
+// MARK: - Lost alert card
+
+private struct LostAlertCard: View {
+    let report: LostPetReport
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(.white)
+                Text("ПОТЕРЯЛСЯ").font(.subheadline.bold()).foregroundStyle(.white)
+                Spacer()
+                if report.rewardSum > 0 {
+                    Text("💰 \(rubFormat(report.rewardSum)) сум")
+                        .font(.caption.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Color.white.opacity(0.25), in: Capsule())
+                }
+            }
+            .padding()
+            .background(LinearGradient(colors: [.orange, .red.opacity(0.8)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+
+            VStack(alignment: .leading, spacing: 10) {
+                if !report.lastSeenLabel.isEmpty {
+                    row(icon: "mappin.and.ellipse", title: "Последний раз видели", value: report.lastSeenLabel)
+                }
+                if let at = report.lastSeenAt {
+                    row(icon: "clock", title: "Когда", value: at.ruDateTime)
+                }
+                if !report.notes.isEmpty {
+                    row(icon: "doc.text", title: "Приметы / заметка", value: report.notes)
+                }
+                if !report.contact.isEmpty {
+                    contactButton(report.contact)
+                }
+            }
+            .padding()
+            .background(Color.orange.opacity(0.08))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.orange.opacity(0.45)))
+    }
+
+    @ViewBuilder
+    private func row(icon: String, title: String, value: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(.orange).font(.caption)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.uppercased()).font(.caption2.bold()).foregroundStyle(.orange)
+                Text(value).font(.subheadline)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func contactButton(_ contact: String) -> some View {
+        let phone = contact.filter { $0.isNumber || $0 == "+" }
+        let isPhone = phone.count >= 7
+        Button {
+            if isPhone, let url = URL(string: "tel:\(phone)") { UIApplication.shared.open(url) }
+        } label: {
+            Label(isPhone ? "Позвонить · \(contact)" : contact,
+                  systemImage: isPhone ? "phone.fill" : "person")
+                .font(.subheadline.bold()).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(Color.orange, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .disabled(!isPhone)
+    }
+}
+
+// MARK: - Small reusable bits
+
+private struct Chip: View {
+    let text: String
+    let color: Color
+    var body: some View {
+        Text(text).font(.caption.bold()).foregroundStyle(color)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private struct ActionRow: View {
+    let systemImage: String
+    let title: String
+    var tint: Color = .primary
+    var body: some View {
+        HStack {
+            Image(systemName: systemImage)
+            Text(title).font(.subheadline.bold())
+            Spacer()
+        }
+        .foregroundStyle(tint)
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+// MARK: - Adoption request composer
+
+private struct AdoptionRequestComposer: View {
+    let animalTitle: String
+    let submit: (String) async -> Bool
+
+    @State private var message = ""
+    @State private var busy = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Сообщение владельцу") {
+                    TextField("Расскажите, почему хотите усыновить…",
+                              text: $message, axis: .vertical)
+                        .lineLimit(4...8)
+                }
+                Section {
+                    Button {
+                        busy = true
+                        Task {
+                            let ok = await submit(message.trimmingCharacters(in: .whitespacesAndNewlines))
+                            busy = false
+                            if ok { dismiss() }
+                        }
+                    } label: {
+                        if busy { ProgressView() } else { Text("Отправить заявку").bold() }
+                    }
+                    .disabled(busy || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .navigationTitle("Усыновить «\(animalTitle)»")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Отмена") { dismiss() }
+                }
+            }
+        }
+    }
+}

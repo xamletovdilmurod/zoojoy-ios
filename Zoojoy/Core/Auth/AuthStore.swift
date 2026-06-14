@@ -99,6 +99,12 @@ final class AuthStore: ObservableObject {
         phase = .signedIn(user)
     }
 
+    /// Public sign-in entry for the register / Google / email-verify flows,
+    /// which obtain {access, refresh, user} from their own endpoints.
+    func completeSignIn(access: String, refresh: String, user: User) {
+        signIn(access: access, refresh: refresh, user: user)
+    }
+
     private func message(for error: Error) -> String {
         (error as? APIError)?.errorDescription ?? error.localizedDescription
     }

@@ -1,0 +1,97 @@
+import SwiftUI
+
+@MainActor
+final class LostPetsViewModel: ObservableObject {
+    @Published var reports: [LostPetReport] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var city: String?   // nil == all cities
+
+    func load() async {
+        loading = true; error = nil
+        do { reports = try await AnimalsAPI.listLostPets(city: city) }
+        catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    var cities: [String] {
+        var set = Set<String>()
+        for r in reports where !r.animal.city.isEmpty { set.insert(r.animal.city) }
+        return set.sorted()
+    }
+}
+
+/// Public entry point — active lost-pet reports, filterable by city.
+struct LostAnimalsView: View {
+    @StateObject private var model = LostPetsViewModel()
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if model.loading && model.reports.isEmpty {
+                    ProgressView("Загрузка…")
+                } else if let error = model.error, model.reports.isEmpty {
+                    LoadFailureView(message: error) { Task { await model.load() } }
+                } else if model.reports.isEmpty {
+                    ContentUnavailableView("Сейчас нет активных сообщений о пропаже",
+                                           systemImage: "magnifyingglass")
+                } else {
+                    List(model.reports) { report in
+                        NavigationLink {
+                            AnimalDetailView(slug: report.animal.slug)
+                        } label: {
+                            LostRow(report: report)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .refreshable { await model.load() }
+                }
+            }
+            .navigationTitle("Потеряшки")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Все города") { model.city = nil; Task { await model.load() } }
+                        ForEach(model.cities, id: \.self) { c in
+                            Button(c) { model.city = c; Task { await model.load() } }
+                        }
+                    } label: {
+                        Label(model.city ?? "Все города", systemImage: "mappin.and.ellipse")
+                    }
+                }
+            }
+        }
+        .task { if model.reports.isEmpty { await model.load() } }
+    }
+}
+
+private struct LostRow: View {
+    let report: LostPetReport
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PetAsyncImage(url: report.photoURL)
+                .frame(width: 72, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text("ИЩЕМ").font(.caption2.bold()).foregroundStyle(.red)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.red.opacity(0.15), in: Capsule())
+                    Text(report.createdAt.ruAgo).font(.caption2).foregroundStyle(.secondary)
+                }
+                Text(report.animal.title).font(.headline).lineLimit(1)
+                if !report.lastSeenLabel.isEmpty {
+                    Label(report.lastSeenLabel, systemImage: "mappin")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if report.rewardSum > 0 {
+                    Label("\(rubFormat(report.rewardSum)) сум", systemImage: "rosette")
+                        .font(.caption.bold()).foregroundStyle(.orange)
+                }
+            }
+            Spacer()
+        }
+        .padding(.vertical, 4)
+    }
+}

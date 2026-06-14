@@ -1,0 +1,230 @@
+import SwiftUI
+
+@MainActor
+final class PetDiaryViewModel: ObservableObject {
+    @Published var entries: [PetDiaryEntry] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var actionError: String?
+
+    let slug: String
+    init(slug: String) { self.slug = slug }
+
+    func load() async {
+        loading = true; error = nil
+        do { entries = try await AnimalsAPI.fetchPetDiary(slug: slug) }
+        catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    func create(_ entry: AnimalsAPI.NewDiaryEntry) async -> Bool {
+        do {
+            _ = try await AnimalsAPI.createPetDiaryEntry(slug: slug, entry)
+            await load()
+            return true
+        } catch { actionError = zjErrorMessage(error); return false }
+    }
+
+    func delete(_ id: Int) async {
+        do {
+            try await AnimalsAPI.deletePetDiaryEntry(slug: slug, entryId: id)
+            entries.removeAll { $0.id == id }
+        } catch { actionError = zjErrorMessage(error) }
+    }
+}
+
+/// Pet diary timeline. Public read; owner can add/delete entries.
+struct PetDiaryView: View {
+    @StateObject private var model: PetDiaryViewModel
+    let animalTitle: String
+    let primaryImage: String?
+    let ownerId: Int
+
+    @EnvironmentObject private var auth: AuthStore
+    @State private var composerOpen = false
+
+    init(slug: String, animalTitle: String, primaryImage: String?, ownerId: Int) {
+        _model = StateObject(wrappedValue: PetDiaryViewModel(slug: slug))
+        self.animalTitle = animalTitle
+        self.primaryImage = primaryImage
+        self.ownerId = ownerId
+    }
+
+    private var isOwner: Bool {
+        if case let .signedIn(user) = auth.phase { return user.id == ownerId }
+        return false
+    }
+
+    var body: some View {
+        Group {
+            if model.loading && model.entries.isEmpty {
+                ProgressView("Загрузка…")
+            } else if let error = model.error, model.entries.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                List {
+                    Section {
+                        HStack {
+                            PetAsyncImage(url: primaryImage.flatMap(URL.init(string:)))
+                                .frame(width: 56, height: 56)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            VStack(alignment: .leading) {
+                                Text(animalTitle).font(.headline)
+                                Text("\(model.entries.count) \(pluralRu(model.entries.count, "запись", "записи", "записей"))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if model.entries.isEmpty {
+                        Section {
+                            ContentUnavailableView(
+                                "Дневник пуст",
+                                systemImage: "book",
+                                description: Text(isOwner
+                                    ? "Добавьте первую запись — прививку, визит к врачу или важный момент."
+                                    : "Владелец ещё не делал записей о питомце.")
+                            )
+                        }
+                    } else {
+                        ForEach(model.entries) { entry in
+                            DiaryEntryRow(entry: entry)
+                                .swipeActions {
+                                    if isOwner {
+                                        Button(role: .destructive) {
+                                            Task { await model.delete(entry.id) }
+                                        } label: { Label("Удалить", systemImage: "trash") }
+                                    }
+                                }
+                        }
+                    }
+                }
+                .refreshable { await model.load() }
+            }
+        }
+        .navigationTitle("Дневник питомца")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isOwner {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { composerOpen = true } label: { Image(systemName: "plus") }
+                }
+            }
+        }
+        .sheet(isPresented: $composerOpen) {
+            DiaryComposer { entry in await model.create(entry) }
+        }
+        .task { if model.entries.isEmpty { await model.load() } }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+    }
+}
+
+private struct DiaryEntryRow: View {
+    let entry: PetDiaryEntry
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(entry.kind.label.uppercased(), systemImage: entry.kind.symbol)
+                    .font(.caption2.bold()).foregroundStyle(.pink)
+                Text("·").foregroundStyle(.secondary)
+                Text(entry.happenedAt.ruShort).font(.caption2).foregroundStyle(.secondary)
+            }
+            if !entry.title.isEmpty {
+                Text(entry.title).font(.subheadline.bold())
+            }
+            if !entry.body.isEmpty {
+                Text(entry.body).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let url = entry.photoURL {
+                PetAsyncImage(url: url)
+                    .frame(height: 160).frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            if let reminder = entry.nextReminderAt {
+                Label("Напомним \(reminder.ruShort)", systemImage: "bell")
+                    .font(.caption2.bold()).foregroundStyle(.orange)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.12), in: Capsule())
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct DiaryComposer: View {
+    let create: (AnimalsAPI.NewDiaryEntry) async -> Bool
+
+    @State private var kind: DiaryKind = .vaccine
+    @State private var title = ""
+    @State private var details = ""
+    @State private var reminderDays: Int? = nil
+    @State private var busy = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Тип") {
+                    Picker("Тип", selection: $kind) {
+                        ForEach(DiaryKind.allCases, id: \.self) { k in
+                            Text(k.label).tag(k)
+                        }
+                    }
+                }
+                Section("Заголовок") {
+                    TextField(kind == .vaccine ? "Например: Прививка от бешенства" : "Краткое название",
+                              text: $title)
+                }
+                Section("Подробности") {
+                    TextField("Что произошло, наблюдения, реакция питомца…",
+                              text: $details, axis: .vertical).lineLimit(3...8)
+                }
+                if kind == .vaccine || kind == .vet {
+                    Section("Напомнить через") {
+                        Picker("Напомнить", selection: $reminderDays) {
+                            Text("Без").tag(Int?.none)
+                            Text("30 дн").tag(Int?.some(30))
+                            Text("90 дн").tag(Int?.some(90))
+                            Text("180 дн").tag(Int?.some(180))
+                            Text("Год").tag(Int?.some(365))
+                        }.pickerStyle(.segmented)
+                    }
+                }
+                Section {
+                    Button {
+                        busy = true
+                        let entry = AnimalsAPI.NewDiaryEntry(
+                            kind: kind,
+                            title: title.trimmingCharacters(in: .whitespaces),
+                            body: details.trimmingCharacters(in: .whitespaces),
+                            happenedAt: Date(),
+                            nextReminderAt: reminderDays.map {
+                                Date().addingTimeInterval(Double($0) * 86_400)
+                            }
+                        )
+                        Task {
+                            let ok = await create(entry)
+                            busy = false
+                            if ok { dismiss() }
+                        }
+                    } label: {
+                        HStack {
+                            if busy { ProgressView() } else { Text("Сохранить").bold() }
+                        }.frame(maxWidth: .infinity)
+                    }
+                    .disabled(busy ||
+                              (title.trimmingCharacters(in: .whitespaces).isEmpty
+                               && details.trimmingCharacters(in: .whitespaces).isEmpty))
+                }
+            }
+            .navigationTitle("Новая запись")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Отмена") { dismiss() }
+                }
+            }
+        }
+    }
+}

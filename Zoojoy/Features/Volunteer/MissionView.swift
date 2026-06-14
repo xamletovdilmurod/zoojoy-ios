@@ -1,0 +1,437 @@
+import SwiftUI
+
+@MainActor
+final class MissionViewModel: ObservableObject {
+    let missionId: Int
+
+    @Published var mission: Mission?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var actionError: String?
+    @Published var busy = false
+    @Published var applySent = false
+    @Published var completedMessage: String?
+
+    init(missionId: Int) { self.missionId = missionId }
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            mission = try await VolunteerAPI.getMission(id: missionId)
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+
+    func apply(message: String) async {
+        busy = true
+        actionError = nil
+        defer { busy = false }
+        do {
+            _ = try await VolunteerAPI.applyToMission(missionId: missionId,
+                                                      message: message.trimmingCharacters(in: .whitespaces))
+            applySent = true
+            await load()
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+    }
+
+    func withdraw() async {
+        busy = true
+        actionError = nil
+        defer { busy = false }
+        do {
+            try await VolunteerAPI.withdrawApplication(missionId: missionId)
+            await load()
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+    }
+
+    func complete() async {
+        busy = true
+        actionError = nil
+        defer { busy = false }
+        do {
+            let updated = try await VolunteerAPI.completeMission(missionId: missionId)
+            let who = updated.assignedTo?.name ?? "волонтёр"
+            completedMessage = "Миссия закрыта. Спасибо, \(who)!"
+            await load()
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+    }
+}
+
+/// Mission detail: cover, badges, description, contact, owner actions and
+/// the apply / withdraw sticky CTA. Public entry point, addressed by id.
+struct MissionView: View {
+    let id: Int
+    @StateObject private var model: MissionViewModel
+    @State private var showApply = false
+    @State private var applyMsg = ""
+    @State private var showCompleteConfirm = false
+
+    init(id: Int) {
+        self.id = id
+        _model = StateObject(wrappedValue: MissionViewModel(missionId: id))
+    }
+
+    var body: some View {
+        Group {
+            if model.loading && model.mission == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.error, model.mission == nil {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if let mission = model.mission {
+                detail(mission)
+            }
+        }
+        .navigationTitle("Миссия")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showApply) { applySheet }
+        .alert("Завершить миссию?", isPresented: $showCompleteConfirm) {
+            Button("Отмена", role: .cancel) {}
+            Button("Завершить", role: .destructive) { Task { await model.complete() } }
+        } message: {
+            Text(model.mission?.assignedTo != nil
+                 ? "Назначен(а): \(model.mission!.assignedTo!.name). Миссия будет закрыта."
+                 : "Миссия будет помечена как завершённая.")
+        }
+        .alert("Отклик отправлен", isPresented: $model.applySent) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Организатор миссии увидит ваш отклик.") }
+        .alert("Готово", isPresented: Binding(
+            get: { model.completedMessage != nil }, set: { if !$0 { model.completedMessage = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.completedMessage ?? "") }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        .task { if model.mission == nil { await model.load() } }
+    }
+
+    // MARK: Detail
+
+    private func detail(_ mission: Mission) -> some View {
+        ZStack(alignment: .bottom) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    cover(mission)
+                    titleBlock(mission)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        VolSectionLabel(text: "Описание", systemImage: "doc.text")
+                        Text(mission.description).font(.system(size: 15)).lineSpacing(4)
+                    }
+
+                    if let by = mission.createdBy { postedBy(by) }
+                    linkedEntities(mission)
+                    if !mission.externalUrl.isEmpty { externalLink(mission) }
+                    contact(mission)
+                    if mission.canEdit { ownerActions(mission) }
+                }
+                .padding(16)
+                .padding(.bottom, 90)
+            }
+            ctaBar(mission)
+        }
+    }
+
+    @ViewBuilder private func cover(_ mission: Mission) -> some View {
+        if let url = mission.coverURL {
+            AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
+                mission.kind.tint.opacity(0.2)
+            }
+            .frame(height: 200)
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        } else {
+            ZStack {
+                LinearGradient(colors: [mission.kind.tint.opacity(0.2), mission.kind.tint.opacity(0.06)],
+                               startPoint: .top, endPoint: .bottom)
+                VStack(spacing: 8) {
+                    Image(systemName: mission.kind.icon).font(.system(size: 48)).foregroundStyle(mission.kind.tint)
+                    Text(mission.kind.label).font(.system(size: 15, weight: .black)).foregroundStyle(mission.kind.tint)
+                }
+            }
+            .frame(height: 160)
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    private func titleBlock(_ mission: Mission) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                VolBadge(text: mission.kind.label.uppercased(), tint: mission.kind.tint, systemImage: mission.kind.icon)
+                if mission.urgency == .high { VolBadge(text: "СРОЧНО", tint: mission.urgency.tint, solid: true) }
+                if mission.isFeatured {
+                    VolBadge(text: "ОТ ZOOJOY", tint: Color(red: 1.0, green: 0.72, blue: 0.30), systemImage: "star.fill", solid: true)
+                }
+            }
+            Text(mission.title).font(.system(size: 22, weight: .black)).fixedSize(horizontal: false, vertical: true)
+
+            FlowLayout(spacing: 8) {
+                if !mission.city.isEmpty { metaPill(icon: "mappin.and.ellipse", text: mission.city) }
+                if let d = volParseDate(mission.deadline) { metaPill(icon: "clock", text: "до \(d.volDayMonth)") }
+                metaPill(icon: "person.2.fill",
+                         text: "\(mission.applicationsCount) " + pluralRu(mission.applicationsCount, "отклик", "отклика", "откликов"))
+            }
+
+            if !mission.rewardText.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "gift.fill").foregroundStyle(Color(red: 0.69, green: 0.47, blue: 0.0))
+                    Text(mission.rewardText).font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 0.48, green: 0.33, blue: 0.0))
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(Color(red: 1.0, green: 0.96, blue: 0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(red: 1.0, green: 0.91, blue: 0.69), lineWidth: 1))
+            }
+        }
+    }
+
+    private func metaPill(icon: String, text: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(volCoral)
+            Text(text).font(.system(size: 12, weight: .bold))
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(volCoral.opacity(0.10), in: Capsule())
+    }
+
+    private func postedBy(_ by: MissionUserMini) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VolSectionLabel(text: "Опубликовал", systemImage: "person")
+            HStack(spacing: 12) {
+                VolUserAvatar(user: by)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(by.name).font(.system(size: 15, weight: .black))
+                    Text("@\(by.username)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder private func linkedEntities(_ mission: Mission) -> some View {
+        if mission.animalSlug != nil || mission.shelterSlug != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                VolSectionLabel(text: "Связано с", systemImage: "link")
+                if mission.animalSlug != nil {
+                    // TODO: cross-domain — open animal detail by slug.
+                    Button {} label: {
+                        linkedCard(icon: "pawprint.fill", tint: volCoral,
+                                   text: mission.animalTitle ?? "Объявление")
+                    }.buttonStyle(.plain)
+                }
+                if mission.shelterSlug != nil {
+                    // TODO: cross-domain — open shelter detail by slug.
+                    Button {} label: {
+                        linkedCard(icon: "house.fill", tint: Color(red: 0.49, green: 0.36, blue: 0.99),
+                                   text: mission.shelterName ?? "Приют")
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func linkedCard(icon: String, tint: Color, text: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(tint)
+            Text(text).font(.system(size: 15, weight: .black)).foregroundStyle(.primary)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
+    }
+
+    @ViewBuilder private func externalLink(_ mission: Mission) -> some View {
+        let isSocial = mission.kind == .socialFollow
+        VStack(alignment: .leading, spacing: 8) {
+            VolSectionLabel(text: isSocial ? "Подписаться" : "Ссылка",
+                            systemImage: isSocial ? "paperplane.fill" : "arrow.up.right.square")
+            if let url = URL(string: mission.externalUrl) {
+                Link(destination: url) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "paperplane.fill").foregroundStyle(.white)
+                        Text(mission.externalUrl.replacingOccurrences(of: "https://", with: "")
+                                .replacingOccurrences(of: "http://", with: "").prefix(40).description)
+                            .font(.system(size: 14, weight: .black)).foregroundStyle(.white).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
+                    }
+                    .padding(14)
+                    .background(Color(red: 0.13, green: 0.62, blue: 0.85), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func contact(_ mission: Mission) -> some View {
+        if !mission.contactTelegram.isEmpty || !mission.contactPhone.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                VolSectionLabel(text: "Контакты", systemImage: "phone")
+                HStack(spacing: 8) {
+                    if !mission.contactTelegram.isEmpty {
+                        let handle = mission.contactTelegram.replacingOccurrences(of: "@", with: "")
+                        if let url = URL(string: "https://t.me/\(handle)") {
+                            Link(destination: url) {
+                                contactButton(icon: "paperplane.fill", text: "Telegram",
+                                               tint: Color(red: 0.13, green: 0.62, blue: 0.85))
+                            }
+                        }
+                    }
+                    if !mission.contactPhone.isEmpty {
+                        if let url = URL(string: "tel:\(mission.contactPhone.replacingOccurrences(of: " ", with: ""))") {
+                            Link(destination: url) {
+                                contactButton(icon: "phone.fill", text: "Позвонить",
+                                               tint: Color(red: 0.06, green: 0.73, blue: 0.51))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func contactButton(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+            Text(text).font(.system(size: 14, weight: .black))
+        }
+        .foregroundStyle(tint)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(tint.opacity(0.3), lineWidth: 1))
+    }
+
+    private func ownerActions(_ mission: Mission) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VolSectionLabel(text: "Управление", systemImage: "gearshape")
+            HStack(spacing: 8) {
+                NavigationLink {
+                    MissionApplicationsView(missionId: mission.id)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.2.fill")
+                        Text("Отклики (\(mission.applicationsCount))").font(.system(size: 14, weight: .black))
+                    }
+                    .foregroundStyle(volCoral)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.3), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                if mission.status == .assigned {
+                    Button { showCompleteConfirm = true } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Завершить").font(.system(size: 14, weight: .black))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .background(Color(red: 0.06, green: 0.73, blue: 0.51), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.busy)
+                }
+            }
+        }
+    }
+
+    // MARK: Sticky CTA
+
+    @ViewBuilder private func ctaBar(_ mission: Mission) -> some View {
+        Group {
+            if mission.status != .open && mission.status != .assigned {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
+                    Text(mission.status.label).font(.system(size: 15, weight: .black))
+                        .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
+                }
+                .frame(maxWidth: .infinity)
+            } else if mission.hasApplied {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark").foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
+                    Text("Отклик отправлен").font(.system(size: 15, weight: .black))
+                        .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
+                    Spacer(minLength: 8)
+                    Button("Отозвать") { Task { await model.withdraw() } }
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .disabled(model.busy)
+                }
+            } else {
+                Button {
+                    applyMsg = ""
+                    showApply = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "paperplane.fill")
+                        Text("Откликнуться").font(.system(size: 15, weight: .black))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(volCoral, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(model.busy)
+            }
+        }
+        .padding(14)
+        .background(.regularMaterial)
+        .overlay(Divider(), alignment: .top)
+    }
+
+    // MARK: Apply sheet
+
+    private var applySheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Откликнуться на миссию").font(.system(size: 20, weight: .black))
+                Text("Напишите пару слов организатору — это необязательно.")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                TextField("Здравствуйте! Готов(а) помочь…", text: $applyMsg, axis: .vertical)
+                    .lineLimit(4...8)
+                    .padding(14)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                Button {
+                    Task {
+                        await model.apply(message: applyMsg)
+                        showApply = false
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        if model.busy { ProgressView().tint(.white) }
+                        else { Image(systemName: "paperplane.fill"); Text("Отправить отклик").font(.system(size: 15, weight: .black)) }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(volCoral, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(model.busy)
+                Spacer()
+            }
+            .padding(20)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Закрыть") { showApply = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}

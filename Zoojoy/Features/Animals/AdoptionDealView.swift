@@ -1,0 +1,402 @@
+import SwiftUI
+import PhotosUI
+
+@MainActor
+final class AdoptionDealViewModel: ObservableObject {
+    @Published var detail: AdoptionDealDetail?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var actionError: String?
+    @Published var info: String?
+    @Published var busy = false
+
+    @Published var videoItem: PhotosPickerItem?
+
+    let dealId: Int
+    init(dealId: Int) { self.dealId = dealId }
+
+    func load() async {
+        loading = true; error = nil
+        do { detail = try await AnimalsAPI.getAdoptionDeal(dealId: dealId) }
+        catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    func fileConcern(_ reason: String) async {
+        busy = true; defer { busy = false }
+        do {
+            _ = try await AnimalsAPI.fileAdoptionConcern(dealId: dealId, reason: reason)
+            await load()
+        } catch { actionError = zjErrorMessage(error) }
+    }
+
+    func vacation(_ days: Int) async {
+        busy = true; defer { busy = false }
+        do {
+            _ = try await AnimalsAPI.requestAdoptionVacation(dealId: dealId, days: days)
+            await load()
+        } catch { actionError = zjErrorMessage(error) }
+    }
+
+    func complete() async {
+        busy = true; defer { busy = false }
+        do {
+            let result = try await AnimalsAPI.markAdoptionComplete(dealId: dealId)
+            if case .awaiting = result {
+                info = "Сделка закроется, когда другой участник тоже подтвердит завершение."
+            }
+            await load()
+        } catch { actionError = zjErrorMessage(error) }
+    }
+
+    func submitVideoReport(mode: RecordingMode) async {
+        guard let item = videoItem else { return }
+        busy = true; defer { busy = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                actionError = "Не удалось прочитать видео."; return
+            }
+            _ = try await AnimalsAPI.submitAdoptionReport(
+                dealId: dealId,
+                .init(videoData: data, mode: mode, isLiveRecorded: false))
+            videoItem = nil
+            info = mode == .selfie
+                ? "Спасибо, что показали себя вместе с питомцем — это сильный знак доверия."
+                : "Спасибо за отчёт! Следующий через 3 дня."
+            await load()
+        } catch { actionError = zjErrorMessage(error) }
+    }
+}
+
+/// Adoption deal detail — report timeline + party actions.
+struct AdoptionDealView: View {
+    @StateObject private var model: AdoptionDealViewModel
+    @EnvironmentObject private var auth: AuthStore
+    @State private var concernSheet = false
+    @State private var reportMode: RecordingMode = .selfie
+
+    init(dealId: Int) {
+        _model = StateObject(wrappedValue: AdoptionDealViewModel(dealId: dealId))
+    }
+
+    private var myId: Int? {
+        if case let .signedIn(user) = auth.phase { return user.id }
+        return nil
+    }
+
+    var body: some View {
+        Group {
+            if let d = model.detail {
+                content(d)
+            } else if model.loading {
+                ProgressView("Загрузка…")
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                Color.clear
+            }
+        }
+        .navigationTitle(model.detail?.deal.animal.title ?? "Сделка")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.detail == nil { await model.load() } }
+        .sheet(isPresented: $concernSheet) {
+            ConcernComposer { reason in Task { await model.fileConcern(reason) } }
+        }
+        .onChange(of: model.videoItem) { _, item in
+            if item != nil { Task { await model.submitVideoReport(mode: reportMode) } }
+        }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        .alert("Готово 🎉", isPresented: Binding(
+            get: { model.info != nil }, set: { if !$0 { model.info = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.info ?? "") }
+    }
+
+    @ViewBuilder
+    private func content(_ d: AdoptionDealDetail) -> some View {
+        let deal = d.deal
+        let isReceiver = myId == deal.receiver.id
+        let isGiver = myId == deal.giver.id
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                tierBanner(deal, isReceiver: isReceiver)
+                dealCard(deal)
+
+                Text("ВИДЕО-ОТЧЁТЫ").font(.caption.bold()).foregroundStyle(.secondary)
+                if d.reports.isEmpty {
+                    Text("Пока нет отчётов").font(.subheadline).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding()
+                        .background(Color(.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 16))
+                } else {
+                    ForEach(d.reports) { report in ReportRow(report: report) }
+                }
+
+                if !d.concerns.isEmpty {
+                    Text("ЖАЛОБЫ").font(.caption.bold()).foregroundStyle(.secondary)
+                    ForEach(d.concerns) { concern in ConcernRow(concern: concern) }
+                }
+
+                if isReceiver && deal.status == .active {
+                    receiverActions(deal)
+                }
+                if isGiver && deal.status == .active {
+                    giverActions()
+                }
+            }
+            .padding()
+        }
+    }
+
+    @ViewBuilder
+    private func tierBanner(_ deal: AdoptionDeal, isReceiver: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Circle().fill(tierColor(deal.penaltyLevel)).frame(width: 12, height: 12)
+                Text(deal.penaltyLevel.headline.uppercased())
+                    .font(.subheadline.bold()).foregroundStyle(tierColor(deal.penaltyLevel))
+            }
+            Text(tierExplain(deal, isReceiver: isReceiver)).font(.subheadline)
+            if deal.isOnVacation, let until = deal.vacationUntil {
+                Label("Каникулы до \(until.ruDate)", systemImage: "sun.max")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tierColor(deal.penaltyLevel).opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(tierColor(deal.penaltyLevel).opacity(0.4)))
+    }
+
+    @ViewBuilder
+    private func dealCard(_ deal: AdoptionDeal) -> some View {
+        HStack {
+            PetAsyncImage(url: deal.animal.imageURL)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(deal.animal.title).font(.headline)
+                Text("Передан \(deal.startedAt.ruDate)").font(.caption).foregroundStyle(.secondary)
+                Text("Отчётов: \(deal.reportsCount)").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding()
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private func receiverActions(_ deal: AdoptionDeal) -> some View {
+        VStack(spacing: 10) {
+            VStack(spacing: 6) {
+                Picker("Камера", selection: $reportMode) {
+                    Text("Селфи с питомцем").tag(RecordingMode.selfie)
+                    Text("Видео питомца").tag(RecordingMode.normal)
+                }.pickerStyle(.segmented)
+                PhotosPicker(selection: $model.videoItem, matching: .videos) {
+                    HStack {
+                        if model.busy { ProgressView().tint(.white) }
+                        else { Label("Записать отчёт", systemImage: "video") }
+                    }
+                    .font(.headline).frame(maxWidth: .infinity).padding()
+                    .background(.tint, in: RoundedRectangle(cornerRadius: 16))
+                    .foregroundStyle(.white)
+                }.disabled(model.busy)
+            }
+            if !deal.vacationUsed {
+                Menu {
+                    Button("3 дня") { Task { await model.vacation(3) } }
+                    Button("7 дней") { Task { await model.vacation(7) } }
+                    Button("14 дней") { Task { await model.vacation(14) } }
+                } label: {
+                    actionRow("Запросить каникулы",
+                              subtitle: "Поставить отчёты на паузу — раз за сделку, до 14 дней",
+                              systemImage: "sun.max", tint: .orange)
+                }
+            }
+            Button { Task { await model.complete() } } label: {
+                actionRow("Закрыть сделку",
+                          subtitle: "Договорились с дарителем, что отчёты больше не нужны",
+                          systemImage: "checkmark.circle", tint: .green)
+            }.disabled(model.busy)
+        }
+    }
+
+    @ViewBuilder
+    private func giverActions() -> some View {
+        VStack(spacing: 10) {
+            Button { concernSheet = true } label: {
+                actionRow("Подать жалобу",
+                          subtitle: "Если контакт потерян или с питомцем что-то не так",
+                          systemImage: "flag", tint: .red)
+            }
+            Button { Task { await model.complete() } } label: {
+                actionRow("Завершить сделку",
+                          subtitle: "Отчёты больше не нужны. Нужно подтверждение обеих сторон.",
+                          systemImage: "checkmark.circle", tint: .green)
+            }.disabled(model.busy)
+        }
+    }
+
+    @ViewBuilder
+    private func actionRow(_ title: String, subtitle: String,
+                           systemImage: String, tint: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage).foregroundStyle(tint)
+                .frame(width: 40, height: 40)
+                .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.bold()).foregroundStyle(.primary)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func tierExplain(_ deal: AdoptionDeal, isReceiver: Bool) -> String {
+        if deal.isOnVacation { return "Сейчас каникулы — отчёты можно не присылать." }
+        let days = deal.daysSinceLastReport
+        switch deal.penaltyLevel {
+        case .green:
+            return isReceiver ? "Спасибо за регулярные отчёты! Следующий через 3 дня."
+                              : "Усыновитель присылает отчёты вовремя."
+        case .yellow:
+            return isReceiver ? "Прошло \(days) дн. с последнего отчёта. Снимите короткое видео."
+                              : "Прошло \(days) дн. с последнего отчёта. Усыновитель получил напоминание."
+        case .orange:
+            return isReceiver ? "Прошло \(days) дн. — это уже серьёзно. Подайте отчёт сейчас."
+                              : "Прошло \(days) дн. без отчёта. Усыновитель временно ограничен."
+        case .red:
+            return isReceiver ? "Аккаунт ограничен, пока не подтвердите состояние питомца."
+                              : "Контакт с усыновителем потерян. Питомец помечен как «уход неизвестен»."
+        }
+    }
+}
+
+private struct ReportRow: View {
+    let report: AdoptionReport
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Color(.secondarySystemBackground)
+                Image(systemName: "play.circle").font(.title).foregroundStyle(.pink)
+            }
+            .frame(width: 72, height: 72)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(report.createdAt.ruDateTime).font(.caption.bold())
+                    modeBadge
+                }
+                aiBadge
+                if report.caption.isEmpty {
+                    Text("Без подписи").font(.caption).foregroundStyle(.secondary).italic()
+                } else {
+                    Text(report.caption).font(.subheadline).lineLimit(3)
+                }
+            }
+            Spacer()
+        }
+        .padding()
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private var modeBadge: some View {
+        switch report.recordingMode {
+        case .selfie:
+            badge("СЕЛФИ С ПИТОМЦЕМ", systemImage: "person.crop.circle.badge.checkmark", color: .green)
+        case .gallery:
+            badge("ИЗ ГАЛЕРЕИ", systemImage: "photo", color: .yellow)
+        case .normal:
+            if report.isLiveRecorded {
+                badge("СНЯТО В ПРИЛОЖЕНИИ", systemImage: "video", color: .pink)
+            } else {
+                badge("ИЗ ГАЛЕРЕИ", systemImage: "photo", color: .yellow)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var aiBadge: some View {
+        if report.aiPetVisible != nil && report.aiOwnerVisible != nil {
+            let flagged = report.aiSafetyOk == false
+            let empty = report.aiPetVisible == false && report.aiOwnerVisible == false
+            let allClear = report.aiPetVisible == true && report.aiOwnerVisible == true
+                && report.aiSafetyOk != false
+            let (label, color): (String, Color) =
+                flagged ? ("AI: возможный риск", .red)
+                : empty ? ("AI: ничего не распознал", .red)
+                : allClear ? ("AI: проверено · питомец и хозяин видны", .green)
+                : ("AI: смешанный результат", .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.caption2.bold()).foregroundStyle(color)
+                if !report.aiSummary.isEmpty {
+                    Text(report.aiSummary).font(.caption2).foregroundStyle(color).lineLimit(2)
+                }
+            }
+            .padding(6)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func badge(_ text: String, systemImage: String, color: Color) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.system(size: 9).bold()).foregroundStyle(color)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(color.opacity(0.15), in: Capsule())
+    }
+}
+
+private struct ConcernRow: View {
+    let concern: AdoptionConcern
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(concern.raisedBy.name).font(.caption.bold())
+                Text(concern.reason).font(.subheadline)
+                Text("\(concern.createdAt.ruDate)\(concern.resolved ? " · решено" : "")")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding()
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.3)))
+    }
+}
+
+private struct ConcernComposer: View {
+    let submit: (String) -> Void
+    @State private var text = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Например: усыновитель не выходит на связь две недели",
+                              text: $text, axis: .vertical).lineLimit(3...8)
+                } footer: {
+                    Text("Одна жалоба переводит сделку в «Предупреждение», две — в «Чёрный список».")
+                }
+                Section {
+                    Button("Отправить жалобу", role: .destructive) {
+                        submit(text.trimmingCharacters(in: .whitespaces)); dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .navigationTitle("Подать жалобу")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+            }
+        }
+    }
+}

@@ -1,0 +1,70 @@
+import SwiftUI
+
+@MainActor
+final class AdminEmojiViewModel: ObservableObject {
+    @Published var emojis: [AdminEmoji] = []
+    @Published var loading = false
+    @Published var error: String?
+
+    func load() async {
+        loading = true; error = nil
+        do { emojis = try await AdminAPI.listAnimatedEmojis() }
+        catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+}
+
+/// Animated-emoji gallery. The `GET /emojis/` set is the moderator-
+/// uploaded AnimatedEmoji registry surfaced in the chat picker. The RN
+/// `emojis.ts` only reads this set (uploads are done from Django admin),
+/// so this screen is a read-only review of what's currently live.
+struct AdminEmojiView: View {
+    @StateObject private var model = AdminEmojiViewModel()
+
+    private let grid = [GridItem(.adaptive(minimum: 84), spacing: 12)]
+
+    var body: some View {
+        Group {
+            if model.loading && model.emojis.isEmpty {
+                ProgressView("Загрузка…")
+            } else if let error = model.error, model.emojis.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if model.emojis.isEmpty {
+                AdmEmpty(title: "Анимированных эмодзи пока нет", systemImage: "sparkles")
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: grid, spacing: 12) {
+                        ForEach(model.emojis) { emoji in
+                            VStack(spacing: 4) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 14).fill(Color(.tertiarySystemFill))
+                                    AsyncImage(url: emoji.imageURL) { $0.resizable().scaledToFit() } placeholder: {
+                                        Text(emoji.emoji).font(.largeTitle)
+                                    }
+                                    .frame(width: 64, height: 64)
+                                }
+                                .frame(width: 84, height: 84)
+                                Text(emoji.emoji).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                    .padding()
+
+                    Button {
+                        // TODO: cross-domain — animated-emoji upload lives in Django admin;
+                        // no mobile-API endpoint exists in lib/api/emojis.ts.
+                    } label: {
+                        Label("Загрузить через веб-админку", systemImage: "arrow.up.forward.app")
+                            .font(.footnote)
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.bottom)
+                }
+            }
+        }
+        .navigationTitle("Эмодзи")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.emojis.isEmpty { await model.load() } }
+        .refreshable { await model.load() }
+    }
+}

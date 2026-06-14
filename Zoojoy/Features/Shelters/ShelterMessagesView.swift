@@ -1,0 +1,126 @@
+import SwiftUI
+
+@MainActor
+final class ShelterMessagesViewModel: ObservableObject {
+    @Published var conversations: [ShelterConversation] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var query = ""
+    @Published var filter: Filter = .all
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case all, new, adoption, support, archive
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .all: return "Все"
+            case .new: return "Новые"
+            case .adoption: return "Усыновление"
+            case .support: return "Поддержка"
+            case .archive: return "Архив"
+            }
+        }
+        func matches(_ c: ShelterConversation) -> Bool {
+            switch self {
+            case .all: return true
+            case .new: return c.unreadCount > 0
+            case .adoption: return c.animal != nil
+            case .support: return c.animal == nil
+            case .archive:
+                let age = Date().timeIntervalSince(c.stamp ?? .distantPast)
+                return c.unreadCount == 0 && age > 30 * 24 * 3600
+            }
+        }
+    }
+
+    var filtered: [ShelterConversation] {
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return conversations
+            .filter(filter.matches)
+            .filter { c in
+                guard !needle.isEmpty else { return true }
+                let hay = "\(c.name) \(c.lastMessage?.text ?? "") \(c.animal?.title ?? "")".lowercased()
+                return hay.contains(needle)
+            }
+            .sorted { ($0.stamp ?? .distantPast) > ($1.stamp ?? .distantPast) }
+    }
+
+    func count(_ f: Filter) -> Int { conversations.filter(f.matches).count }
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            conversations = try await SheltersAPI.getShelterInbox()
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+}
+
+/// Shelter staff inbox. Mirrors `app/(shelter)/messages.tsx`. Conversation
+/// rows open the chat (cross-domain — placeholder for now).
+struct ShelterMessagesView: View {
+    @StateObject private var model = ShelterMessagesViewModel()
+
+    var body: some View {
+        Group {
+            if model.loading && model.conversations.isEmpty {
+                ProgressView("Загрузка…")
+            } else if let error = model.error, model.conversations.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                listContent
+            }
+        }
+        .navigationTitle("Сообщения")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $model.query, prompt: "Поиск по имени или сообщению")
+        .task { if model.conversations.isEmpty { await model.load() } }
+    }
+
+    private var listContent: some View {
+        List {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ShelterMessagesViewModel.Filter.allCases) { f in
+                        Button {
+                            model.filter = f
+                        } label: {
+                            Text("\(f.label) · \(model.count(f))")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(model.filter == f ? Color.accentColor : Color(.secondarySystemBackground),
+                                            in: Capsule())
+                                .foregroundStyle(model.filter == f ? .white : .primary)
+                        }
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            .listRowSeparator(.hidden)
+
+            if model.filtered.isEmpty {
+                ContentUnavailableView(
+                    model.conversations.isEmpty ? "Пока никто не написал" : "Ничего не найдено",
+                    systemImage: "message",
+                    description: Text(model.conversations.isEmpty
+                        ? "Когда усыновитель напишет, чат появится здесь."
+                        : "Попробуйте другой фильтр или очистите поиск."))
+                .listRowSeparator(.hidden)
+            } else {
+                ForEach(model.filtered) { convo in
+                    // TODO: cross-domain — opens ConversationView for convo.id
+                    Button {
+                    } label: {
+                        ShelterConversationRow(convo: convo)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .refreshable { await model.load() }
+    }
+}

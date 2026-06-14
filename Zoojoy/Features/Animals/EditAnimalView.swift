@@ -1,0 +1,184 @@
+import SwiftUI
+import PhotosUI
+
+@MainActor
+final class EditAnimalViewModel: ObservableObject {
+    @Published var detail: AnimalDetail?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var actionError: String?
+    @Published var busy = false
+
+    @Published var title = ""
+    @Published var description = ""
+    @Published var breed = ""
+    @Published var city = ""
+    @Published var price = ""
+    @Published var specialNeeds = ""
+
+    @Published var pickerItems: [PhotosPickerItem] = []
+
+    let slug: String
+    init(slug: String) { self.slug = slug }
+
+    func load() async {
+        loading = true; error = nil
+        do {
+            let d = try await AnimalsAPI.fetchAnimal(slug: slug)
+            detail = d
+            title = d.title
+            description = d.description
+            breed = d.breed
+            city = d.city
+            price = d.price.map { String(Int($0)) } ?? ""
+            specialNeeds = d.specialNeeds
+        } catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    func save() async -> Bool {
+        busy = true; defer { busy = false }
+        let patch = AnimalsAPI.AnimalPatch(
+            title: title.trimmingCharacters(in: .whitespaces),
+            description: description.trimmingCharacters(in: .whitespaces),
+            price: price.isEmpty ? nil : Int(price),
+            breed: breed.trimmingCharacters(in: .whitespaces),
+            city: city.trimmingCharacters(in: .whitespaces).isEmpty
+                ? "Ташкент" : city.trimmingCharacters(in: .whitespaces),
+            specialNeeds: specialNeeds.trimmingCharacters(in: .whitespaces)
+        )
+        do { detail = try await AnimalsAPI.patchAnimal(slug: slug, patch); return true }
+        catch { actionError = zjErrorMessage(error); return false }
+    }
+
+    func addPickedImages() async {
+        let existing = detail?.images.count ?? 0
+        let remaining = max(0, 5 - existing)
+        guard remaining > 0 else {
+            actionError = "Максимум 5 фото. Удали одно, чтобы добавить новое."
+            pickerItems = []
+            return
+        }
+        let loaded = await PhotoLoader.load(pickerItems, limit: remaining)
+        pickerItems = []
+        guard !loaded.isEmpty else { return }
+        busy = true; defer { busy = false }
+        do { detail = try await AnimalsAPI.addAnimalImages(slug: slug, images: loaded) }
+        catch { actionError = zjErrorMessage(error) }
+    }
+
+    func removeImage(_ imageId: Int) async {
+        guard (detail?.images.count ?? 0) > 1 else {
+            actionError = "Нужно хотя бы одно фото."
+            return
+        }
+        busy = true; defer { busy = false }
+        do {
+            try await AnimalsAPI.deleteAnimalImage(slug: slug, imageId: imageId)
+            await load()
+        } catch { actionError = zjErrorMessage(error) }
+    }
+}
+
+/// Public entry point — edit an existing listing (fields + photos).
+struct EditAnimalView: View {
+    @StateObject private var model: EditAnimalViewModel
+    var onSaved: () -> Void = {}
+    @Environment(\.dismiss) private var dismiss
+
+    init(slug: String, onSaved: @escaping () -> Void = {}) {
+        _model = StateObject(wrappedValue: EditAnimalViewModel(slug: slug))
+        self.onSaved = onSaved
+    }
+
+    var body: some View {
+        Group {
+            if let d = model.detail {
+                form(d)
+            } else if model.loading {
+                ProgressView("Загрузка…")
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                Color.clear
+            }
+        }
+        .navigationTitle("Редактировать")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.detail == nil { await model.load() } }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+    }
+
+    @ViewBuilder
+    private func form(_ d: AnimalDetail) -> some View {
+        Form {
+            Section("Фото (\(d.images.count)/5)") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(d.images) { img in
+                            ZStack(alignment: .topTrailing) {
+                                PetAsyncImage(url: img.url)
+                                    .frame(width: 84, height: 84)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                Button {
+                                    Task { await model.removeImage(img.id) }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.white, .red)
+                                }
+                                .padding(2)
+                                if img.isPrimary {
+                                    Text("ГЛАВНОЕ").font(.system(size: 8).bold())
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4).padding(.vertical, 2)
+                                        .background(.pink, in: RoundedRectangle(cornerRadius: 4))
+                                        .padding(4)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                                               alignment: .bottomLeading)
+                                }
+                            }
+                        }
+                    }
+                }
+                if d.images.count < 5 {
+                    PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 5 - d.images.count,
+                                 matching: .images) {
+                        Label("Добавить фото", systemImage: "plus")
+                    }
+                    .onChange(of: model.pickerItems) { _, items in
+                        if !items.isEmpty { Task { await model.addPickedImages() } }
+                    }
+                }
+            }
+
+            Section("Заголовок") { TextField("Заголовок", text: $model.title) }
+            Section("Описание") {
+                TextField("Описание", text: $model.description, axis: .vertical).lineLimit(4...10)
+            }
+            Section("Порода") { TextField("Порода", text: $model.breed) }
+            Section("Город") { TextField("Город", text: $model.city) }
+            if d.listingType == .sale {
+                Section("Цена (сум)") {
+                    TextField("Цена", text: $model.price).keyboardType(.numberPad)
+                }
+            }
+            Section("Особые потребности") {
+                TextField("Особые потребности", text: $model.specialNeeds, axis: .vertical)
+                    .lineLimit(2...5)
+            }
+
+            Section {
+                Button {
+                    Task { if await model.save() { onSaved(); dismiss() } }
+                } label: {
+                    HStack {
+                        if model.busy { ProgressView() } else { Text("Сохранить").bold() }
+                    }.frame(maxWidth: .infinity)
+                }
+                .disabled(model.busy)
+            }
+        }
+    }
+}

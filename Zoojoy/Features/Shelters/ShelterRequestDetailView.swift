@@ -1,0 +1,222 @@
+import SwiftUI
+
+@MainActor
+final class ShelterRequestDetailViewModel: ObservableObject {
+    let id: Int
+    @Published var request: ShelterRequest?
+    @Published var members: [ShelterMember] = []
+    @Published var loading = false
+    @Published var busy = false
+    @Published var error: String?
+
+    init(id: Int) { self.id = id }
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            async let r = SheltersAPI.getShelterRequest(id: id)
+            async let m = (try? await SheltersAPI.getShelterMembers()) ?? []
+            request = try await r
+            members = await m
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+
+    private func run(_ op: @escaping () async throws -> ShelterRequest) async {
+        busy = true
+        defer { busy = false }
+        do { request = try await op() }
+        catch { self.error = zjErrorMessage(error) }
+    }
+
+    func respond(_ decision: String) async {
+        await run { try await SheltersAPI.respondShelterRequest(id: self.id, decision: decision) }
+    }
+    func setStatus(_ status: ShelterRequestStatus) async {
+        await run { try await SheltersAPI.setRequestStatus(id: self.id, status: status) }
+    }
+    func togglePriority() async {
+        let next = (request?.isPriority ?? false) ? 0 : 1
+        await run { try await SheltersAPI.setRequestPriority(id: self.id, priority: next) }
+    }
+    func assign(_ userId: Int?) async {
+        await run { try await SheltersAPI.assignRequest(id: self.id, userId: userId) }
+    }
+}
+
+/// Adoption-request detail + staff actions. Mirrors
+/// `app/(shelter)/requests/[id].tsx`.
+struct ShelterRequestDetailView: View {
+    @StateObject private var model: ShelterRequestDetailViewModel
+    @State private var confirmDecline = false
+    @State private var showAssign = false
+
+    init(id: Int) {
+        _model = StateObject(wrappedValue: ShelterRequestDetailViewModel(id: id))
+    }
+
+    var body: some View {
+        Group {
+            if let request = model.request {
+                content(request)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                ProgressView("Загрузка…")
+            }
+        }
+        .navigationTitle(model.request?.requester.name ?? "Заявка")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.request == nil { await model.load() } }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.error != nil && model.request != nil },
+            set: { if !$0 { model.error = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.error ?? "") }
+    }
+
+    private func content(_ request: ShelterRequest) -> some View {
+        List {
+            Section { hero(request) }
+
+            Section("Документы") {
+                let docs = request.documents ?? []
+                if docs.isEmpty {
+                    ShelterEmptyState(icon: "doc.text", title: "Документы не приложены",
+                                      body: "Запросите документы у усыновителя, чтобы продолжить.")
+                } else {
+                    ForEach(docs) { doc in
+                        HStack {
+                            Image(systemName: "doc.fill").foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(doc.typeLabel).font(.subheadline)
+                                if !doc.reviewerNote.isEmpty {
+                                    Text(doc.reviewerNote).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                            }
+                            Spacer()
+                            ShelterStatusPill(text: doc.status.label, color: docColor(doc.status))
+                        }
+                    }
+                }
+            }
+
+            Section("Животное") {
+                // TODO: cross-domain — opens AnimalDetailView(slug: request.animal.slug)
+                HStack(spacing: 12) {
+                    PetAsyncImage(url: request.animal.imageURL)
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(request.animal.title).font(.subheadline.weight(.semibold))
+                        Text(request.animal.speciesLabel).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("Действия") {
+                Button {
+                    Task { await model.setStatus(.underReview) }
+                } label: { Label("На рассмотрение", systemImage: "eye") }
+                    .disabled(model.busy || request.status == .underReview)
+                Button {
+                    Task { await model.setStatus(.infoRequired) }
+                } label: { Label("Запросить документы", systemImage: "paperclip") }
+                    .disabled(model.busy || request.status == .infoRequired)
+                Button {
+                    Task { await model.respond("approve") }
+                } label: { Label("Одобрить", systemImage: "checkmark") }
+                    .disabled(model.busy || request.status == .approved || request.status == .signed)
+                Button(role: .destructive) {
+                    confirmDecline = true
+                } label: { Label("Отклонить", systemImage: "xmark") }
+                    .disabled(model.busy || request.status == .declined)
+            }
+
+            Section {
+                Toggle(isOn: Binding(
+                    get: { request.isPriority },
+                    set: { _ in Task { await model.togglePriority() } }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Поднять приоритет")
+                        Text(request.isPriority ? "Заявка в приоритете" : "Стандартная обработка")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(model.busy)
+
+                Button {
+                    showAssign = true
+                } label: {
+                    HStack {
+                        Label("Куратор", systemImage: "person.crop.circle.badge.checkmark")
+                        Spacer()
+                        Text(request.assignedTo?.name ?? "Не назначен")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section {
+                // TODO: cross-domain — startDirectConversation + ConversationView
+                Button {
+                } label: {
+                    Label("Открыть чат с усыновителем", systemImage: "message.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .confirmationDialog("Отклонить заявку?", isPresented: $confirmDecline, titleVisibility: .visible) {
+            Button("Отклонить", role: .destructive) { Task { await model.respond("decline") } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Усыновитель получит уведомление.")
+        }
+        .confirmationDialog("Назначить куратора", isPresented: $showAssign, titleVisibility: .visible) {
+            Button("Не назначен") { Task { await model.assign(nil) } }
+            ForEach(model.members) { member in
+                Button(member.name) { Task { await model.assign(member.userId) } }
+            }
+            Button("Отмена", role: .cancel) {}
+        }
+    }
+
+    private func hero(_ request: ShelterRequest) -> some View {
+        VStack(spacing: 12) {
+            ShelterAvatar(url: request.requester.avatarURL, name: request.requester.name, size: 72)
+            Text(request.requester.name).font(.headline)
+            Text("@\(request.requester.username)").font(.caption).foregroundStyle(.secondary)
+            if let joined = request.requester.dateJoined {
+                Text("С нами с \(joined.ruShort)").font(.caption).foregroundStyle(.secondary)
+            }
+            if let paws = request.requester.pawsBalance {
+                Label("\(paws)", systemImage: "pawprint.fill").font(.caption.weight(.semibold))
+            }
+            ShelterStatusPill(text: request.status.label, color: request.status.tone)
+            if !request.introMessage.isEmpty {
+                Text(request.introMessage)
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(Color.accentColor.opacity(0.1),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+
+    private func docColor(_ status: ShelterDocumentStatus) -> Color {
+        switch status {
+        case .pending: return .orange
+        case .approved: return .green
+        case .rejected: return .red
+        }
+    }
+}

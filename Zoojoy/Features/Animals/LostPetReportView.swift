@@ -1,0 +1,206 @@
+import SwiftUI
+import PhotosUI
+import CoreLocation
+
+@MainActor
+final class LostPetReportViewModel: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var existing: LostPetReport?
+    @Published var loadingExisting = true
+
+    @Published var label = ""
+    @Published var notes = ""
+    @Published var contact = ""
+    @Published var reward = ""
+    @Published var coords: CLLocationCoordinate2D?
+    @Published var pickerItem: PhotosPickerItem?
+    @Published var photo: AnimalsAPI.UploadImage?
+    @Published var photoPreview: UIImage?
+
+    @Published var busy = false
+    @Published var error: String?
+    @Published var doneMessage: String?
+
+    let slug: String
+    let city: String
+    private let locationManager = CLLocationManager()
+
+    init(slug: String, city: String) {
+        self.slug = slug
+        self.city = city
+        super.init()
+        locationManager.delegate = self
+    }
+
+    func loadExisting() async {
+        loadingExisting = true
+        do {
+            let all = try await AnimalsAPI.listLostPets(city: city.isEmpty ? nil : city)
+            existing = all.first { $0.animal.slug == slug && $0.status == .active }
+        } catch { /* form path still works if lookup fails */ }
+        loadingExisting = false
+    }
+
+    func loadPickedPhoto() async {
+        guard let item = pickerItem,
+              let data = try? await item.loadTransferable(type: Data.self) else { return }
+        photo = .init(data: data, filename: "lost.jpg", mime: "image/jpeg")
+        photoPreview = UIImage(data: data)
+    }
+
+    func captureLocation() {
+        locationManager.requestWhenInUseAuthorization()
+        locationManager.requestLocation()
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let loc = locations.first else { return }
+        Task { @MainActor in self.coords = loc.coordinate }
+    }
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
+    func submit() async -> Bool {
+        busy = true; defer { busy = false }
+        let input = AnimalsAPI.LostPetReportInput(
+            lastSeenLabel: label.trimmingCharacters(in: .whitespaces),
+            lastSeenLat: coords?.latitude,
+            lastSeenLon: coords?.longitude,
+            lastSeenAt: Date(),
+            notes: notes.trimmingCharacters(in: .whitespaces),
+            contact: contact.trimmingCharacters(in: .whitespaces),
+            rewardSum: Double(reward) ?? 0,
+            photo: photo
+        )
+        do {
+            let r = try await AnimalsAPI.reportLostPet(slug: slug, input)
+            doneMessage = "Уведомлено \(r.notifiedCount) \(pluralRu(r.notifiedCount, "человек", "человека", "человек")) в вашем городе."
+            return true
+        } catch { self.error = zjErrorMessage(error); return false }
+    }
+
+    func resolve(_ status: String) async -> Bool {
+        guard let existing else { return false }
+        busy = true; defer { busy = false }
+        do { _ = try await AnimalsAPI.resolveLostPet(reportId: existing.id, status: status); return true }
+        catch { self.error = zjErrorMessage(error); return false }
+    }
+}
+
+/// Owner files (or resolves) a city-wide lost-pet alert for this pet.
+struct LostPetReportView: View {
+    @StateObject private var model: LostPetReportViewModel
+    let animalTitle: String
+    let primaryImage: String?
+    @Environment(\.dismiss) private var dismiss
+
+    init(slug: String, animalTitle: String, city: String, primaryImage: String?) {
+        _model = StateObject(wrappedValue: LostPetReportViewModel(slug: slug, city: city))
+        self.animalTitle = animalTitle
+        self.primaryImage = primaryImage
+    }
+
+    var body: some View {
+        Form {
+            if model.loadingExisting {
+                ProgressView()
+            } else if let existing = model.existing {
+                resolveSection(existing)
+            } else {
+                formSections
+            }
+        }
+        .navigationTitle("Питомец потерялся")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await model.loadExisting() }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.error != nil }, set: { if !$0 { model.error = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.error ?? "") }
+        .alert("Сообщение отправлено 📣", isPresented: Binding(
+            get: { model.doneMessage != nil }, set: { if !$0 { model.doneMessage = nil } }
+        )) { Button("OK") { dismiss() } } message: { Text(model.doneMessage ?? "") }
+    }
+
+    @ViewBuilder
+    private func resolveSection(_ existing: LostPetReport) -> some View {
+        Section {
+            Label("Активное сообщение о пропаже", systemImage: "exclamationmark.triangle")
+                .font(.headline).foregroundStyle(.red)
+            Text("Уведомлено \(existing.notifiedCount) человек")
+                .font(.caption).foregroundStyle(.secondary)
+            if !existing.lastSeenLabel.isEmpty {
+                Text(existing.lastSeenLabel).font(.subheadline)
+            }
+        }
+        Section {
+            Button("Питомец нашёлся") {
+                Task { if await model.resolve("found") { dismiss() } }
+            }.disabled(model.busy)
+            Button("Отменить сообщение", role: .destructive) {
+                Task { if await model.resolve("cancelled") { dismiss() } }
+            }.disabled(model.busy)
+        }
+    }
+
+    @ViewBuilder
+    private var formSections: some View {
+        Section {
+            HStack {
+                PetAsyncImage(url: primaryImage.flatMap(URL.init(string:)))
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading) {
+                    Text(animalTitle).font(.headline)
+                    Text("Город: \(model.city)").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        Section("Где видели последний раз") {
+            TextField("Например: у школы №12, Чиланзар, ~15:00", text: $model.label)
+            Button {
+                model.captureLocation()
+            } label: {
+                Label(model.coords != nil
+                      ? "Координаты сохранены (\(String(format: "%.4f", model.coords!.latitude)), \(String(format: "%.4f", model.coords!.longitude)))"
+                      : "Сохранить мои координаты",
+                      systemImage: "mappin.and.ellipse")
+                .foregroundStyle(model.coords != nil ? .green : .pink)
+            }
+        }
+        Section("Описание") {
+            TextField("Особые приметы, ошейник, реакция на кличку…",
+                      text: $model.notes, axis: .vertical).lineLimit(3...6)
+        }
+        Section("Связь") {
+            TextField("Телефон или @telegram", text: $model.contact)
+        }
+        Section("Награда (опционально, в сумах)") {
+            TextField("Например: 500 000", text: $model.reward).keyboardType(.numberPad)
+        }
+        Section("Фото (опционально)") {
+            PhotosPicker(selection: $model.pickerItem, matching: .images) {
+                Label(model.photo == nil ? "Добавить фото" : "Заменить фото",
+                      systemImage: "photo")
+            }
+            .onChange(of: model.pickerItem) { _, _ in Task { await model.loadPickedPhoto() } }
+            if let preview = model.photoPreview {
+                Image(uiImage: preview).resizable().scaledToFill()
+                    .frame(height: 160).frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        Section {
+            Button {
+                Task { _ = await model.submit() }
+            } label: {
+                HStack {
+                    if model.busy { ProgressView() }
+                    else { Label("Сообщить городу", systemImage: "paperplane.fill").bold() }
+                }.frame(maxWidth: .infinity)
+            }
+            .disabled(model.busy ||
+                      (model.label.trimmingCharacters(in: .whitespaces).isEmpty
+                       && model.notes.trimmingCharacters(in: .whitespaces).isEmpty))
+        } footer: {
+            Text("Получат push все пользователи Zoojoy в городе \(model.city.isEmpty ? "вашего города" : model.city).")
+        }
+    }
+}

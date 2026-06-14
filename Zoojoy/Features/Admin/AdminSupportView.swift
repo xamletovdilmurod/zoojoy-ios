@@ -1,0 +1,227 @@
+import SwiftUI
+
+@MainActor
+final class AdminSupportListViewModel: ObservableObject {
+    @Published var threads: [AdminSupportThread] = []
+    @Published var loading = false
+    @Published var error: String?
+
+    var open: [AdminSupportThread] { threads.filter { !$0.isResolved } }
+    var resolved: [AdminSupportThread] { threads.filter { $0.isResolved } }
+
+    func load() async {
+        loading = true; error = nil
+        do { threads = try await AdminAPI.listSupportThreads() }
+        catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+}
+
+/// Admin support inbox — open and resolved threads.
+struct AdminSupportListView: View {
+    @StateObject private var model = AdminSupportListViewModel()
+    let meId: Int
+
+    var body: some View {
+        Group {
+            if model.loading && model.threads.isEmpty {
+                ProgressView("Загрузка…")
+            } else if let error = model.error, model.threads.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if model.threads.isEmpty {
+                AdmEmpty(title: "Нет обращений", systemImage: "lifepreserver")
+            } else {
+                List {
+                    if !model.open.isEmpty {
+                        Section("Открытые") {
+                            ForEach(model.open) { thread in row(thread) }
+                        }
+                    }
+                    if !model.resolved.isEmpty {
+                        Section("Закрытые") {
+                            ForEach(model.resolved) { thread in row(thread) }
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .refreshable { await model.load() }
+            }
+        }
+        .navigationTitle("Поддержка")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.threads.isEmpty { await model.load() } }
+    }
+
+    private func row(_ thread: AdminSupportThread) -> some View {
+        NavigationLink {
+            AdminSupportThreadView(threadId: thread.id, meId: meId)
+        } label: {
+            HStack(spacing: 12) {
+                AdmAvatar(url: thread.user.avatarURL, initial: thread.user.initial, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(thread.user.name).font(.subheadline.bold()).lineLimit(1)
+                        Spacer()
+                        if thread.isResolved {
+                            AdmStatusPill(text: "ЗАКРЫТ", color: .green)
+                        } else if thread.unreadCount > 0 {
+                            Text("\(thread.unreadCount)")
+                                .font(.caption2.bold()).foregroundStyle(.white)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(.red, in: Capsule())
+                        }
+                    }
+                    if let last = thread.lastMessage, !last.isEmpty {
+                        Text(last).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if let updated = thread.updatedAt {
+                        Text(updated.ruDateTime).font(.caption2).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+// MARK: - Thread detail
+
+@MainActor
+final class AdminSupportThreadViewModel: ObservableObject {
+    @Published var detail: AdminSupportThreadDetail?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var draft = ""
+    @Published var sending = false
+
+    let threadId: Int
+    init(threadId: Int) { self.threadId = threadId }
+
+    var messages: [AdminSupportMessage] { detail?.messages ?? [] }
+    var isResolved: Bool { detail?.thread.isResolved ?? false }
+
+    func load() async {
+        if detail == nil { loading = true }
+        error = nil
+        do { detail = try await AdminAPI.supportThread(threadId) }
+        catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    func send() async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        sending = true; defer { sending = false }
+        do {
+            _ = try await AdminAPI.replySupport(threadId, text: text)
+            draft = ""
+            await load()
+        } catch { self.error = zjErrorMessage(error) }
+    }
+
+    func resolve() async {
+        do { try await AdminAPI.resolveSupport(threadId); await load() }
+        catch { self.error = zjErrorMessage(error) }
+    }
+}
+
+struct AdminSupportThreadView: View {
+    @StateObject private var model: AdminSupportThreadViewModel
+    let meId: Int
+    @State private var confirmResolve = false
+
+    init(threadId: Int, meId: Int) {
+        _model = StateObject(wrappedValue: AdminSupportThreadViewModel(threadId: threadId))
+        self.meId = meId
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if model.loading && model.detail == nil {
+                ProgressView("Загрузка…").frame(maxHeight: .infinity)
+            } else if let error = model.error, model.detail == nil {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            ForEach(model.messages) { msg in
+                                AdmSupportBubble(msg: msg, mine: msg.sender.id == meId).id(msg.id)
+                            }
+                        }
+                        .padding()
+                    }
+                    .onChange(of: model.messages.count) {
+                        if let last = model.messages.last {
+                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                        }
+                    }
+                }
+
+                if !model.isResolved {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        TextField("Ответить пользователю…", text: $model.draft, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                            .lineLimit(1...5)
+                        Button {
+                            Task { await model.send() }
+                        } label: {
+                            if model.sending {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "paperplane.fill")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.sending)
+                    }
+                    .padding(.horizontal).padding(.vertical, 8)
+                    .background(.bar)
+                }
+            }
+        }
+        .navigationTitle(model.detail?.thread.user.name ?? "Обращение")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !model.isResolved && model.detail != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Закрыть") { confirmResolve = true }
+                }
+            }
+        }
+        .confirmationDialog("Закрыть тикет?", isPresented: $confirmResolve, titleVisibility: .visible) {
+            Button("Закрыть", role: .destructive) { Task { await model.resolve() } }
+        } message: { Text("Пользователь сможет написать снова, и тикет откроется.") }
+        .task { await model.load() }
+        .refreshable { await model.load() }
+    }
+}
+
+private struct AdmSupportBubble: View {
+    let msg: AdminSupportMessage
+    let mine: Bool
+
+    var body: some View {
+        HStack {
+            if mine { Spacer(minLength: 40) }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
+                if !mine {
+                    Text(msg.sender.isStaff == true ? "👮 Поддержка" : msg.sender.name)
+                        .font(.caption2.bold()).foregroundStyle(.pink)
+                }
+                Text(msg.text)
+                    .foregroundStyle(mine ? .white : .primary)
+                if let date = msg.createdAt {
+                    Text(date.formatted(date: .omitted, time: .shortened))
+                        .font(.caption2).foregroundStyle(mine ? .white.opacity(0.7) : .secondary)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(
+                mine ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color(.secondarySystemBackground)),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            if !mine { Spacer(minLength: 40) }
+        }
+    }
+}

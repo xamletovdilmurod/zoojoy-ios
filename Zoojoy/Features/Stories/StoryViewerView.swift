@@ -1,0 +1,451 @@
+import SwiftUI
+
+/// Drives advance / rewind / progress / seen-marking for the
+/// full-screen viewer across a list of bundles.
+@MainActor
+final class StoryViewerViewModel: ObservableObject {
+    @Published var bundleIndex: Int
+    @Published var storyIndex = 0
+    /// 0…1 fill of the live progress bar.
+    @Published var progress: Double = 0
+    @Published var paused = false
+    /// Mutable copy of the bundles so poll votes / reactions re-render.
+    @Published var bundles: [StoryBundle]
+
+    /// Telegram-style peek: skip the /seen/ POST so the author never
+    /// learns this user looked.
+    let peekMode: Bool
+
+    private var seenIds = Set<Int>()
+    private var ticker: Timer?
+    private let photoDuration: Double = 7
+    /// Effective on-screen seconds for the current story. Photos: fixed.
+    /// Videos: real clip length once known (capped), fallback meanwhile.
+    var effectiveDuration: Double = 7
+
+    var onFinished: (() -> Void)?
+
+    init(bundles: [StoryBundle], initialBundleIndex: Int, peekMode: Bool) {
+        self.bundles = bundles
+        self.bundleIndex = min(max(0, initialBundleIndex), max(0, bundles.count - 1))
+        self.peekMode = peekMode
+    }
+
+    var bundle: StoryBundle? { bundles.indices.contains(bundleIndex) ? bundles[bundleIndex] : nil }
+    var story: Story? {
+        guard let b = bundle, b.stories.indices.contains(storyIndex) else { return nil }
+        return b.stories[storyIndex]
+    }
+
+    // MARK: Navigation
+
+    func startStory() {
+        progress = 0
+        guard let story else { onFinished?(); return }
+        effectiveDuration = story.isVideo ? effectiveDuration : photoDuration
+        markSeen(story)
+        if !story.isVideo { startTimer() }
+    }
+
+    func advance() {
+        stopTimer()
+        guard let b = bundle else { onFinished?(); return }
+        if storyIndex < b.stories.count - 1 {
+            storyIndex += 1
+            startStory()
+        } else if bundleIndex < bundles.count - 1 {
+            bundleIndex += 1
+            storyIndex = 0
+            startStory()
+        } else {
+            onFinished?()
+        }
+    }
+
+    func rewind() {
+        stopTimer()
+        if storyIndex > 0 {
+            storyIndex -= 1
+            startStory()
+        } else if bundleIndex > 0 {
+            bundleIndex -= 1
+            storyIndex = max(0, (bundles[bundleIndex].stories.count) - 1)
+            startStory()
+        } else {
+            // Already at the very first story — just restart it.
+            startStory()
+        }
+    }
+
+    // MARK: Hold-to-pause
+
+    func setPaused(_ value: Bool) {
+        paused = value
+        if value { stopTimer() }
+        else if let story, !story.isVideo { startTimer() }
+    }
+
+    // MARK: Photo timer (videos drive progress via the player)
+
+    private func startTimer() {
+        stopTimer()
+        guard effectiveDuration > 0 else { return }
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.paused else { return }
+                self.progress = min(1, self.progress + 0.05 / self.effectiveDuration)
+                if self.progress >= 1 { self.advance() }
+            }
+        }
+    }
+
+    private func stopTimer() {
+        ticker?.invalidate()
+        ticker = nil
+    }
+
+    func videoDurationKnown(_ seconds: Double) {
+        guard seconds > 0 else { return }
+        effectiveDuration = min(seconds, 60)
+    }
+
+    /// Drives the bar from the actual playback head for video stories.
+    func videoProgress(current: Double, duration: Double) {
+        guard duration > 0 else { return }
+        let v = min(1, current / duration)
+        progress = v
+        if v >= 0.995 { advance() }
+    }
+
+    // MARK: Seen / actions
+
+    private func markSeen(_ story: Story) {
+        guard !peekMode, !seenIds.contains(story.id) else { return }
+        seenIds.insert(story.id)
+        Task { await StoriesAPI.markSeen(storyId: story.id) }
+    }
+
+    /// Optimistically replace the current story in the bundle after a
+    /// poll vote / reaction so the UI re-renders with fresh counts.
+    func replaceCurrent(with updated: Story) {
+        guard bundles.indices.contains(bundleIndex),
+              bundles[bundleIndex].stories.indices.contains(storyIndex) else { return }
+        bundles[bundleIndex].stories[storyIndex] = updated
+    }
+
+    func removeCurrentAfterDelete() {
+        guard bundles.indices.contains(bundleIndex) else { onFinished?(); return }
+        bundles[bundleIndex].stories.remove(at: storyIndex)
+        if bundles[bundleIndex].stories.isEmpty {
+            onFinished?()
+        } else if storyIndex >= bundles[bundleIndex].stories.count {
+            storyIndex = bundles[bundleIndex].stories.count - 1
+            startStory()
+        } else {
+            startStory()
+        }
+    }
+
+    func teardown() { stopTimer() }
+}
+
+/// Full-screen tap-through story viewer, Instagram/Telegram-style.
+///
+/// Public entry view. Pass pre-built `bundles` from the rail, or open
+/// it for a specific username via `StoryViewerView.forUsername(_:)` /
+/// `StoryViewerByUsername`.
+struct StoryViewerView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @StateObject private var model: StoryViewerViewModel
+    private let onClose: () -> Void
+
+    @State private var showViewers = false
+    @State private var showDeleteConfirm = false
+    @State private var deleting = false
+
+    init(bundles: [StoryBundle], initialBundleIndex: Int, peekMode: Bool = false, onClose: @escaping () -> Void) {
+        _model = StateObject(wrappedValue: StoryViewerViewModel(
+            bundles: bundles, initialBundleIndex: initialBundleIndex, peekMode: peekMode))
+        self.onClose = onClose
+    }
+
+    private var myId: Int? {
+        if case let .signedIn(user) = auth.phase { return user.id }
+        return nil
+    }
+    private var isMyStory: Bool {
+        guard let myId, let author = model.bundle?.author else { return false }
+        return myId == author.id
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if let story = model.story, let bundle = model.bundle {
+                StoryMedia(story: story, paused: model.paused,
+                           onDurationKnown: { model.videoDurationKnown($0) },
+                           onProgress: { model.videoProgress(current: $0, duration: $1) })
+                    .id(story.id)
+                    .ignoresSafeArea()
+
+                tapZones
+                chrome(story: story, bundle: bundle)
+            } else {
+                Color.black.ignoresSafeArea()
+            }
+        }
+        .statusBarHidden(true)
+        .onAppear { model.onFinished = onClose; model.startStory() }
+        .onDisappear { model.teardown() }
+        .sheet(isPresented: $showViewers, onDismiss: { model.setPaused(false) }) {
+            if let story = model.story {
+                StoryViewersSheet(storyId: story.id)
+            }
+        }
+        .confirmationDialog("Удалить историю?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) { Task { await deleteCurrent() } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Это действие нельзя отменить. Истории всё равно автоматически удаляются через 24 часа.")
+        }
+    }
+
+    // MARK: Tap zones
+
+    private var tapZones: some View {
+        GeometryReader { geo in
+            let third = geo.size.width / 3
+            HStack(spacing: 0) {
+                StoryTapZone(width: third, onTap: { model.rewind() },
+                             onHoldChange: { model.setPaused($0) })
+                StoryTapZone(width: third, onTap: nil,
+                             onHoldChange: { model.setPaused($0) })
+                StoryTapZone(width: third, onTap: { model.advance() },
+                             onHoldChange: { model.setPaused($0) })
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    // MARK: Chrome (progress bars, header, footer)
+
+    private func chrome(story: Story, bundle: StoryBundle) -> some View {
+        VStack(spacing: 0) {
+            progressBars(bundle: bundle)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+
+            if model.peekMode { peekPill.padding(.top, 8) }
+
+            header(story: story, bundle: bundle)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+
+            Spacer()
+
+            footer(story: story)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+        }
+    }
+
+    private func progressBars(bundle: StoryBundle) -> some View {
+        HStack(spacing: 4) {
+            ForEach(bundle.stories.indices, id: \.self) { i in
+                StorySegmentBar(
+                    fill: i < model.storyIndex ? 1
+                        : i == model.storyIndex ? model.progress
+                        : 0
+                )
+            }
+        }
+    }
+
+    private var peekPill: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "eye.slash").font(.system(size: 11))
+            Text("предпросмотр").font(.system(size: 11, weight: .bold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(Capsule().fill(.black.opacity(0.55)))
+        .overlay(Capsule().stroke(.white.opacity(0.18)))
+    }
+
+    private func header(story: Story, bundle: StoryBundle) -> some View {
+        HStack(spacing: 10) {
+            // TODO: cross-domain — tap author → public profile (/u/<username>)
+            Button {
+                // TODO: cross-domain
+            } label: {
+                StoryAvatar(url: bundle.author.avatarURL, initial: bundle.author.initial, size: 34)
+                    .overlay(Circle().stroke(.white.opacity(0.4), lineWidth: 1.5))
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(bundle.author.name)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if isMyStory {
+                    Button {
+                        model.setPaused(true)
+                        showViewers = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "eye").font(.system(size: 11))
+                            Text("\(storyRelTime(story.createdAt)) · \(storyViewsLabel(story.viewsCount))")
+                                .font(.system(size: 11, weight: .bold))
+                            Image(systemName: "chevron.right").font(.system(size: 11))
+                        }
+                        .foregroundStyle(.white.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text("\(storyRelTime(story.createdAt)) · \(storyViewsLabel(story.viewsCount))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+            }
+            Spacer()
+            if isMyStory {
+                roundButton("trash", disabled: deleting) { showDeleteConfirm = true }
+            }
+            roundButton("xmark") { model.teardown(); onClose() }
+        }
+    }
+
+    private func footer(story: Story) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !story.caption.isEmpty {
+                Text(story.caption)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 4)
+                    .padding(.bottom, 2)
+            }
+            if let poll = story.poll {
+                StoryPollCard(poll: poll, isMyStory: isMyStory) { idx in
+                    Task { await vote(optionIndex: idx) }
+                }
+            }
+            if isMyStory {
+                Button {
+                    model.setPaused(true)
+                    showViewers = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.2.fill")
+                        Text("Кто посмотрел · \(story.viewsCount)")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Capsule().fill(.white.opacity(0.18)))
+                    .overlay(Capsule().stroke(.white.opacity(0.35)))
+                }
+                .buttonStyle(.plain)
+            } else {
+                StoryReactRow(story: story) { emoji in Task { await react(emoji: emoji) } }
+            }
+        }
+        .padding(.top, 80)
+    }
+
+    private func roundButton(_ systemName: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(.black.opacity(0.45)))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.5 : 1)
+    }
+
+    // MARK: Actions
+
+    private func vote(optionIndex: Int) async {
+        guard let story = model.story else { return }
+        if let updated = try? await StoriesAPI.voteOnPoll(storyId: story.id, optionIndex: optionIndex) {
+            model.replaceCurrent(with: updated)
+        }
+    }
+
+    private func react(emoji: String) async {
+        guard let story = model.story else { return }
+        if let updated = try? await StoriesAPI.react(storyId: story.id, emoji: emoji) {
+            model.replaceCurrent(with: updated)
+        }
+    }
+
+    private func deleteCurrent() async {
+        guard let story = model.story else { return }
+        deleting = true
+        defer { deleting = false }
+        do {
+            try await StoriesAPI.delete(storyId: story.id)
+            model.removeCurrentAfterDelete()
+        } catch {
+            // Silent — viewer stays put on failure.
+        }
+    }
+}
+
+// MARK: - username entry point
+
+/// Deep-link / public-profile entry — `StoryViewerView(username:)`.
+/// Loads the feed, filters to one author's bundle, and opens the
+/// full-screen viewer. Shows a loading screen first and bounces back
+/// via `onClose` when that user has no active stories.
+struct StoryViewerByUsername: View {
+    let username: String
+    let onClose: () -> Void
+
+    @State private var bundles: [StoryBundle]?
+    @State private var error: String?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let bundles {
+                if bundles.isEmpty {
+                    Color.clear.onAppear { onClose() }
+                } else {
+                    StoryViewerView(bundles: bundles, initialBundleIndex: 0, onClose: onClose)
+                }
+            } else if let error {
+                VStack(spacing: 12) {
+                    Text(error).foregroundStyle(.white)
+                    Button("Закрыть") { onClose() }.tint(.white)
+                }
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .statusBarHidden(true)
+        .task { await load() }
+    }
+
+    private func load() async {
+        do {
+            let stories = try await StoriesAPI.listStories()
+            bundles = StoriesAPI.bundle(stories).filter { $0.author.username == username }
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+    }
+}
+
+extension StoryViewerView {
+    /// Convenience public entry mirroring the RN `/stories/u/<username>`
+    /// route. Returns the loading-wrapped `StoryViewerByUsername`.
+    static func forUsername(_ username: String, onClose: @escaping () -> Void) -> some View {
+        StoryViewerByUsername(username: username, onClose: onClose)
+    }
+}

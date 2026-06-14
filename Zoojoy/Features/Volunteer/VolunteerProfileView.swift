@@ -1,0 +1,197 @@
+import SwiftUI
+
+@MainActor
+final class VolunteerProfileViewModel: ObservableObject {
+    @Published var profile: VolunteerProfile?
+    @Published var loading = false
+    @Published var saving = false
+    @Published var error: String?
+    @Published var actionError: String?
+
+    // Editable mirror of server state; hydrated once on load.
+    @Published var isActive = false
+    @Published var city = ""
+    @Published var bio = ""
+    @Published var skills: [MissionKind] = []
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            let p = try await VolunteerAPI.getMyVolunteerProfile()
+            profile = p
+            isActive = p.isActive
+            city = p.city
+            bio = p.bio
+            skills = p.skills
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+
+    func toggle(_ k: MissionKind) {
+        if let idx = skills.firstIndex(of: k) { skills.remove(at: idx) } else { skills.append(k) }
+    }
+
+    func save() async -> Bool {
+        saving = true
+        actionError = nil
+        defer { saving = false }
+        do {
+            let p = try await VolunteerAPI.updateMyVolunteerProfile(
+                isActive: isActive,
+                city: city.trimmingCharacters(in: .whitespaces),
+                bio: bio.trimmingCharacters(in: .whitespaces),
+                skills: skills)
+            profile = p
+            return true
+        } catch {
+            actionError = zjErrorMessage(error)
+            return false
+        }
+    }
+}
+
+/// "Я хочу помогать" — opt into the volunteer pool. Public entry point.
+struct VolunteerProfileView: View {
+    @StateObject private var model = VolunteerProfileViewModel()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Group {
+            if model.loading && model.profile == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.error, model.profile == nil {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if let profile = model.profile {
+                form(profile)
+            }
+        }
+        .navigationTitle("Я хочу помогать")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.profile != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { if await model.save() { dismiss() } }
+                    } label: {
+                        if model.saving { ProgressView() }
+                        else { Text("Сохранить").font(.system(size: 13, weight: .black)) }
+                    }
+                    .disabled(model.saving)
+                }
+            }
+        }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.actionError ?? "") }
+        .task { if model.profile == nil { await model.load() } }
+    }
+
+    private func form(_ profile: VolunteerProfile) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                tierCard(profile)
+
+                Toggle(isOn: $model.isActive) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Готов(а) помогать").font(.system(size: 15, weight: .black))
+                        Text("Приюты смогут пригласить вас на миссии напрямую.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(volCoral)
+                .padding(14)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    VolSectionLabel(text: "Чем готов помогать")
+                    VolSkillChips(kinds: [.foster, .transport, .vetCare, .content, .marketing, .other],
+                                  selected: model.skills) { model.toggle($0) }
+                }
+
+                VolField(title: "Город", text: $model.city, placeholder: "Ташкент")
+                VolField(title: "О себе", text: $model.bio, placeholder: "Пара слов о вашем опыте…", multiline: true)
+
+                Text("Эта информация видна приютам, ищущим волонтёров.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(16)
+        }
+    }
+
+    private func tierCard(_ profile: VolunteerProfile) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: profile.tier.icon)
+                .font(.system(size: 28)).foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("УРОВЕНЬ").font(.system(size: 11, weight: .black)).kerning(1.4)
+                    .foregroundStyle(.white.opacity(0.85))
+                Text(profile.tier.label).font(.system(size: 22, weight: .black)).foregroundStyle(.white)
+                Text("\(profile.missionsCompleted) " + pluralRu(profile.missionsCompleted, "миссия завершена", "миссии завершено", "миссий завершено"))
+                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.92))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .background(
+            LinearGradient(colors: profile.tier.gradient, startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+    }
+}
+
+/// Wrapping chip layout for selectable mission kinds.
+struct VolSkillChips: View {
+    let kinds: [MissionKind]
+    let selected: [MissionKind]
+    let toggle: (MissionKind) -> Void
+
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(kinds) { k in
+                VolChip(label: k.label, systemImage: k.icon, tint: k.tint, active: selected.contains(k)) {
+                    toggle(k)
+                }
+            }
+        }
+    }
+}
+
+/// Minimal flow layout (iOS 16+ `Layout`) for wrapping chips.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > maxWidth, x > 0 {
+                x = 0; y += rowHeight + spacing; rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: maxWidth == .infinity ? x : maxWidth, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX, x > bounds.minX {
+                x = bounds.minX; y += rowHeight + spacing; rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}

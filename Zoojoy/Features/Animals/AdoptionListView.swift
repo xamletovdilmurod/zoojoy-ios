@@ -1,0 +1,171 @@
+import SwiftUI
+
+@MainActor
+final class AdoptionListViewModel: ObservableObject {
+    @Published var deals: [AdoptionDeal] = []
+    @Published var requests: [AdoptionRequest] = []
+    @Published var loading = false
+    @Published var error: String?
+
+    var openRequests: [AdoptionRequest] {
+        requests.filter { [.pending, .approved, .declined].contains($0.status) }
+    }
+
+    func load() async {
+        loading = true; error = nil
+        async let dealsTask = AnimalsAPI.listAdoptionDeals()
+        async let reqTask = AnimalsAPI.listAdoptionRequests(role: "all")
+        do {
+            deals = try await dealsTask
+            requests = try await reqTask
+        } catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+}
+
+/// Public entry point — my adoption requests + active handover deals.
+struct AdoptionListView: View {
+    @StateObject private var model = AdoptionListViewModel()
+    @EnvironmentObject private var auth: AuthStore
+
+    private var myId: Int? {
+        if case let .signedIn(user) = auth.phase { return user.id }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if model.loading && model.deals.isEmpty && model.requests.isEmpty {
+                    ProgressView("Загрузка…")
+                } else if let error = model.error, model.deals.isEmpty && model.requests.isEmpty {
+                    LoadFailureView(message: error) { Task { await model.load() } }
+                } else if model.deals.isEmpty && model.openRequests.isEmpty {
+                    ContentUnavailableView(
+                        "Сделок пока нет", systemImage: "heart",
+                        description: Text("Когда вы отдадите или примете питомца, сделка появится здесь.")
+                    )
+                } else {
+                    List {
+                        if !model.openRequests.isEmpty {
+                            Section("Заявки на усыновление") {
+                                ForEach(model.openRequests) { req in
+                                    NavigationLink {
+                                        AdoptionRequestView(requestId: req.id)
+                                    } label: {
+                                        RequestRow(req: req, mine: myId == req.requester.id)
+                                    }
+                                }
+                            }
+                        }
+                        if !model.deals.isEmpty {
+                            Section("Активные сделки") {
+                                ForEach(model.deals) { deal in
+                                    NavigationLink {
+                                        AdoptionDealView(dealId: deal.id)
+                                    } label: {
+                                        DealRow(deal: deal, mine: myId == deal.receiver.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .refreshable { await model.load() }
+                }
+            }
+            .navigationTitle("Передачи питомцев")
+        }
+        .task { if model.deals.isEmpty && model.requests.isEmpty { await model.load() } }
+    }
+}
+
+// MARK: - Tier colors (shared)
+
+func tierColor(_ tier: AdoptionPenalty) -> Color {
+    switch tier {
+    case .green: return .green
+    case .yellow: return .yellow
+    case .orange: return .orange
+    case .red: return .red
+    }
+}
+
+func statusColor(_ status: AdoptionRequestStatus) -> Color {
+    switch status {
+    case .pending, .infoRequired: return .yellow
+    case .approved: return .green
+    case .declined: return .red
+    case .signed: return .pink
+    case .revoked, .cancelled: return .gray
+    case .underReview: return .blue
+    }
+}
+
+private struct DealRow: View {
+    let deal: AdoptionDeal
+    let mine: Bool
+
+    private var cadence: String {
+        if deal.isOnVacation { return "Каникулы" }
+        if deal.lastReportAt == nil { return "Ждём первый отчёт" }
+        switch deal.daysSinceLastReport {
+        case 0: return "Сегодня"
+        case 1: return "Вчера"
+        default: return "\(deal.daysSinceLastReport) дн. назад"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PetAsyncImage(url: deal.animal.imageURL)
+                .frame(width: 60, height: 60)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(deal.animal.title).font(.headline).lineLimit(1)
+                    Spacer()
+                    Text(deal.penaltyLevel.label.uppercased())
+                        .font(.system(size: 9).bold())
+                        .foregroundStyle(tierColor(deal.penaltyLevel))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(tierColor(deal.penaltyLevel).opacity(0.15), in: Capsule())
+                }
+                Text("\(mine ? "Я усыновитель" : "Я даритель") · \(mine ? deal.giver.name : deal.receiver.name)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    Circle().fill(tierColor(deal.penaltyLevel)).frame(width: 8, height: 8)
+                    Text("Последний отчёт: \(cadence)").font(.caption2).foregroundStyle(.secondary)
+                    Image(systemName: "film").font(.caption2).foregroundStyle(.secondary)
+                    Text("\(deal.reportsCount)").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct RequestRow: View {
+    let req: AdoptionRequest
+    let mine: Bool
+    private var counter: AdoptionParty { mine ? req.owner : req.requester }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PetAsyncImage(url: req.animal.imageURL)
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(req.animal.title).font(.headline).lineLimit(1)
+                Text("\(mine ? "Я усыновляю" : "Заявка от") · \(counter.name)")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Text(req.status.label.uppercased())
+                .font(.system(size: 9).bold())
+                .foregroundStyle(statusColor(req.status))
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .overlay(Capsule().stroke(statusColor(req.status)))
+        }
+        .padding(.vertical, 4)
+    }
+}

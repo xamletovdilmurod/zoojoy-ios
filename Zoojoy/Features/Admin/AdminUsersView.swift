@@ -1,0 +1,231 @@
+import SwiftUI
+
+@MainActor
+final class AdminUsersViewModel: ObservableObject {
+    @Published var users: [AdminUser] = []
+    @Published var loading = false
+    @Published var error: String?
+    @Published var query = ""
+    @Published var onlyBanned = false
+    @Published var busy = false
+
+    /// True once we've matched the signed-in user's own row and seen the
+    /// superuser flag — gates the role controls. The Animals-domain
+    /// `User` has no `isSuperuser`, so we read it off the admin row.
+    let meId: Int
+    @Published var meIsSuperuser = false
+
+    init(meId: Int) { self.meId = meId }
+
+    func load() async {
+        loading = true; error = nil
+        do {
+            users = try await AdminAPI.listUsers(q: query, onlyBanned: onlyBanned)
+            if let me = users.first(where: { $0.id == meId }) { meIsSuperuser = me.isSuperuser }
+        } catch { self.error = zjErrorMessage(error) }
+        loading = false
+    }
+
+    func ban(_ user: AdminUser, hours: Int) async {
+        await run { try await AdminAPI.banUser(user.id, hours: hours) }
+    }
+    func unban(_ user: AdminUser) async {
+        await run { try await AdminAPI.unbanUser(user.id) }
+    }
+    func setRole(_ user: AdminUser, role: AdminRole) async {
+        await run { try await AdminAPI.setRole(user.id, role: role) }
+    }
+
+    private func run(_ op: () async throws -> Void) async {
+        busy = true; defer { busy = false }
+        do { try await op(); await load() }
+        catch { self.error = zjErrorMessage(error) }
+    }
+}
+
+struct AdminUsersView: View {
+    @StateObject private var model: AdminUsersViewModel
+    @State private var selected: AdminUser?
+
+    init(meId: Int) {
+        _model = StateObject(wrappedValue: AdminUsersViewModel(meId: meId))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Toggle("Только забаненные", isOn: $model.onlyBanned)
+                .padding(.horizontal).padding(.vertical, 8)
+                .onChange(of: model.onlyBanned) { Task { await model.load() } }
+
+            Group {
+                if model.loading && model.users.isEmpty {
+                    ProgressView("Загрузка…").frame(maxHeight: .infinity)
+                } else if let error = model.error, model.users.isEmpty {
+                    LoadFailureView(message: error) { Task { await model.load() } }
+                } else if model.users.isEmpty {
+                    AdmEmpty(title: "Никого не найдено", systemImage: "person.slash")
+                } else {
+                    List(model.users) { user in
+                        Button { selected = user } label: { UserRow(user: user) }
+                            .buttonStyle(.plain)
+                    }
+                    .listStyle(.plain)
+                    .refreshable { await model.load() }
+                }
+            }
+        }
+        .navigationTitle("Пользователи")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $model.query, prompt: "Имя, email, юзернейм…")
+        .onSubmit(of: .search) { Task { await model.load() } }
+        .task { if model.users.isEmpty { await model.load() } }
+        .sheet(item: $selected) { user in
+            UserDetailSheet(user: user, model: model) { selected = nil }
+        }
+    }
+}
+
+private func roleBadge(_ u: AdminUser) -> (String, Color) {
+    if u.isSuperuser { return ("Админ", .red) }
+    if u.isStaff { return ("Модератор", .orange) }
+    return ("Пользователь", .gray)
+}
+
+private struct UserRow: View {
+    let user: AdminUser
+    var body: some View {
+        HStack(spacing: 12) {
+            AdmAvatar(url: user.avatarURL, initial: user.initial, size: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(user.displayName).font(.subheadline.bold()).lineLimit(1)
+                    if user.isBanned { AdmStatusPill(text: "БАН", color: .red) }
+                }
+                Text(user.email).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            let badge = roleBadge(user)
+            AdmStatusPill(text: badge.0, color: badge.1)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct UserDetailSheet: View {
+    let user: AdminUser
+    @ObservedObject var model: AdminUsersViewModel
+    let onDone: () -> Void
+
+    @State private var pendingBan: (hours: Int, label: String)?
+
+    private var banningSelf: Bool { user.id == model.meId }
+    private var targetIsAdmin: Bool { user.isSuperuser }
+    private var targetIsMod: Bool { user.isStaff && !user.isSuperuser }
+    private var cannotBan: Bool {
+        banningSelf || targetIsAdmin || (targetIsMod && !model.meIsSuperuser)
+    }
+    private var cannotBanReason: String {
+        if banningSelf { return "Нельзя заблокировать самого себя" }
+        if targetIsAdmin { return "Администратора нельзя заблокировать" }
+        return "Модератора может заблокировать только администратор"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(spacing: 8) {
+                        AdmAvatar(url: user.avatarURL, initial: user.initial, size: 80)
+                        Text(user.displayName).font(.title3.bold())
+                        Text("@\(user.username)").font(.subheadline).foregroundStyle(.secondary)
+                        Text(user.email).font(.caption).foregroundStyle(.secondary)
+                        if let city = user.city, !city.isEmpty {
+                            Text("📍 \(city)").font(.caption).foregroundStyle(.tertiary)
+                        }
+                        if user.isBanned, let until = user.bannedUntil {
+                            AdmStatusPill(text: "Заблокирован до \(until.ruDateTime)", color: .red)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+
+                if user.isBanned {
+                    Section {
+                        Button {
+                            Task { await model.unban(user); onDone() }
+                        } label: {
+                            Label("Разблокировать", systemImage: "lock.open.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .tint(.green)
+                    }
+                } else if cannotBan {
+                    Section {
+                        Label(cannotBanReason, systemImage: "lock.fill")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section("Забанить") {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))], spacing: 8) {
+                            ForEach(AdmBan.options, id: \.hours) { opt in
+                                Button(role: .destructive) { pendingBan = opt } label: {
+                                    Text(opt.label).font(.caption.bold()).frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered).tint(.red)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
+                if model.meIsSuperuser && user.id != model.meId {
+                    Section("Роль") {
+                        ForEach(AdminRole.allCases, id: \.self) { role in
+                            Button {
+                                Task { await model.setRole(user, role: role); onDone() }
+                            } label: {
+                                HStack {
+                                    Text(role.short)
+                                    Spacer()
+                                    if isActiveRole(role) { Image(systemName: "checkmark") }
+                                }
+                            }
+                            .disabled(isActiveRole(role))
+                        }
+                    }
+                }
+
+                if let joined = user.dateJoined {
+                    Section { Text("Регистрация: \(joined.ruDate)").font(.caption).foregroundStyle(.tertiary) }
+                }
+            }
+            .disabled(model.busy)
+            .navigationTitle(user.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { onDone() } }
+            }
+            .confirmationDialog(
+                "Заблокировать \(user.displayName)?",
+                isPresented: Binding(get: { pendingBan != nil }, set: { if !$0 { pendingBan = nil } }),
+                titleVisibility: .visible
+            ) {
+                if let ban = pendingBan {
+                    Button("Забанить (\(ban.label))", role: .destructive) {
+                        Task { await model.ban(user, hours: ban.hours); onDone() }
+                    }
+                }
+                Button("Отмена", role: .cancel) { pendingBan = nil }
+            }
+        }
+    }
+
+    private func isActiveRole(_ role: AdminRole) -> Bool {
+        switch role {
+        case .admin: return user.isSuperuser
+        case .moderator: return user.isStaff && !user.isSuperuser
+        case .user: return !user.isStaff
+        }
+    }
+}

@@ -1,0 +1,182 @@
+import SwiftUI
+
+@MainActor
+final class ShelterDonationsViewModel: ObservableObject {
+    @Published var response: ShelterDonationsResponse?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var amountText = ""
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            response = try await SheltersAPI.getMyShelterDonations()
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+
+    var received: [Donation] { (response?.donations ?? []).filter { $0.status == .received } }
+    var totalReceived: Int { Int(received.reduce(0) { $0 + $1.amountValue }) }
+    var goal: Int { response?.shelter.donationGoalUzs ?? 0 }
+    var pct: Int { goal > 0 ? min(100, Int((Double(totalReceived) / Double(goal)) * 100)) : 0 }
+
+    var monthlyReceived: Int {
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 3600)
+        return Int(received.filter { ($0.createdAt ?? .distantPast) >= cutoff }
+            .reduce(0) { $0 + $1.amountValue })
+    }
+
+    var newDonors30d: Int {
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 3600)
+        var keys = Set<String>()
+        for d in received where (d.createdAt ?? .distantPast) >= cutoff {
+            keys.insert(d.donorId.map { "u:\($0)" } ?? "g:\(d.donorNamePublic)")
+        }
+        return keys.count
+    }
+
+    var averageDonation: Int {
+        received.isEmpty ? 0 : totalReceived / received.count
+    }
+
+    var amount: Int? {
+        let digits = amountText.filter(\.isNumber)
+        guard let v = Int(digits), v > 0 else { return nil }
+        return v
+    }
+}
+
+/// Staff donations screen — total received, goal progress, stats, QR with
+/// optional pre-filled amount, and recent donations. Mirrors
+/// `app/(shelter)/donations.tsx`.
+struct ShelterDonationsView: View {
+    @StateObject private var model = ShelterDonationsViewModel()
+
+    var body: some View {
+        Group {
+            if model.loading && model.response == nil {
+                ProgressView("Загрузка…")
+            } else if let error = model.error, model.response == nil {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if let response = model.response {
+                content(response)
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle("Донаты")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.response == nil { await model.load() } }
+    }
+
+    private func content(_ response: ShelterDonationsResponse) -> some View {
+        List {
+            Section { heroCard }
+
+            Section {
+                HStack {
+                    statTile("calendar", "За месяц", shelterFmt(model.monthlyReceived))
+                    Divider()
+                    statTile("person.badge.plus", "Новые", "\(model.newDonors30d)")
+                    Divider()
+                    statTile("chart.line.uptrend.xyaxis", "Средний", shelterFmt(model.averageDonation))
+                }
+                .frame(height: 64)
+            }
+
+            Section("QR-код приюта") {
+                qrCard(response)
+            }
+
+            Section("Последние пожертвования") {
+                if response.donations.isEmpty {
+                    ShelterEmptyState(icon: "heart", title: "Пока пусто",
+                                      body: "Поделитесь QR — первые пожертвования появятся здесь.")
+                } else {
+                    ForEach(response.donations) { donation in
+                        donationRow(donation)
+                    }
+                }
+            }
+        }
+        .refreshable { await model.load() }
+    }
+
+    private var heroCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(shelterFmt(model.totalReceived)).font(.largeTitle.bold())
+                Text("сум").font(.title3).foregroundStyle(.secondary)
+            }
+            Text("получено за всё время").font(.caption).foregroundStyle(.secondary)
+            if model.goal > 0 {
+                ProgressView(value: Double(model.pct), total: 100)
+                    .tint(.pink)
+                Text("\(model.pct)% от цели · \(shelterFmt(model.goal)) сум")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Цель сбора пока не задана — попросите куратора настроить её в профиле приюта.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func statTile(_ icon: String, _ label: String, _ value: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).foregroundStyle(.tint)
+            Text(value).font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func qrCard(_ response: ShelterDonationsResponse) -> some View {
+        VStack(spacing: 12) {
+            AsyncImage(url: SheltersAPI.donationQrURL(shelterId: response.shelter.id, amount: model.amount)) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                ProgressView()
+            }
+            .frame(width: 220, height: 220)
+            .id(model.amount ?? -1)
+
+            Text("Покажите QR жертвователю — оплата пройдёт через Zoojoy.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+
+            TextField("Сумма (необязательно)", text: $model.amountText)
+                .keyboardType(.numberPad)
+                .textFieldStyle(.roundedBorder)
+
+            ShareLink(item: "\(response.shelter.name) — QR для пожертвований\n\(SheltersAPI.donationQrURL(shelterId: response.shelter.id, amount: model.amount).absoluteString)") {
+                Label("Поделиться", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func donationRow(_ donation: Donation) -> some View {
+        HStack(spacing: 12) {
+            ShelterAvatar(url: nil, name: donation.isAnonymous ? "?" : donation.donorLabel, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(donation.donorLabel).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(shelterRelativeTime(donation.createdAt)).font(.caption2).foregroundStyle(.secondary)
+                if !donation.message.isEmpty {
+                    Text("«\(donation.message)»").font(.caption).italic()
+                        .foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(shelterFmt(Int(donation.amountValue)))
+                    .font(.subheadline.weight(.bold)).foregroundStyle(.pink)
+                Text(donation.currency).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}

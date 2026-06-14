@@ -1,0 +1,137 @@
+import SwiftUI
+
+@MainActor
+final class ChannelSettingsViewModel: ObservableObject {
+    let slug: String
+    @Published var channel: Channel?
+    @Published var loading = false
+    @Published var working = false
+    @Published var error: String?
+    @Published var info: String?
+
+    init(slug: String) { self.slug = slug }
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            channel = try await ChannelsAPI.fetchChannel(slug: slug)
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+
+    func createDiscussionGroup() async {
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            _ = try await ChannelsAPI.linkDiscussGroup(slug: slug)
+            channel = try await ChannelsAPI.fetchChannel(slug: slug)
+            info = "Группа обсуждения создана."
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+    }
+}
+
+/// Channel settings — owner / staff. Edit channel, view subscribers, and
+/// create / open the discussion group.
+struct ChannelSettingsView: View {
+    let slug: String
+    @StateObject private var model: ChannelSettingsViewModel
+    @State private var confirmCreateGroup = false
+
+    init(slug: String) {
+        self.slug = slug
+        _model = StateObject(wrappedValue: ChannelSettingsViewModel(slug: slug))
+    }
+
+    var body: some View {
+        Group {
+            if model.loading && model.channel == nil {
+                ProgressView("Загрузка…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.error, model.channel == nil {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if let channel = model.channel, !channel.canPost {
+                ContentUnavailableView("Нет доступа",
+                                       systemImage: "lock.fill",
+                                       description: Text("Доступно только владельцу канала или модератору."))
+            } else if let channel = model.channel {
+                content(channel: channel)
+            }
+        }
+        .navigationTitle("Настройки канала")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.channel == nil { await model.load() } }
+        .confirmationDialog("Создать обсуждение?",
+                            isPresented: $confirmCreateGroup, titleVisibility: .visible) {
+            Button("Создать") { Task { await model.createDiscussionGroup() } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будет создан групповой чат, в котором подписчики смогут обсуждать посты канала.")
+        }
+        .alert("Готово", isPresented: Binding(
+            get: { model.info != nil }, set: { if !$0 { model.info = nil } }
+        )) {
+            Button("ОК", role: .cancel) { model.info = nil }
+        } message: { Text(model.info ?? "") }
+        .alert("Не удалось", isPresented: Binding(
+            get: { model.error != nil && model.channel != nil },
+            set: { if !$0 { model.error = nil } }
+        )) {
+            Button("ОК", role: .cancel) { model.error = nil }
+        } message: { Text(model.error ?? "") }
+    }
+
+    @ViewBuilder
+    private func content(channel: Channel) -> some View {
+        List {
+            Section {
+                NavigationLink {
+                    EditChannelView(slug: slug)
+                } label: {
+                    Label("Редактировать канал", systemImage: "pencil")
+                }
+
+                NavigationLink {
+                    ChannelSubscribersView(slug: slug)
+                } label: {
+                    Label {
+                        HStack {
+                            Text("Подписчики")
+                            Spacer()
+                            Text("\(channel.subscribersCount)").foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "person.2.fill").foregroundStyle(.green)
+                    }
+                }
+
+                if channel.discussionGroup != nil {
+                    Label("Группа обсуждения привязана", systemImage: "bubble.left.and.bubble.right.fill")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Button {
+                        confirmCreateGroup = true
+                    } label: {
+                        if model.working {
+                            HStack { ProgressView(); Text("Создание…") }
+                        } else {
+                            Label("Создать группу обсуждения", systemImage: "bubble.left.and.bubble.right")
+                        }
+                    }
+                    .disabled(model.working)
+                }
+            }
+
+            Section {
+                Text("Полные настройки (модераторы, удаление, расширенные права) доступны на сайте Zoojoy в админ-панели.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+}

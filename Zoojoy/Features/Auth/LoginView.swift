@@ -5,6 +5,8 @@ struct LoginView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var cloudPassword = ""
+    @State private var showRegister = false
+    @State private var showForgot = false
     @FocusState private var focus: Field?
 
     private enum Field { case email, password }
@@ -62,6 +64,14 @@ struct LoginView: View {
                 .controlSize(.large)
                 .disabled(!canSubmit)
 
+                HStack(spacing: 14) {
+                    Button("Создать аккаунт") { showRegister = true }
+                    Text("·").foregroundStyle(.secondary)
+                    Button("Забыли пароль?") { showForgot = true }
+                }
+                .font(.footnote)
+                .padding(.top, 4)
+
                 Spacer()
             }
             .padding(24)
@@ -71,6 +81,12 @@ struct LoginView: View {
             set: { if !$0 { auth.cancel2FA() } }
         )) {
             twoFactorSheet
+        }
+        .sheet(isPresented: $showRegister) {
+            RegisterView().presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showForgot) {
+            ForgotPasswordView().presentationDragIndicator(.visible)
         }
     }
 

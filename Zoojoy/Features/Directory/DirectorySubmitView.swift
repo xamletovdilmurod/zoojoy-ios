@@ -1,0 +1,198 @@
+import SwiftUI
+
+@MainActor
+final class DirectorySubmitViewModel: ObservableObject {
+    @Published var category = ""
+    @Published var name = ""
+    @Published var city = "Ташкент"
+    @Published var description = ""
+    @Published var address = ""
+    @Published var phone = ""
+    @Published var telegram = ""
+    @Published var instagram = ""
+    @Published var website = ""
+    @Published var channelUrl = ""
+    @Published var hours = ""
+
+    @Published var submitting = false
+    @Published var fieldErrors: [String: String] = [:]
+    @Published var alertMessage: String?
+    @Published var didSubmit = false
+
+    /// Seed from the signed-in user (no `city` on User → keep "Ташкент").
+    func prime(phone userPhone: String?) {
+        if let userPhone, !userPhone.isEmpty, phone.isEmpty { phone = userPhone }
+    }
+
+    var canSubmit: Bool {
+        !category.isEmpty
+        && !name.trimmingCharacters(in: .whitespaces).isEmpty
+        && !description.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    func submit() async {
+        submitting = true
+        fieldErrors = [:]
+        defer { submitting = false }
+        do {
+            _ = try await DirectoryAPI.submit(
+                category: category,
+                name: name.trimmingCharacters(in: .whitespaces),
+                city: city.trimmingCharacters(in: .whitespaces),
+                description: description.trimmingCharacters(in: .whitespaces),
+                address: address.trimmingCharacters(in: .whitespaces),
+                phone: phone.trimmingCharacters(in: .whitespaces),
+                telegram: telegram.trimmingCharacters(in: .whitespaces),
+                instagram: instagram.trimmingCharacters(in: .whitespaces),
+                website: website.trimmingCharacters(in: .whitespaces),
+                channelUrl: channelUrl.trimmingCharacters(in: .whitespaces),
+                hoursText: hours.trimmingCharacters(in: .whitespaces)
+            )
+            alertMessage = "Запись отправлена на модерацию. Появится в каталоге после проверки."
+            didSubmit = true
+        } catch {
+            alertMessage = zjErrorMessage(error)
+        }
+    }
+}
+
+/// Submit a directory entry — opens for any logged-in user, lands as
+/// PENDING for moderation. Mirrors the RN /directory/submit form (no
+/// image upload — the RN form posts text fields only).
+struct DirectorySubmitView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model = DirectorySubmitViewModel()
+
+    private var me: User? {
+        if case let .signedIn(user) = auth.phase, user.id > 0 { return user }
+        return nil
+    }
+
+    var body: some View {
+        Group {
+            if me == nil {
+                signedOut
+            } else {
+                form
+            }
+        }
+        .navigationTitle("Добавить запись")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { model.prime(phone: me?.phone) }
+        .alert("Спасибо!", isPresented: Binding(
+            get: { model.alertMessage != nil },
+            set: { if !$0 { model.alertMessage = nil } }
+        )) {
+            Button("OK") { if model.didSubmit { dismiss() } }
+        } message: {
+            Text(model.alertMessage ?? "")
+        }
+    }
+
+    private var signedOut: some View {
+        VStack(spacing: 12) {
+            Text("Войдите в аккаунт, чтобы предложить запись.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            // TODO: cross-domain — route to the Auth login screen.
+            Button("Войти") { }
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 24).padding(.vertical, 12)
+                .background(Color.dirCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                Text("Появится после модерации (1–3 дня)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            }
+
+            Section("Категория *") {
+                FlowWrap(spacing: 8) {
+                    ForEach(dirSubmitCategories, id: \.value) { item in
+                        let active = model.category == item.value
+                        Button { model.category = item.value } label: {
+                            Text(item.label)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(active ? Color.white : Color.primary)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(active ? Color.dirCoral : Color(.tertiarySystemBackground),
+                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(active ? Color.dirCoral : Color.primary.opacity(0.12), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+                fieldError("category")
+            }
+
+            Section {
+                TextField("Название", text: $model.name).textInputAutocapitalization(.words)
+                fieldError("name")
+            } header: { Text("Название *") }
+
+            Section("Город / Телефон") {
+                TextField("Город", text: $model.city)
+                TextField("Телефон", text: $model.phone).keyboardType(.phonePad)
+            }
+
+            Section {
+                TextField("Описание", text: $model.description, axis: .vertical)
+                    .lineLimit(4...8)
+                fieldError("description")
+            } header: { Text("Описание *") }
+
+            Section("Адрес") {
+                TextField("Адрес", text: $model.address, axis: .vertical).lineLimit(2...4)
+            }
+
+            Section("Соцсети и сайт") {
+                TextField("Telegram (@nickname)", text: $model.telegram).autocorrectionDisabled().textInputAutocapitalization(.never)
+                TextField("Instagram", text: $model.instagram).autocorrectionDisabled().textInputAutocapitalization(.never)
+                TextField("Сайт", text: $model.website).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                TextField("Ссылка на канал/группу (https://t.me/...)", text: $model.channelUrl).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+            }
+
+            Section("Часы работы") {
+                TextField("Пн–Сб 9:00–20:00", text: $model.hours)
+            }
+
+            Section {
+                Button {
+                    Task { await model.submit() }
+                } label: {
+                    HStack {
+                        Spacer()
+                        if model.submitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Отправить на модерацию").font(.system(size: 15, weight: .heavy))
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 6)
+                }
+                .listRowBackground((model.canSubmit && !model.submitting) ? Color.dirCoral : Color.gray)
+                .foregroundStyle(.white)
+                .disabled(!model.canSubmit || model.submitting)
+            }
+        }
+    }
+
+    @ViewBuilder private func fieldError(_ key: String) -> some View {
+        if let message = model.fieldErrors[key] {
+            Text(message).font(.caption).foregroundStyle(.red)
+        }
+    }
+}

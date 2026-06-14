@@ -1,0 +1,278 @@
+import SwiftUI
+
+@MainActor
+final class ShelterViewModel: ObservableObject {
+    @Published var shelter: Shelter?
+    @Published var loading = false
+    @Published var error: String?
+
+    let slug: String
+    init(slug: String) { self.slug = slug }
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            shelter = try await SheltersAPI.getShelter(slug: slug)
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+}
+
+struct ShelterView: View {
+    @StateObject private var model: ShelterViewModel
+    @State private var tab: Tab = .animals
+    @State private var donateOpen = false
+
+    enum Tab: Hashable { case animals, stories, about }
+
+    init(slug: String) {
+        _model = StateObject(wrappedValue: ShelterViewModel(slug: slug))
+    }
+
+    var body: some View {
+        Group {
+            if let shelter = model.shelter {
+                content(shelter)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                ProgressView("Загрузка…")
+            }
+        }
+        .navigationTitle(model.shelter?.name ?? "Приют")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if model.shelter == nil { await model.load() } }
+        .sheet(isPresented: $donateOpen) {
+            if let shelter = model.shelter {
+                ShelterDonationQRSheet(shelterId: shelter.id, name: shelter.name)
+            }
+        }
+    }
+
+    private func content(_ shelter: Shelter) -> some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                header(shelter)
+
+                Picker("", selection: $tab) {
+                    Text("Питомцы").tag(Tab.animals)
+                    Text("Истории").tag(Tab.stories)
+                    Text("О приюте").tag(Tab.about)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+
+                switch tab {
+                case .animals: animalsTab(shelter)
+                case .stories: storiesTab(shelter)
+                case .about: aboutTab(shelter)
+                }
+            }
+            .padding(.vertical)
+        }
+        .refreshable { await model.load() }
+    }
+
+    private func header(_ shelter: Shelter) -> some View {
+        VStack(spacing: 12) {
+            PetAsyncImage(url: shelter.coverURL)
+                .frame(height: 160)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .background(Color(.secondarySystemBackground))
+
+            HStack(alignment: .top, spacing: 12) {
+                ShelterAvatar(url: shelter.logoURL, name: shelter.name, size: 64)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(shelter.name).font(.title3.bold())
+                        if shelter.isVerified {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(.blue)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        Label(shelter.city, systemImage: "mappin.and.ellipse")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let rating = shelter.rating, rating > 0 {
+                            Label(String(format: "%.1f", rating), systemImage: "star.fill")
+                                .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        ShelterStat(icon: "heart.fill", value: "\(shelter.animalsCount)", label: "питомцев")
+                        ShelterStat(icon: "film.fill", value: "\(shelter.storiesCount ?? 0)", label: "историй")
+                    }
+                    .padding(.top, 2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private func animalsTab(_ shelter: Shelter) -> some View {
+        let animals = shelter.recentAnimals ?? []
+        return Group {
+            if animals.isEmpty {
+                ShelterEmptyState(icon: "heart", title: "Нет активных карточек",
+                                  body: "Сейчас в приюте нет активных карточек питомцев.")
+                    .padding(.horizontal)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(animals) { animal in
+                        // TODO: cross-domain — opens AnimalDetailView(slug: animal.slug)
+                        Button {
+                        } label: {
+                            ZStack(alignment: .bottomLeading) {
+                                PetAsyncImage(url: animal.imageURL)
+                                    .aspectRatio(1, contentMode: .fill)
+                                    .frame(maxWidth: .infinity)
+                                    .clipped()
+                                LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                                               startPoint: .center, endPoint: .bottom)
+                                Text(animal.title)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .padding(6)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private func storiesTab(_ shelter: Shelter) -> some View {
+        let stories = shelter.recentStories ?? []
+        return Group {
+            if stories.isEmpty {
+                ShelterEmptyState(icon: "film", title: "Историй пока нет",
+                                  body: "Подпишитесь — узнаете первыми, когда они появятся.")
+                    .padding(.horizontal)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
+                    ForEach(stories) { story in
+                        ZStack(alignment: .bottomLeading) {
+                            PetAsyncImage(url: story.previewURL)
+                                .aspectRatio(9.0 / 14.0, contentMode: .fill)
+                                .frame(maxWidth: .infinity)
+                                .clipped()
+                            LinearGradient(colors: [.clear, .black.opacity(0.7)],
+                                           startPoint: .center, endPoint: .bottom)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(story.caption.isEmpty ? "Без подписи" : story.caption)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                Text(story.author.name)
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.white.opacity(0.7))
+                                    .lineLimit(1)
+                            }
+                            .padding(8)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private func aboutTab(_ shelter: Shelter) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(shelter.description.isEmpty ? "Описание скоро появится." : shelter.description)
+                .font(.subheadline)
+
+            if !shelter.servicesRu.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("УСЛУГИ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    FlowChips(items: shelter.servicesRu)
+                }
+            }
+
+            if !shelter.address.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "mappin.and.ellipse").foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("АДРЕС").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        Text(shelter.address).font(.subheadline)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("СВЯЗАТЬСЯ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                if shelter.adminUsername != nil {
+                    // TODO: cross-domain — startDirectConversation + ConversationView
+                    Button {
+                    } label: {
+                        Label("Написать приюту", systemImage: "message.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Button {
+                    donateOpen = true
+                } label: {
+                    Label("Поддержать приют", systemImage: "heart.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.pink)
+
+                contactLink(label: "Позвонить", icon: "phone.fill",
+                            url: shelter.phone.isEmpty ? nil : URL(string: "tel:\(shelter.phone)"))
+                contactLink(label: "Telegram", icon: "paperplane.fill", url: URL(string: shelter.telegramUrl))
+                contactLink(label: "Instagram", icon: "camera.fill", url: URL(string: shelter.instagramUrl))
+                contactLink(label: "Facebook", icon: "f.circle.fill", url: URL(string: shelter.facebook))
+                contactLink(label: "Сайт", icon: "globe", url: URL(string: shelter.website))
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    @ViewBuilder
+    private func contactLink(label: String, icon: String, url: URL?) -> some View {
+        if let url, !(url.absoluteString.isEmpty) {
+            Link(destination: url) {
+                Label(label, systemImage: icon)
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+}
+
+/// Simple wrapping chip row for the services list.
+struct FlowChips: View {
+    let items: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(rows(), id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(row, id: \.self) { item in
+                        Label(item, systemImage: "checkmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tint)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    }
+                }
+            }
+        }
+    }
+
+    /// Greedily chunk into rows of up to three to approximate wrapping.
+    private func rows() -> [[String]] {
+        stride(from: 0, to: items.count, by: 3).map {
+            Array(items[$0..<min($0 + 3, items.count)])
+        }
+    }
+}

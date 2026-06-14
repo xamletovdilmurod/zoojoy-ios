@@ -1,0 +1,310 @@
+import SwiftUI
+
+@MainActor
+final class CuratorRequestViewModel: ObservableObject {
+    let requestId: Int
+
+    @Published var request: CuratorRequest?
+    @Published var loading = false
+    @Published var error: String?
+    @Published var actionError: String?
+    @Published var busy = false
+
+    init(requestId: Int) { self.requestId = requestId }
+
+    func load() async {
+        loading = true
+        error = nil
+        do {
+            request = try await CuratorsAPI.getCuratorRequest(id: requestId)
+        } catch {
+            self.error = zjErrorMessage(error)
+        }
+        loading = false
+    }
+
+    func assign() async {
+        busy = true
+        actionError = nil
+        defer { busy = false }
+        do {
+            request = try await CuratorsAPI.assignCuratorRequest(id: requestId)
+        } catch {
+            actionError = zjErrorMessage(error)
+        }
+    }
+
+    func resolve(note: String) async -> Bool {
+        busy = true
+        actionError = nil
+        defer { busy = false }
+        do {
+            request = try await CuratorsAPI.resolveCuratorRequest(id: requestId, note: note)
+            return true
+        } catch {
+            actionError = zjErrorMessage(error)
+            return false
+        }
+    }
+}
+
+/// Curator request detail with assign / resolve actions. Public entry
+/// point, addressed by id.
+///
+/// `User` exposes only `isStaff`, so curator-eligibility is gated on
+/// staff; "Вы куратор" / "Вы автор" tags compare ids against the session.
+struct CuratorRequestView: View {
+    let id: Int
+    @EnvironmentObject private var auth: AuthStore
+    @StateObject private var model: CuratorRequestViewModel
+    @State private var showResolve = false
+
+    init(id: Int) {
+        self.id = id
+        _model = StateObject(wrappedValue: CuratorRequestViewModel(requestId: id))
+    }
+
+    private var meId: Int? {
+        if case let .signedIn(user) = auth.phase, user.id > 0 { return user.id }
+        return nil
+    }
+    private var isStaff: Bool {
+        if case let .signedIn(user) = auth.phase { return user.isStaff ?? false }
+        return false
+    }
+
+    var body: some View {
+        Group {
+            if model.loading && model.request == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = model.error, model.request == nil {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if let req = model.request {
+                detail(req)
+            }
+        }
+        .navigationTitle(model.request.map { "Запрос #\($0.id)" } ?? "Запрос")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showResolve) { resolveSheet }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        .task { if model.request == nil { await model.load() } }
+    }
+
+    private func detail(_ req: CuratorRequest) -> some View {
+        let isAssigned = req.assignedTo?.id == meId
+        let isMine = req.requester.id == meId
+        let canAssign = req.status == .open && isStaff && !model.busy
+        let canResolve = (req.status == .open || req.status == .assigned) && (isAssigned || isStaff)
+
+        return ZStack(alignment: .bottom) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    card {
+                        HStack(spacing: 8) {
+                            VolBadge(text: req.reason.label, tint: req.reason.tint)
+                            VolBadge(text: req.status.label, tint: req.status.tint)
+                        }
+                        if let d = req.createdAt {
+                            Text("Создано \(d.ruDateTime)").font(.caption).foregroundStyle(.secondary).padding(.top, 8)
+                        }
+                        if isMine || isAssigned {
+                            Label(isMine ? "Вы автор обращения" : "Вы куратор по этому запросу",
+                                  systemImage: "person.crop.circle.badge.checkmark")
+                                .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                        }
+                    }
+
+                    section("Описание") {
+                        card { Text(req.description.isEmpty ? "—" : req.description).font(.system(size: 15)).lineSpacing(4) }
+                    }
+
+                    section("Автор") { partyCard(req.requester) }
+
+                    if let curator = req.assignedTo {
+                        section("Куратор") { partyCard(curator) }
+                    }
+
+                    if let shelter = req.shelterDetail {
+                        section("Приют") {
+                            // TODO: cross-domain — open shelter detail by slug.
+                            Button {} label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "house.fill").foregroundStyle(.secondary)
+                                        .frame(width: 44, height: 44)
+                                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    Text(shelter.name).font(.system(size: 15, weight: .heavy)).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+                                }
+                                .padding(12)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+
+                    if let animal = req.animalDetail {
+                        section("Питомец") {
+                            // TODO: cross-domain — open animal detail by slug.
+                            Button {} label: {
+                                HStack(spacing: 12) {
+                                    Group {
+                                        if let url = animal.imageURL {
+                                            AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { animalFallback }
+                                        } else { animalFallback }
+                                    }
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(animal.title).font(.system(size: 15, weight: .heavy)).lineLimit(1)
+                                        Text(animal.species.uppercased()).font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+                                }
+                                .padding(12)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+
+                    if !req.resolutionNote.isEmpty && (req.status == .resolved || req.status == .closed) {
+                        section("Решение") {
+                            card(stroke: Color(red: 0.06, green: 0.73, blue: 0.51).opacity(0.3)) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "checkmark.circle.fill").font(.caption)
+                                        .foregroundStyle(Color(red: 0.02, green: 0.47, blue: 0.34))
+                                    Text("ЗАПРОС ЗАКРЫТ").font(.system(size: 11, weight: .black)).kerning(0.5)
+                                        .foregroundStyle(Color(red: 0.02, green: 0.47, blue: 0.34))
+                                    if let r = req.resolvedAt {
+                                        Text("· \(r.ruDateTime)").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Text(req.resolutionNote).font(.system(size: 15)).lineSpacing(4).padding(.top, 6)
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, canAssign || canResolve ? 140 : 16)
+            }
+
+            if canAssign || canResolve {
+                VStack(spacing: 8) {
+                    if canAssign {
+                        Button { Task { await model.assign() } } label: {
+                            Group {
+                                if model.busy { ProgressView().tint(.white) }
+                                else { Text("Взять в работу").font(.system(size: 15, weight: .heavy)) }
+                            }
+                            .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 15)
+                            .background(volCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain).disabled(model.busy)
+                    }
+                    if canResolve {
+                        Button { showResolve = true } label: {
+                            Text("Отметить как решено").font(.system(size: 15, weight: .heavy))
+                                .foregroundStyle(Color(red: 0.02, green: 0.47, blue: 0.34))
+                                .frame(maxWidth: .infinity).padding(.vertical, 15)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color(red: 0.06, green: 0.73, blue: 0.51).opacity(0.3), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+                .background(.regularMaterial)
+                .overlay(Divider(), alignment: .top)
+            }
+        }
+    }
+
+    private var animalFallback: some View {
+        ZStack { Color(.tertiarySystemGroupedBackground); Image(systemName: "photo").foregroundStyle(.secondary) }
+    }
+
+    private func partyCard(_ party: CuratorParty) -> some View {
+        HStack(spacing: 12) {
+            VolPartyAvatar(party: party)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(party.name).font(.system(size: 15, weight: .heavy)).lineLimit(1)
+                if !party.username.isEmpty {
+                    Text("@\(party.username)").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .heavy)).kerning(0.5)
+                .foregroundStyle(Color(red: 0.73, green: 0.30, blue: 0.30))
+                .padding(.top, 20)
+            content()
+        }
+    }
+
+    private func card<Content: View>(stroke: Color = Color.primary.opacity(0.0),
+                                     @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) { content() }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(stroke == Color.primary.opacity(0.0) ? volCoral.opacity(0.12) : stroke, lineWidth: 1))
+    }
+
+    private var resolveSheet: some View {
+        ResolveSheet(busy: model.busy) { note in
+            Task { if await model.resolve(note: note) { showResolve = false } }
+        }
+    }
+}
+
+/// Bottom sheet asking for a resolution note before closing a request.
+private struct ResolveSheet: View {
+    let busy: Bool
+    let onSubmit: (String) -> Void
+    @State private var note = ""
+    @Environment(\.dismiss) private var dismiss
+
+    private var ready: Bool { note.trimmingCharacters(in: .whitespaces).count >= 5 && !busy }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Закрыть запрос").font(.system(size: 20, weight: .black))
+                Text("Опишите, чем закончилась ситуация — этот текст увидит автор обращения.")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                TextField("Например: связались с волонтёром, питомца забрали к ветеринару, конфликт улажен.",
+                          text: $note, axis: .vertical)
+                    .lineLimit(5...10)
+                    .padding(14)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                Button { onSubmit(note.trimmingCharacters(in: .whitespaces)) } label: {
+                    Group {
+                        if busy { ProgressView().tint(.white) }
+                        else { Text("Закрыть запрос").font(.system(size: 15, weight: .heavy)) }
+                    }
+                    .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(ready ? volCoral : Color.gray.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain).disabled(!ready)
+                Spacer()
+            }
+            .padding(20)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Закрыть") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

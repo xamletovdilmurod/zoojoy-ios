@@ -92,6 +92,82 @@ actor APIClient {
         return data
     }
 
+    // MARK: - Multipart upload (photos, voice, video, files)
+
+    struct MultipartFile {
+        let field: String
+        let filename: String
+        let mime: String
+        let data: Data
+    }
+
+    /// Posts a multipart/form-data body (text fields + files) and decodes
+    /// the JSON response. Uses the Cloudflare-bypass upload host by
+    /// default (large bodies), attaches the bearer token, and refreshes
+    /// once on 401. Mirrors the RN `uploadApi` instance.
+    func upload<T: Decodable>(
+        _ path: String,
+        fields: [String: String] = [:],
+        files: [MultipartFile] = [],
+        method: Method = .post,
+        useUploadHost: Bool = true
+    ) async throws -> T {
+        let data = try await uploadData(path, fields: fields, files: files, method: method, useUploadHost: useUploadHost)
+        if T.self == EmptyResponse.self { return EmptyResponse() as! T }
+        do { return try Self.decoder.decode(T.self, from: data) }
+        catch { throw APIError.decoding(error) }
+    }
+
+    @discardableResult
+    func uploadData(
+        _ path: String,
+        fields: [String: String] = [:],
+        files: [MultipartFile] = [],
+        method: Method = .post,
+        useUploadHost: Bool = true
+    ) async throws -> Data {
+        let base = useUploadHost ? Self.uploadBaseURL : Self.baseURL
+        guard let url = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)?.url else {
+            throw APIError.invalidURL
+        }
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        func append(_ s: String) { body.append(Data(s.utf8)) }
+        for (key, value) in fields {
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n")
+            append("\(value)\r\n")
+        }
+        for file in files {
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"\(file.field)\"; filename=\"\(file.filename)\"\r\n")
+            append("Content-Type: \(file.mime)\r\n\r\n")
+            body.append(file.data)
+            append("\r\n")
+        }
+        append("--\(boundary)--\r\n")
+
+        func makeRequest() -> URLRequest {
+            var req = URLRequest(url: url)
+            req.httpMethod = method.rawValue
+            req.timeoutInterval = 300
+            req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+            if let header = tokens.bearerHeader() { req.setValue(header, forHTTPHeaderField: "Authorization") }
+            req.httpBody = body
+            return req
+        }
+
+        var (data, response) = try await send(makeRequest())
+        guard var http = response as? HTTPURLResponse else { throw APIError.server(status: -1, message: nil) }
+        if http.statusCode == 401, await refreshAccessToken() {
+            (data, response) = try await send(makeRequest())
+            guard let retryHttp = response as? HTTPURLResponse else { throw APIError.server(status: -1, message: nil) }
+            http = retryHttp
+        }
+        try Self.throwIfError(http, data)
+        return data
+    }
+
     // MARK: - Token refresh (single-flight)
 
     private func refreshAccessToken() async -> Bool {

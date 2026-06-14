@@ -1,0 +1,301 @@
+import SwiftUI
+
+/// Account creation with arithmetic captcha — ports
+/// `app/(auth)/register.tsx`. On success the backend returns
+/// {access, refresh, user}; we hand it straight to `AuthStore` so the
+/// new user lands inside the app. Apple Guideline 1.2 requires the
+/// explicit terms toggle before any UGC access, so submit stays
+/// disabled until the captcha is solved AND the box is checked.
+struct RegisterView: View {
+    @EnvironmentObject private var auth: AuthStore
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model = RegisterModel()
+    @FocusState private var focus: Field?
+
+    private enum Field { case email, username, fullName, password1, password2, captcha }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                header
+
+                field("Эл. почта", icon: "envelope") {
+                    TextField("you@example.com", text: $model.email)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .email)
+                }
+                field("Имя пользователя", icon: "at") {
+                    TextField("username", text: $model.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .username)
+                }
+                field("Полное имя", icon: "person") {
+                    TextField("Имя Фамилия", text: $model.fullName)
+                        .focused($focus, equals: .fullName)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    AuthFieldLabel(text: "Пароль")
+                    AuthInputRow(icon: "lock", trailing: AnyView(eyeToggle)) {
+                        Group {
+                            if model.showPassword {
+                                TextField("Минимум 8 символов", text: $model.password1)
+                            } else {
+                                SecureField("Минимум 8 символов", text: $model.password1)
+                            }
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .password1)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    AuthFieldLabel(text: "Повторите пароль")
+                    AuthInputRow(icon: passwordsMatch ? "checkmark.circle.fill" : "checkmark.circle") {
+                        Group {
+                            if model.showPassword {
+                                TextField("Ещё раз", text: $model.password2)
+                            } else {
+                                SecureField("Ещё раз", text: $model.password2)
+                            }
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .password2)
+                    }
+                }
+
+                captchaCard
+                termsToggle
+
+                if let error = model.error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
+
+                AuthPrimaryButton(
+                    title: "Зарегистрироваться",
+                    busy: model.busy,
+                    disabled: model.captcha == nil || !model.agreed,
+                    action: submit
+                )
+
+                divider
+
+                AuthGoogleButton(label: "Sign up with Google", disabled: !model.agreed) {
+                    showGoogle = true
+                }
+                if !model.agreed {
+                    Text("Сначала примите условия выше, чтобы войти через Google.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(AuthPalette.warm)
+                        .multilineTextAlignment(.center)
+                }
+
+                HStack(spacing: 4) {
+                    Text("Уже есть аккаунт?").foregroundStyle(AuthPalette.warm)
+                    Button("Войти →") { dismiss() }
+                        .font(.system(size: 14, weight: .black))
+                        .foregroundStyle(AuthPalette.coral)
+                }
+                .font(.system(size: 14))
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .padding(.horizontal, 24)
+        }
+        .background(AuthPalette.cream.ignoresSafeArea())
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .task { await model.loadCaptcha() }
+        .onChange(of: model.signedIn) { _, done in
+            if let r = done { auth.completeSignIn(access: r.access, refresh: r.refresh, user: r.user) }
+        }
+        .sheet(isPresented: $showGoogle) { GoogleAuthView() }
+    }
+
+    @State private var showGoogle = false
+
+    private var passwordsMatch: Bool {
+        !model.password1.isEmpty && model.password1 == model.password2
+    }
+
+    private var header: some View {
+        VStack(spacing: 12) {
+            AuthIconHero(icon: "person.badge.plus")
+            Text("Создать аккаунт")
+                .font(.system(size: 28, weight: .black))
+            Text("Присоединяйся к сообществу Zoojoy")
+                .font(.system(size: 15))
+                .foregroundStyle(AuthPalette.warm)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+    }
+
+    private var eyeToggle: some View {
+        Button { model.showPassword.toggle() } label: {
+            Image(systemName: model.showPassword ? "eye.slash" : "eye")
+                .foregroundStyle(AuthPalette.warm)
+        }
+    }
+
+    @ViewBuilder
+    private func field(_ label: String, icon: String, @ViewBuilder _ input: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AuthFieldLabel(text: label)
+            AuthInputRow(icon: icon, content: input)
+        }
+    }
+
+    private var captchaCard: some View {
+        Group {
+            if let captcha = model.captcha {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "shield").font(.system(size: 12))
+                        Text("ПРОВЕРКА НА ЧЕЛОВЕКА")
+                            .font(.system(size: 10, weight: .black)).tracking(1.2)
+                    }
+                    .foregroundStyle(AuthPalette.coral)
+
+                    HStack(spacing: 12) {
+                        Text("\(captcha.question) = ?")
+                            .font(.system(size: 22, weight: .black))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        TextField("?", text: $model.captchaAnswer)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .font(.system(size: 20, weight: .black))
+                            .frame(width: 72)
+                            .padding(.vertical, 10)
+                            .background(Color(.tertiarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(AuthPalette.coral.opacity(0.3), lineWidth: 2))
+                            .focused($focus, equals: .captcha)
+                        Button { Task { await model.loadCaptcha() } } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 16))
+                                .foregroundStyle(AuthPalette.coral)
+                                .frame(width: 40, height: 40)
+                                .background(AuthPalette.coral.opacity(0.1))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                }
+                .padding(16)
+                .background(Color(.secondarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(AuthPalette.coral.opacity(0.2), lineWidth: 2))
+            }
+        }
+    }
+
+    private var termsToggle: some View {
+        Button { model.agreed.toggle() } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: model.agreed ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 22))
+                    .foregroundStyle(model.agreed ? AuthPalette.coral : AuthPalette.warm)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Я соглашаюсь с Правилами Zoojoy и подтверждаю: Zoojoy применяет нулевую терпимость к оскорбительному контенту, спаму, мошенничеству и абьюзу. За нарушение — мгновенная блокировка.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                    if let url = URL(string: "https://www.zoojoy.uz/privacy/") {
+                        Link("Политика конфиденциальности →", destination: url)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(AuthPalette.coral)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(AuthPalette.coral.opacity(0.18), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var divider: some View {
+        HStack {
+            Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
+            Text("ИЛИ").font(.system(size: 10, weight: .black)).tracking(1.2)
+                .foregroundStyle(AuthPalette.warm).padding(.horizontal, 12)
+            Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
+        }
+        .padding(.top, 8)
+    }
+
+    private func submit() {
+        focus = nil
+        Task { await model.submit() }
+    }
+}
+
+@MainActor
+final class RegisterModel: ObservableObject {
+    @Published var email = ""
+    @Published var username = ""
+    @Published var fullName = ""
+    @Published var password1 = ""
+    @Published var password2 = ""
+    @Published var captchaAnswer = ""
+    @Published var showPassword = false
+    @Published var agreed = false
+
+    @Published var captcha: AuthExtraAPI.Captcha?
+    @Published var busy = false
+    @Published var error: String?
+    /// Set on success so the View can call `AuthStore.completeSignIn`.
+    @Published var signedIn: AuthTokenResponse?
+
+    func loadCaptcha() async {
+        do { captcha = try await AuthExtraAPI.getCaptcha() }
+        catch { /* keep the form usable; user can retry refresh */ }
+    }
+
+    func submit() async {
+        guard let captcha else { return }
+        error = nil
+        let trimmedEmail = email.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !trimmedEmail.isEmpty, !username.trimmingCharacters(in: .whitespaces).isEmpty,
+              !fullName.trimmingCharacters(in: .whitespaces).isEmpty, !password1.isEmpty else {
+            error = "Заполните все поля"; return
+        }
+        guard password1 == password2 else { error = "Пароли не совпадают"; return }
+        guard agreed else { error = "Подтвердите согласие с правилами сообщества."; return }
+
+        busy = true
+        defer { busy = false }
+        do {
+            let res = try await AuthExtraAPI.register(.init(
+                email: trimmedEmail,
+                username: username.trimmingCharacters(in: .whitespaces),
+                fullName: fullName.trimmingCharacters(in: .whitespaces),
+                password1: password1,
+                password2: password2,
+                captchaChallenge: captcha.challenge,
+                captchaAnswer: captchaAnswer.trimmingCharacters(in: .whitespaces)
+            ))
+            signedIn = res
+        } catch {
+            self.error = zjErrorMessage(error)
+            // A bad captcha answer is the common failure — refresh it.
+            await loadCaptcha()
+            captchaAnswer = ""
+        }
+    }
+}
