@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 
 /// One chat thread. Public entry: `ConversationView(conversationId:)` (the
 /// chat list passes a `seed` Conversation so the header paints instantly).
@@ -14,13 +15,15 @@ struct ConversationView: View {
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var photoItem: PhotosPickerItem?
     @State private var showCircleRecorder = false
     @State private var deleteCandidate: Message?
     @State private var profileLink: ProfileLink?
     @State private var showGroupMembers = false
-    @StateObject private var voice = VoiceRecorder()
-    @State private var micDenied = false
+    @State private var showFileImporter = false
+    /// Drives `.toolbar(.hidden, for: .tabBar)` from a state flag so the
+    /// bar reliably REAPPEARS on the chat list when this view pops — an
+    /// unconditional modifier sometimes fails to restore on back.
+    @State private var hideTabBar = false
     /// Live height of the scrolling viewport — used to decide when the
     /// newest message has scrolled off the bottom (drives the scroll-to-
     /// bottom button + the "don't yank me back" auto-scroll guard).
@@ -53,7 +56,8 @@ struct ConversationView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .toolbar(hideTabBar ? .hidden : .visible, for: .tabBar)
+        .onAppear { hideTabBar = true }
         .toolbar {
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .topBarTrailing) {
@@ -77,8 +81,10 @@ struct ConversationView: View {
                 model.start(meId: nil, meUser: nil, seed: seed)
             }
         }
-        .onDisappear { model.stop() }
-        .onChange(of: photoItem) { _, item in handlePhoto(item) }
+        .onDisappear { model.stop(); hideTabBar = false }
+        .fileImporter(isPresented: $showFileImporter,
+                      allowedContentTypes: [.item],
+                      allowsMultipleSelection: false) { handleFileImport($0) }
         .confirmationDialog("Удалить сообщение?",
                             isPresented: Binding(get: { deleteCandidate != nil },
                                                  set: { if !$0 { deleteCandidate = nil } }),
@@ -156,6 +162,9 @@ struct ConversationView: View {
                     } else if model.messages.isEmpty {
                         emptyState
                     }
+                    if model.hasMoreAbove {
+                        loadOlderSentinel
+                    }
                     ForEach(model.daySections) { section in
                         daySeparator(section.label)
                         ForEach(section.messages) { msg in
@@ -214,7 +223,42 @@ struct ConversationView: View {
                 }
                 model.consumedScrollTarget()
             }
+            .onChange(of: model.anchorOnPrepend) { _, anchor in
+                // A previous page was just revealed at the top. Pin the
+                // scroll to the row that was the top of the old window so
+                // the newly-prepended bubbles slot in ABOVE the fold with
+                // no visible jump (Telegram-style position preservation).
+                guard let anchor else { return }
+                let key = model.rowKey(forMessageId: anchor)
+                // Defer one runloop tick so the freshly-revealed rows are
+                // laid out before we re-pin to the old top row.
+                DispatchQueue.main.async {
+                    proxy.scrollTo(key, anchor: .top)
+                    model.consumedPrependAnchor()
+                }
+            }
         }
+    }
+
+    /// Top-of-list trigger: when this row scrolls into view, reveal the
+    /// previous page from the in-hand thread. A tap also works (manual
+    /// affordance) when the auto-trigger hasn't fired yet.
+    private var loadOlderSentinel: some View {
+        HStack(spacing: 8) {
+            ProgressView().scaleEffect(0.8)
+            Text("Загрузка истории…")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .onAppear {
+            // Only auto-reveal once the user is actually browsing history,
+            // so the initial scroll-to-bottom on open isn't fought by a
+            // spurious top-page reveal. A manual tap always works.
+            if model.scrolledUp { model.revealOlderPage() }
+        }
+        .onTapGesture { model.revealOlderPage() }
     }
 
     @ViewBuilder
@@ -224,6 +268,7 @@ struct ConversationView: View {
             message: msg,
             mine: model.isMine(msg),
             replyPreview: model.replyPreview(for: msg),
+            reactionBumped: model.reactionBumpId == msg.id && msg.id > 0,
             onReact: { emoji in model.toggleReaction(msg, emoji: emoji) },
             onReply: { model.replyTarget = msg },
             onEdit: { model.beginEdit(msg) },
@@ -506,94 +551,19 @@ struct ConversationView: View {
                              title: "Редактирование",
                              body: edit.text) { model.cancelEdit() }
             }
-            Divider()
-            if voice.isRecording {
-                recordingBar
-            } else {
-                HStack(spacing: 8) {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Image(systemName: "paperclip").font(.title3).foregroundStyle(.secondary)
-                    }
-                    TextField(model.editTarget != nil ? "Измени сообщение..." : "Сообщение...",
-                              text: $model.draft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .lineLimit(1...5)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color(.secondarySystemBackground), in: Capsule())
-                        .onChange(of: model.draft) { _, _ in model.noteTyping() }
-
-                    if model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button { showCircleRecorder = true } label: {
-                            Image(systemName: "video.circle").font(.title2).foregroundStyle(.pink)
-                        }
-                        micButton
-                    } else {
-                        Button { model.sendText() } label: {
-                            Image(systemName: "arrow.up.circle.fill").font(.title).foregroundStyle(.pink)
-                        }
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-            }
-        }
-        .background(.bar)
-    }
-
-    // MARK: - Voice recording
-
-    /// Press-and-hold to record, release to send. Mirrors the RN
-    /// hold-to-talk mic.
-    private var micButton: some View {
-        Image(systemName: "mic.fill")
-            .font(.title2)
-            .foregroundStyle(.pink)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in if !voice.isRecording { beginRecording() } }
-                    .onEnded { _ in endRecording(send: true) }
+            ChatComposer(
+                draft: $model.draft,
+                editing: model.editTarget != nil,
+                onSendText: { model.sendText() },
+                onTyping: { model.noteTyping() },
+                onSendVoice: { data, url, secs in
+                    model.sendVoice(data: data, localURL: url, duration: secs)
+                },
+                onOpenCircle: { showCircleRecorder = true },
+                onPickPhoto: { handlePhoto($0) },
+                onPickFile: { showFileImporter = true },
+                onEmoji: { model.draft += $0 }
             )
-            .alert("Доступ к микрофону", isPresented: $micDenied) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text("Разрешите доступ к микрофону в Настройках.")
-            }
-    }
-
-    private var recordingBar: some View {
-        HStack(spacing: 10) {
-            Button { endRecording(send: false) } label: {
-                Image(systemName: "trash").foregroundStyle(.red)
-            }
-            Circle().fill(.red).frame(width: 9, height: 9)
-            Text("Запись… \(VoiceMessageView.fmt(voice.elapsed))")
-                .font(.subheadline).foregroundStyle(.secondary)
-            Spacer()
-            Button { endRecording(send: true) } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.title).foregroundStyle(.pink)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-    }
-
-    private func beginRecording() {
-        Task {
-            if await voice.requestPermission() {
-                voice.start()
-            } else {
-                micDenied = true
-            }
-        }
-    }
-
-    private func endRecording(send: Bool) {
-        guard voice.isRecording else { return }
-        if send, let (data, url, secs) = voice.finish() {
-            model.sendVoice(data: data, localURL: url, duration: secs)
-        } else {
-            voice.cancel()
         }
     }
 
@@ -612,10 +582,9 @@ struct ConversationView: View {
         .background(Color(.secondarySystemBackground))
     }
 
-    // MARK: - Photo handling
+    // MARK: - Photo / file handling
 
-    private func handlePhoto(_ item: PhotosPickerItem?) {
-        guard let item else { return }
+    private func handlePhoto(_ item: PhotosPickerItem) {
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else { return }
             // Persist to a temp file so the optimistic bubble can show it.
@@ -623,8 +592,28 @@ struct ConversationView: View {
                 .appendingPathComponent(UUID().uuidString + ".jpg")
             try? data.write(to: url)
             model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
-            photoItem = nil
         }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        guard case let .success(urls) = result, let picked = urls.first else { return }
+        let access = picked.startAccessingSecurityScopedResource()
+        defer { if access { picked.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: picked) else { return }
+        let name = picked.lastPathComponent
+        // Copy into a temp file so the optimistic bubble can open it locally.
+        let local = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + "-" + name)
+        try? data.write(to: local)
+        model.sendFile(data: data, localURL: local, filename: name, mime: mimeType(for: picked))
+    }
+
+    private func mimeType(for url: URL) -> String {
+        if let type = UTType(filenameExtension: url.pathExtension),
+           let mime = type.preferredMIMEType {
+            return mime
+        }
+        return "application/octet-stream"
     }
 }
 

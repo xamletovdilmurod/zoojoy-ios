@@ -38,6 +38,44 @@ final class ConversationViewModel: ObservableObject {
     /// shows the floating scroll-to-bottom button (matches RN `scrolledUp`).
     @Published var scrolledUp = false
 
+    /// Telegram-style windowed pagination: the full thread (server caps it
+    /// at the last 100) lives in `messages`, but only the most recent
+    /// `visibleWindow` rows render. Scrolling to the top reveals the
+    /// previous page from the already-loaded array WITHOUT a network call
+    /// or a scroll jump. The backend's messages endpoint has no
+    /// older-than cursor (it returns the last 100 + `after_id` for newer),
+    /// so paging older is a reveal over the in-hand list.
+    @Published private(set) var visibleWindow = 40
+    private let windowPage = 30
+    /// The message id at the top of the current visible window — the view
+    /// pins the scroll to this row when a page is prepended so the content
+    /// doesn't jump.
+    @Published var anchorOnPrepend: Int?
+
+    /// Whether more (older) already-loaded rows exist above the window.
+    var hasMoreAbove: Bool {
+        renderableMessages.count > visibleWindow
+    }
+
+    /// Non-deleted messages, oldest-first — the source for the day
+    /// sections and the window.
+    private var renderableMessages: [Message] {
+        messages.filter { $0.isDeleted != true }
+    }
+
+    /// Reveal the previous (older) page from the in-hand list. Returns the
+    /// row key the view should keep pinned so the scroll position holds.
+    func revealOlderPage() {
+        guard hasMoreAbove else { return }
+        let all = renderableMessages
+        let firstVisibleIdx = max(0, all.count - visibleWindow)
+        // Pin to the row currently at the top of the window.
+        anchorOnPrepend = all[safe: firstVisibleIdx]?.id
+        visibleWindow = min(all.count, visibleWindow + windowPage)
+    }
+
+    func consumedPrependAnchor() { anchorOnPrepend = nil }
+
     // MARK: - In-chat search
 
     @Published var searchOpen = false
@@ -135,6 +173,14 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    /// Highest server message id we've seen — drives the incremental
+    /// `after_id` poll so the belt-and-suspenders refresh behind the
+    /// socket fetches only NEW messages instead of re-pulling the last
+    /// 100 every 800ms (matches the RN poll).
+    private var lastSeenServerId: Int {
+        messages.compactMap { $0.id > 0 ? $0.id : nil }.max() ?? 0
+    }
+
     func loadMessages() async {
         if messages.isEmpty { loading = true }
         error = nil
@@ -149,14 +195,26 @@ final class ConversationViewModel: ObservableObject {
         loading = false
     }
 
+    /// Incremental fetch: pull only messages newer than the highest id we
+    /// hold (or fall back to a full reload when the thread is still cold).
+    private func pollNewMessages() async {
+        let after = lastSeenServerId
+        guard after > 0 else { await loadMessages(); return }
+        guard let fresh = try? await ChatAPI.getMessages(conversationId, afterId: after),
+              !fresh.isEmpty else { return }
+        for m in fresh { applyIncomingNew(m) }
+    }
+
     private func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                // 800ms belt-and-suspenders poll behind the socket.
+                // 800ms belt-and-suspenders poll behind the socket. Uses
+                // an incremental after_id fetch so it never re-pulls the
+                // whole thread and never collapses the visible window.
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 if Task.isCancelled { break }
-                await self?.loadMessages()
+                await self?.pollNewMessages()
             }
         }
     }
@@ -211,11 +269,20 @@ final class ConversationViewModel: ObservableObject {
         insertSorted(incoming)
     }
 
+    /// Message ids whose reactions changed in the last live update — the
+    /// view reads this to bounce the new reaction in (cleared shortly
+    /// after). Keyed by id so a row animates only its own reaction change.
+    @Published var reactionBumpId: Int?
+
     private func applyPatch(_ patch: ChatSocket.MessagePatch) {
         guard let i = messages.firstIndex(where: { $0.id == patch.id }) else { return }
         var m = messages[i]
         if let v = patch.text { m.text = v }
-        if let v = patch.reactions { m.reactions = v }
+        if let v = patch.reactions {
+            // Live reaction over the WS — bounce it in if it actually changed.
+            if v != m.reactions { bumpReaction(patch.id) }
+            m.reactions = v
+        }
         if let v = patch.editedAt { m.editedAt = v }
         if let v = patch.isRead { m.isRead = v }
         if let v = patch.readAt { m.readAt = v }
@@ -225,6 +292,16 @@ final class ConversationViewModel: ObservableObject {
         if let v = patch.locationUpdatedAt { m.locationUpdatedAt = v }
         if let v = patch.locationLiveUntil { m.locationLiveUntil = v }
         messages[i] = m
+    }
+
+    /// Flash the reaction-bounce flag for a message id, clearing it after
+    /// the spring settles so the same reaction can animate again later.
+    func bumpReaction(_ id: Int) {
+        reactionBumpId = id
+        Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if reactionBumpId == id { reactionBumpId = nil }
+        }
     }
 
     // MARK: - Merge (full-reload poll)
@@ -340,6 +417,26 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    func sendFile(data: Data, localURL: URL?, filename: String, mime: String) {
+        let reply = replyTarget?.id
+        replyTarget = nil
+        let cid = mintClientId()
+        var opt = optimisticBase(clientId: cid)
+        opt.attachmentName = filename
+        opt.attachmentSize = data.count
+        opt.attachmentUrl = localURL?.absoluteString
+        opt.localMediaURL = localURL
+        opt.replyTo = reply
+        insertSorted(opt)
+        Task {
+            do {
+                let real = try await ChatAPI.sendAttachment(conversationId, fileData: data,
+                                                            filename: filename, mime: mime, replyTo: reply)
+                confirm(clientId: cid, with: real)
+            } catch { markFailed(clientId: cid) }
+        }
+    }
+
     func sendVoice(data: Data, localURL: URL?, duration: Int) {
         let reply = replyTarget?.id
         replyTarget = nil
@@ -406,6 +503,7 @@ final class ConversationViewModel: ObservableObject {
                 rs.append(Reaction(emoji: emoji, count: 1, mine: true))
             }
             messages[i].reactions = rs
+            bumpReaction(msg.id)
         }
         Task {
             if let result = try? await ChatAPI.reactToMessage(msg.id, emoji: emoji),
@@ -710,7 +808,10 @@ extension ConversationViewModel {
     }
 
     var daySections: [DaySection] {
-        let visible = messages.filter { $0.isDeleted != true }
+        // Only the most recent `visibleWindow` rows render; scrolling to
+        // the top reveals the previous page (see `revealOlderPage`).
+        let all = messages.filter { $0.isDeleted != true }
+        let visible = all.count > visibleWindow ? Array(all.suffix(visibleWindow)) : all
         let cal = Calendar.current
         var sections: [DaySection] = []
         var bucket: [Message] = []
@@ -744,5 +845,15 @@ extension ConversationViewModel {
         f.locale = Locale(identifier: "ru_RU")
         f.dateFormat = "d MMMM"
         return f.string(from: date)
+    }
+}
+
+// MARK: - Safe indexing
+
+extension Array {
+    /// Bounds-checked subscript — returns nil instead of trapping, so the
+    /// window-anchor lookup never crashes during a mid-flight refetch.
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }

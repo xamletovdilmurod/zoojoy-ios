@@ -95,7 +95,7 @@ struct SupportView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 if model.loading && model.messages.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                    SupportThreadSkeleton()
                 } else if model.messages.isEmpty {
                     emptyState
                 } else {
@@ -209,5 +209,32 @@ struct SupportView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .background(.bar)
+    }
+}
+
+/// Cold-load placeholder for the support thread — a few alternating chat
+/// bubbles, shimmering, matching the loaded layout so the screen doesn't
+/// flash a bare spinner before the first poll lands.
+private struct SupportThreadSkeleton: View {
+    private let rows: [(width: CGFloat, mine: Bool)] = [
+        (220, false), (160, true), (200, false), (130, true), (240, false), (170, true),
+    ]
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack {
+                    if row.mine { Spacer(minLength: 40) }
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(profileSkeletonFill)
+                        .frame(width: row.width, height: 44)
+                    if !row.mine { Spacer(minLength: 40) }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .shimmering()
+        .accessibilityHidden(true)
     }
 }

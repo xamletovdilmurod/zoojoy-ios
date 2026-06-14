@@ -57,18 +57,13 @@ struct DirectoryEntryView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.loading && model.entry == nil {
-            skeleton
-        } else if let error = model.error, model.entry == nil {
-            LoadFailureView(message: error) { Task { await model.load() } }
-        } else if let entry = model.entry {
+        if let entry = model.entry {
             ScrollView {
                 VStack(spacing: 0) {
                     cover(entry)
                     identityCard(entry)
                         .padding(.horizontal, 16)
-                        .offset(y: -36)
-                        .padding(.bottom, -36)
+                        .padding(.top, -36)
 
                     let phones = entry.resolvedPhones
                     if !phones.isEmpty { phonesSection(phones) }
@@ -79,6 +74,10 @@ struct DirectoryEntryView: View {
                 .padding(.bottom, 40)
             }
             .ignoresSafeArea(edges: .top)
+        } else if let error = model.error {
+            LoadFailureView(message: error) { Task { await model.load() } }
+        } else {
+            skeleton
         }
     }
 
@@ -87,7 +86,7 @@ struct DirectoryEntryView: View {
     private var skeleton: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Color(.systemGray5).frame(height: dirCoverHeight)
+                Color(.systemGray5).frame(maxWidth: .infinity).frame(height: dirCoverHeight)
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .top, spacing: 12) {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -104,8 +103,7 @@ struct DirectoryEntryView: View {
                 .padding(18)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .padding(.horizontal, 16)
-                .offset(y: -36)
-                .padding(.bottom, -36)
+                .padding(.top, -36)
 
                 VStack(alignment: .leading, spacing: 8) {
                     SkeletonBar(width: 140, height: 10)
@@ -134,18 +132,26 @@ struct DirectoryEntryView: View {
     private func cover(_ entry: DirectoryDetail) -> some View {
         ZStack(alignment: .top) {
             if let url = URL(string: entry.coverUrl), !entry.coverUrl.isEmpty {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: { coralGradient }
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        coralGradient
+                    }
+                }
+                .frame(maxWidth: .infinity)
                 .frame(height: dirCoverHeight)
                 .clipped()
             } else {
-                coralGradient.frame(height: dirCoverHeight)
+                coralGradient.frame(maxWidth: .infinity).frame(height: dirCoverHeight)
             }
             LinearGradient(colors: [.black.opacity(0.45), .clear],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 90)
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: dirCoverHeight)
+        .clipped()
     }
 
     private var coralGradient: some View {

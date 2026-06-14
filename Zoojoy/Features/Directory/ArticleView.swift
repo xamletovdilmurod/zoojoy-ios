@@ -61,11 +61,7 @@ struct ArticleView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.loading && model.article == nil {
-            skeleton
-        } else if let error = model.error, model.article == nil {
-            LoadFailureView(message: error) { Task { await model.load() } }
-        } else if let article = model.article {
+        if let article = model.article {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(article.categoryLabel)
@@ -103,6 +99,10 @@ struct ArticleView: View {
                 .padding(.horizontal, 20).padding(.vertical, 12)
                 .padding(.bottom, 28)
             }
+        } else if let error = model.error {
+            LoadFailureView(message: error) { Task { await model.load() } }
+        } else {
+            skeleton
         }
     }
 
@@ -154,15 +154,20 @@ struct ArticleView: View {
 
     @ViewBuilder private func cover(_ article: ArticleDetail) -> some View {
         if let urlString = article.coverUrl, let url = URL(string: urlString), !urlString.isEmpty {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Color(red: 1.0, green: 0xE0 / 255, blue: 0xD0 / 255)
-            }
-            .frame(maxWidth: .infinity)
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .padding(.bottom, 18)
+            Color(red: 1.0, green: 0xE0 / 255, blue: 0xD0 / 255)
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color(red: 1.0, green: 0xE0 / 255, blue: 0xD0 / 255)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.bottom, 18)
         }
     }
 

@@ -12,12 +12,20 @@ struct VoiceMessageView: View {
     let url: URL?
     let duration: Int
     let mine: Bool
+    /// The remote (server) URL, distinct from `url` which may already be a
+    /// local optimistic file. Drives the download ring; defaults to `url`.
+    var remoteURL: URL? = nil
 
     @StateObject private var player = VoicePlayer()
+    @StateObject private var download = MediaDownloadModel(kind: .voice, autoDownload: true)
     @State private var dragRatio: CGFloat?
 
     private static let barCount = 44
     private var bars: [CGFloat] { Self.waveform(seed: url?.absoluteString ?? "v", count: Self.barCount) }
+
+    /// The URL the player actually loads — the downloaded copy if we have
+    /// it, else the (possibly local optimistic) `url`.
+    private var sourceURL: URL? { download.localURL ?? url }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -43,20 +51,38 @@ struct VoiceMessageView: View {
         }
         .padding(.vertical, 2)
         .frame(minWidth: 180)
+        .onAppear { download.bind(localURL: url?.isFileURL == true ? url : nil,
+                                  remoteURL: remoteURL ?? url) }
+        .onChange(of: remoteURL ?? url) { _, new in
+            download.bind(localURL: url?.isFileURL == true ? url : nil, remoteURL: new)
+        }
         .onDisappear { player.stop() }
     }
 
     // MARK: Play / speed controls
 
+    /// While the clip is still downloading, the play button is the
+    /// Telegram filling ring (tap to start / cancel); once ready it's the
+    /// play/pause control.
     private var playButton: some View {
-        Button { toggle() } label: {
-            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(mine ? .white : .pink)
-                .frame(width: 38, height: 38)
-                .background((mine ? Color.white.opacity(0.22) : Color.pink.opacity(0.15)), in: Circle())
+        Group {
+            if download.phase == .ready {
+                Button { toggle() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(mine ? .white : .pink)
+                        .frame(width: 38, height: 38)
+                        .background((mine ? Color.white.opacity(0.22) : Color.pink.opacity(0.15)), in: Circle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button { download.onTap() } label: {
+                    DownloadRing(phase: download.phase, progress: download.progress, size: 38, dims: false)
+                        .frame(width: 38, height: 38)
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
     }
 
     private var speedToggle: some View {
@@ -113,12 +139,12 @@ struct VoiceMessageView: View {
     }
 
     private func toggle() {
-        guard let url else { return }
+        guard let url = sourceURL else { return }
         player.toggle(url: url)
     }
 
     private func seek(to ratio: CGFloat) {
-        guard let url else { return }
+        guard let url = sourceURL else { return }
         player.seek(ratio: Double(ratio), url: url, fallbackDuration: duration)
     }
 

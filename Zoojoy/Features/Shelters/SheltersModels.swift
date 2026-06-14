@@ -1,10 +1,12 @@
 import Foundation
 
 /// Public shelter card + detail. Mirrors the RN `Shelter` interface in
-/// `lib/api/shelters.ts`. Decoded with the global `.convertFromSnakeCase`
-/// strategy, so properties stay camelCase with no CodingKeys. Most fields
-/// carry defaults so a leaner list payload (no `recentAnimals` etc.) never
-/// breaks decoding.
+/// `lib/api/shelters.ts`. The global decoder applies `.convertFromSnakeCase`,
+/// so the camelCase `CodingKeys` line up with the snake_case payload. A
+/// hand-written `init(from:)` decodes every field defensively — only
+/// `id`/`slug` are required, and the decimal coordinate/rating fields
+/// accept a number OR a numeric string (DRF emits `DecimalField` as a
+/// JSON string), so a leaner or odd payload never blanks a row.
 struct Shelter: Codable, Identifiable, Equatable, Hashable {
     let id: Int
     let slug: String
@@ -51,6 +53,67 @@ struct Shelter: Codable, Identifiable, Equatable, Hashable {
     var hasCoordinate: Bool { latitude != nil && longitude != nil }
 
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, slug, name, nameEn, nameUz, city, address
+        case description, descriptionEn, descriptionUz
+        case servicesRu, servicesEn, servicesUz
+        case rating, phone, telegramUrl, instagramUrl, facebook, website
+        case logoUrl, coverImageUrl, animalsCount, isVerified
+        case latitude, longitude
+        case recentAnimals, recentStories, storiesCount, adminUsername
+    }
+
+    /// Defensive, field-by-field decode. Only `id`/`slug` are required.
+    /// `rating`, `latitude`, `longitude` are Django `DecimalField`s that
+    /// DRF serializes as JSON STRINGS ("0.0", "41.387348") by default —
+    /// a plain `Double?` decode throws a type mismatch on them, which
+    /// (because the list decoder drops any row that throws) blanks the
+    /// whole shelters screen. `softDouble` accepts a number OR a numeric
+    /// string so every real row survives.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        slug = try c.decode(String.self, forKey: .slug)
+
+        func str(_ k: CodingKeys) -> String { (try? c.decode(String.self, forKey: k)) ?? "" }
+        func strList(_ k: CodingKeys) -> [String] { (try? c.decode([String].self, forKey: k)) ?? [] }
+
+        name = str(.name)
+        nameEn = str(.nameEn)
+        nameUz = str(.nameUz)
+        city = str(.city)
+        address = str(.address)
+        description = str(.description)
+        descriptionEn = str(.descriptionEn)
+        descriptionUz = str(.descriptionUz)
+        servicesRu = strList(.servicesRu)
+        servicesEn = strList(.servicesEn)
+        servicesUz = strList(.servicesUz)
+        rating = Shelter.softDouble(c, .rating)
+        phone = str(.phone)
+        telegramUrl = str(.telegramUrl)
+        instagramUrl = str(.instagramUrl)
+        facebook = str(.facebook)
+        website = str(.website)
+        logoUrl = try? c.decodeIfPresent(String.self, forKey: .logoUrl)
+        coverImageUrl = try? c.decodeIfPresent(String.self, forKey: .coverImageUrl)
+        animalsCount = (try? c.decode(Int.self, forKey: .animalsCount)) ?? 0
+        isVerified = (try? c.decode(Bool.self, forKey: .isVerified)) ?? false
+        latitude = Shelter.softDouble(c, .latitude)
+        longitude = Shelter.softDouble(c, .longitude)
+        recentAnimals = try? c.decodeIfPresent([ShelterAnimal].self, forKey: .recentAnimals)
+        recentStories = try? c.decodeIfPresent([ShelterStory].self, forKey: .recentStories)
+        storiesCount = try? c.decodeIfPresent(Int.self, forKey: .storiesCount)
+        adminUsername = try? c.decodeIfPresent(String.self, forKey: .adminUsername)
+    }
+
+    /// A `Double?` that tolerates a JSON number, a numeric string, or null.
+    private static func softDouble(_ c: KeyedDecodingContainer<CodingKeys>, _ k: CodingKeys) -> Double? {
+        if let d = try? c.decode(Double.self, forKey: k) { return d }
+        if let s = try? c.decode(String.self, forKey: k) { return Double(s) }
+        return nil
+    }
 }
 
 /// A single active animal as embedded on the shelter detail's

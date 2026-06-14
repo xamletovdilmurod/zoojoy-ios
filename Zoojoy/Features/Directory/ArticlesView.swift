@@ -182,16 +182,22 @@ struct ArticleCardCell: View {
 
     @ViewBuilder private var cover: some View {
         if let urlString = item.coverUrl, let url = URL(string: urlString), !urlString.isEmpty {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Color(red: 1.0, green: 0xE0 / 255, blue: 0xD0 / 255)
-            }
-            .frame(maxWidth: .infinity)
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .clipped()
+            Color(red: 1.0, green: 0xE0 / 255, blue: 0xD0 / 255)
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color(red: 1.0, green: 0xE0 / 255, blue: 0xD0 / 255)
+                        }
+                    }
+                }
+                .clipped()
         } else {
             Color(red: 1.0, green: 0xE0 / 255, blue: 0xD0 / 255)
+                .frame(maxWidth: .infinity)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
         }
     }

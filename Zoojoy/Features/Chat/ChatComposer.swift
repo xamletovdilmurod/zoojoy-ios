@@ -1,0 +1,414 @@
+import SwiftUI
+import PhotosUI
+
+/// Telegram-exact chat composer. Mirrors `components/chat/InlineComposer`
+/// + `ComposerIcons` + the hold-to-talk mic from the RN conversation
+/// screen.
+///
+/// Layout, left→right:
+///   • paperclip (attach photo)
+///   • rounded pill text field that grows with lines + an emoji button
+///     pinned inside its right edge
+///   • a circle-video button (only while the field is empty)
+///   • a right action button that MORPHS mic ⇄ paper-plane:
+///       – empty field → mic; press-and-hold records voice, release sends,
+///         slide left to cancel, slide up to LOCK for hands-free
+///       – non-empty field → paper-plane send
+///
+/// All recording UX lives here so `ConversationView` only wires the
+/// callbacks (send text / voice / open circle recorder).
+struct ChatComposer: View {
+    @Binding var draft: String
+    let editing: Bool
+    let onSendText: () -> Void
+    let onTyping: () -> Void
+    let onSendVoice: (_ data: Data, _ localURL: URL, _ duration: Int) -> Void
+    let onOpenCircle: () -> Void
+    let onPickPhoto: (PhotosPickerItem) -> Void
+    let onPickFile: () -> Void
+    let onEmoji: (String) -> Void
+
+    @StateObject private var voice = VoiceRecorder()
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showEmoji = false
+
+    // Hold-to-record gesture state.
+    @State private var holdActive = false
+    @State private var dragOffset: CGSize = .zero
+    @State private var locked = false
+    @State private var micDenied = false
+
+    /// Slide thresholds (points) for cancel-left / lock-up, tuned to feel
+    /// like Telegram on a 390pt-wide screen.
+    private let cancelThreshold: CGFloat = -90
+    private let lockThreshold: CGFloat = -80
+
+    private var hasText: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private var aboutToCancel: Bool { dragOffset.width < cancelThreshold && !locked }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider().opacity(0.4)
+            ZStack(alignment: .bottomTrailing) {
+                // The composer row stays MOUNTED while recording so the
+                // mic button's hold gesture keeps receiving onChanged /
+                // onEnded — if it were removed mid-gesture, release-to-send
+                // would silently never fire. The tray simply covers it.
+                composerRow
+                    .opacity(voice.isRecording ? 0 : 1)
+                if voice.isRecording {
+                    recordingTray
+                        .background(.bar)
+                }
+                // While holding (not yet locked), float a lock chip above
+                // the mic — slide the finger up onto it to lock hands-free.
+                if holdActive && !locked && voice.isRecording { lockedHint }
+            }
+        }
+        .background(.bar)
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: voice.isRecording)
+        .animation(.snappy(duration: 0.18), value: hasText)
+        .onChange(of: photoItem) { _, item in
+            if let item { onPickPhoto(item); photoItem = nil }
+        }
+        .alert("Доступ к микрофону", isPresented: $micDenied) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Разрешите доступ к микрофону в Настройках.")
+        }
+        .sheet(isPresented: $showEmoji) {
+            EmojiKeyboardSheet { onEmoji($0) }
+                .presentationDetents([.height(280), .medium])
+        }
+    }
+
+    // MARK: - Composer row (idle)
+
+    private var composerRow: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            attachButton
+            inputPill
+            if !hasText { circleButton }
+            actionButton
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+    }
+
+    private var attachButton: some View {
+        Menu {
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Label("Фото", systemImage: "photo")
+            }
+            Button { onPickFile() } label: { Label("Файл", systemImage: "doc") }
+            Button { onOpenCircle() } label: { Label("Кружок", systemImage: "video.circle") }
+        } label: {
+            Image(systemName: "paperclip")
+                .font(.system(size: 22))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 38)
+                .rotationEffect(.degrees(-45))
+        }
+    }
+
+    private var inputPill: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            TextField(editing ? "Измени сообщение…" : "Сообщение",
+                      text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...6)
+                .font(.body)
+                .padding(.leading, 14)
+                .padding(.vertical, 8)
+                .onChange(of: draft) { _, _ in onTyping() }
+            Button {
+                showEmoji = true
+            } label: {
+                Image(systemName: "face.smiling")
+                    .font(.system(size: 21))
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 10)
+                    .padding(.bottom, 7)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color(.separator).opacity(0.25), lineWidth: 0.5)
+        )
+    }
+
+    private var circleButton: some View {
+        Button { onOpenCircle() } label: {
+            Image(systemName: "video.circle")
+                .font(.system(size: 27))
+                .foregroundStyle(.pink)
+                .frame(width: 38, height: 38)
+        }
+        .buttonStyle(.plain)
+        .transition(.scale.combined(with: .opacity))
+    }
+
+    // MARK: - Morphing right action (mic ⇄ send)
+
+    @ViewBuilder
+    private var actionButton: some View {
+        if hasText {
+            Button { onSendText() } label: {
+                ZStack {
+                    Circle().fill(Color.pink).frame(width: 38, height: 38)
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .buttonStyle(.plain)
+            .transition(.scale.combined(with: .opacity))
+        } else {
+            micButton
+        }
+    }
+
+    /// Press-and-hold to record; release to send; slide left past the
+    /// threshold to cancel; slide up to lock for hands-free. Matches the
+    /// RN hold-to-talk mic + the slide-to-cancel / lock gestures.
+    private var micButton: some View {
+        Image(systemName: "mic.fill")
+            .font(.system(size: 21))
+            .foregroundStyle(.pink)
+            .frame(width: 38, height: 38)
+            .scaleEffect(holdActive ? 1.35 : 1)
+            .background(
+                Circle()
+                    .fill(Color.pink.opacity(holdActive ? 0.18 : 0))
+                    .frame(width: 54, height: 54)
+            )
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holdActive)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !holdActive { beginHold() }
+                        dragOffset = value.translation
+                        // Lock when the finger travels far enough up.
+                        if value.translation.height < lockThreshold && !locked {
+                            withAnimation(.spring) { locked = true }
+                        }
+                    }
+                    .onEnded { value in
+                        endHold(translation: value.translation)
+                    }
+            )
+    }
+
+    // MARK: - Recording tray (in place of the input row)
+
+    private var recordingTray: some View {
+        HStack(spacing: 12) {
+            if !locked {
+                Button { cancelRecording() } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.red)
+                }
+                .transition(.opacity)
+            }
+
+            Circle()
+                .fill(.red)
+                .frame(width: 9, height: 9)
+                .opacity(holdActive || locked ? 1 : 0.3)
+                .modifier(BlinkModifier())
+
+            Text(VoiceMessageView.fmt(voice.elapsed))
+                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.primary)
+
+            liveWaveform
+
+            Spacer(minLength: 0)
+
+            if locked {
+                Text("Зафиксировано")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Button { finishRecording(send: true) } label: {
+                    ZStack {
+                        Circle().fill(Color.pink).frame(width: 40, height: 40)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .buttonStyle(.plain)
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.weight(.bold))
+                    Text(aboutToCancel ? "Отпустите для отмены" : "Влево — отмена")
+                        .font(.caption2.weight(.medium))
+                }
+                .foregroundStyle(aboutToCancel ? .red : .secondary)
+                .offset(x: max(dragOffset.width / 3, -40))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+
+    /// Live mic-level bars driven by `VoiceRecorder.meterLevels` so the
+    /// user sees their voice while holding to record (Telegram-style).
+    private var liveWaveform: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(voice.meterLevels.suffix(22).enumerated()), id: \.offset) { _, lvl in
+                Capsule()
+                    .fill(Color.pink.opacity(0.85))
+                    .frame(width: 2.5, height: max(3, lvl * 22))
+            }
+        }
+        .frame(height: 22)
+        .animation(.linear(duration: 0.05), value: voice.meterLevels)
+    }
+
+    /// Floating lock chip above the mic while a hold is in progress —
+    /// slide the finger up onto it to lock hands-free recording.
+    private var lockedHint: some View {
+        VStack {
+            Image(systemName: "lock.fill")
+                .font(.caption)
+                .foregroundStyle(.white)
+                .padding(8)
+                .background(Color.pink, in: Circle())
+                .padding(.trailing, 16)
+                .padding(.bottom, 70)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .transition(.scale.combined(with: .opacity))
+    }
+
+    // MARK: - Recording control
+
+    private func beginHold() {
+        holdActive = true
+        locked = false
+        dragOffset = .zero
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task {
+            if await voice.requestPermission() {
+                voice.start()
+            } else {
+                holdActive = false
+                micDenied = true
+            }
+        }
+    }
+
+    private func endHold(translation: CGSize) {
+        holdActive = false
+        if locked {
+            // Locked: ignore the release, the tray's own buttons drive it.
+            return
+        }
+        if translation.width < cancelThreshold {
+            cancelRecording()
+        } else {
+            finishRecording(send: true)
+        }
+        dragOffset = .zero
+    }
+
+    private func finishRecording(send: Bool) {
+        locked = false
+        holdActive = false
+        if send, let (data, url, secs) = voice.finish() {
+            onSendVoice(data, url, secs)
+        } else {
+            voice.cancel()
+        }
+    }
+
+    private func cancelRecording() {
+        locked = false
+        holdActive = false
+        dragOffset = .zero
+        voice.cancel()
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+    }
+}
+
+// MARK: - Blink modifier
+
+/// Telegram's recording dot pulses; a tiny opacity blink reads as "live".
+private struct BlinkModifier: ViewModifier {
+    @State private var on = true
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? 1 : 0.35)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { on = false }
+            }
+    }
+}
+
+// MARK: - Emoji keyboard sheet
+
+/// A lightweight emoji picker for the composer's smile button. Mirrors the
+/// RN sticker/emoji panel just enough to insert a glyph into the draft;
+/// the full sticker packs stay out of scope for the native composer.
+struct EmojiKeyboardSheet: View {
+    let onPick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private static let groups: [(String, [String])] = [
+        ("Смайлы", ["😀","😁","😂","🤣","😊","😍","😘","😉","😎","🥳","😋","🤗","🤔","😴","😭","😢","😡","🥺","😅","😇"]),
+        ("Жесты",  ["👍","👎","👏","🙏","💪","✌️","🤝","👌","🤙","👋","🫶","🤞","✊","🖐️"]),
+        ("Сердца", ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","💕","💖","💔","❣️"]),
+        ("Звери",  ["🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔","🐧","🦄","🐝","🦋"]),
+        ("Прочее", ["🔥","⭐️","🌟","✨","🎉","🎂","🍕","☕️","🌸","🌈","⚡️","💯","🐾","🎵"]),
+    ]
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                    ForEach(Self.groups, id: \.0) { group in
+                        Section {
+                            LazyVGrid(columns: columns, spacing: 6) {
+                                ForEach(group.1, id: \.self) { emoji in
+                                    Button { onPick(emoji) } label: {
+                                        Text(emoji).font(.system(size: 30))
+                                            .frame(maxWidth: .infinity, minHeight: 38)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        } header: {
+                            Text(group.0)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 4)
+                                .background(.bar)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+            }
+            .navigationTitle("Эмодзи")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Готово") { dismiss() }
+                }
+            }
+        }
+    }
+}

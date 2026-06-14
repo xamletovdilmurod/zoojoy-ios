@@ -101,7 +101,13 @@ struct LostPetReportView: View {
     var body: some View {
         Form {
             if model.loadingExisting {
-                ProgressView()
+                Section {
+                    SkeletonRow(avatar: true, lines: 2)
+                    SkeletonBar(height: 18)
+                    SkeletonBar(height: 80)
+                }
+                .shimmering()
+                .listRowBackground(Color.clear)
             } else if let existing = model.existing {
                 resolveSection(existing)
             } else {

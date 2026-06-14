@@ -13,6 +13,9 @@ struct MessageBubble: View {
     let message: Message
     let mine: Bool
     let replyPreview: Message?
+    /// True for one beat after a reaction lands on this message (live over
+    /// the WS or my own toggle) — bounces the reaction row in.
+    var reactionBumped: Bool = false
     let onReact: (String) -> Void
     let onReply: () -> Void
     let onEdit: () -> Void
@@ -23,6 +26,7 @@ struct MessageBubble: View {
     @State private var imageItem: ImageViewerItem?
     @State private var fileItem: FilePreviewItem?
     @State private var showLocation = false
+    @StateObject private var fileDownload = MediaDownloadModel(kind: .file, autoDownload: false)
 
     private static let quickReactions = ["❤️", "👍", "😂", "😮", "😢", "🔥"]
 
@@ -49,6 +53,12 @@ struct MessageBubble: View {
         .imageViewer(item: $imageItem)
         .filePreview(item: $fileItem)
         .fullScreenCover(isPresented: $showLocation) { locationViewer }
+        .onChange(of: fileDownload.phase) { _, phase in
+            // Auto-open the moment a tapped file finishes downloading.
+            if phase == .ready, let local = fileDownload.localURL, fileItem == nil {
+                fileItem = FilePreviewItem(localURL: local, suggestedName: message.attachmentName)
+            }
+        }
     }
 
     // MARK: - Bubble
@@ -93,10 +103,18 @@ struct MessageBubble: View {
             }
 
         case .voice:
-            VoiceMessageView(url: voiceURLForDisplay, duration: message.voiceDuration ?? 0, mine: mine)
+            VoiceMessageView(url: voiceURLForDisplay,
+                             duration: message.voiceDuration ?? 0,
+                             mine: mine,
+                             remoteURL: message.voiceURL)
 
         case .circle:
-            CircleVideoBubble(url: message.circleVideoURL, duration: message.circleDuration ?? 0, mine: mine)
+            CircleVideoBubble(url: message.circleVideoURL,
+                              duration: message.circleDuration ?? 0,
+                              mine: mine,
+                              localURL: message.localMediaURL,
+                              senderName: message.sender?.name,
+                              sentAt: message.createdAt)
 
         case .file:
             VStack(alignment: .leading, spacing: 6) {
@@ -125,25 +143,10 @@ struct MessageBubble: View {
     // MARK: - Image
 
     private var imageContent: some View {
-        AsyncImage(url: imageURLForDisplay) { phase in
-            switch phase {
-            case .success(let image): image.resizable().scaledToFill()
-            case .failure: ZStack { Color(.tertiarySystemFill); Image(systemName: "photo").foregroundStyle(.secondary) }
-            default: ZStack { Color(.tertiarySystemFill); ProgressView() }
-            }
-        }
-        .frame(width: 240, height: imageHeight)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(alignment: .center) {
-            if message.sendState == .sending {
-                ProgressView().tint(.white)
-                    .padding(10)
-                    .background(.black.opacity(0.35), in: Circle())
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
+        DownloadableImage(remoteURL: message.displayImageURL,
+                          localURL: message.localMediaURL,
+                          uploading: message.sendState == .sending,
+                          width: 240, height: imageHeight) {
             imageItem = ImageViewerItem(url: message.displayImageURL,
                                         local: message.localMediaURL,
                                         caption: message.text.isEmpty ? nil : message.text)
@@ -157,11 +160,19 @@ struct MessageBubble: View {
     private var fileRow: some View {
         Button { openFile() } label: {
             HStack(spacing: 10) {
-                Image(systemName: fileIcon)
-                    .font(.title2)
-                    .foregroundStyle(mine ? .white : .pink)
-                    .frame(width: 40, height: 40)
-                    .background((mine ? Color.white.opacity(0.2) : Color.pink.opacity(0.12)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(mine ? Color.white.opacity(0.2) : Color.pink.opacity(0.12))
+                        .frame(width: 40, height: 40)
+                    if fileDownload.phase == .loading {
+                        DownloadRing(phase: .loading, progress: fileDownload.progress, size: 36, dims: false)
+                    } else {
+                        Image(systemName: fileIcon)
+                            .font(.title2)
+                            .foregroundStyle(mine ? .white : .pink)
+                    }
+                }
+                .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(message.attachmentName ?? "Файл")
                         .font(.subheadline.weight(.semibold))
@@ -198,17 +209,33 @@ struct MessageBubble: View {
     }
 
     /// Documents go through QuickLook; obvious web pages (html) open in
-    /// the in-app browser instead.
+    /// the in-app browser instead. Remote files download first (the icon
+    /// becomes a filling ring), then open from the local copy — matching
+    /// Telegram's tap-to-download-then-open for arbitrary files.
     private func openFile() {
         guard let url = message.attachmentURL else { return }
         let ext = (message.attachmentName as NSString?)?.pathExtension.lowercased()
             ?? url.pathExtension.lowercased()
         if ext == "html" || ext == "htm" {
             browser.open(url)
-        } else if let local = message.localMediaURL, local.isFileURL {
+            return
+        }
+        if let local = message.localMediaURL, local.isFileURL {
             fileItem = FilePreviewItem(localURL: local, suggestedName: message.attachmentName)
-        } else {
-            fileItem = FilePreviewItem(remoteURL: url, suggestedName: message.attachmentName)
+            return
+        }
+        switch fileDownload.phase {
+        case .ready:
+            if let local = fileDownload.localURL {
+                fileItem = FilePreviewItem(localURL: local, suggestedName: message.attachmentName)
+            } else {
+                fileItem = FilePreviewItem(remoteURL: url, suggestedName: message.attachmentName)
+            }
+        case .loading:
+            fileDownload.cancel()
+        case .initial:
+            fileDownload.bind(localURL: nil, remoteURL: url)
+            fileDownload.start()
         }
     }
 
@@ -346,6 +373,9 @@ struct MessageBubble: View {
                 .buttonStyle(.plain)
             }
         }
+        .scaleEffect(reactionBumped ? 1.18 : 1)
+        .animation(.spring(response: 0.3, dampingFraction: 0.5), value: reactionBumped)
+        .transition(.scale.combined(with: .opacity))
     }
 
     // MARK: - Context menu
@@ -410,9 +440,6 @@ struct MessageBubble: View {
 
     // MARK: - Helpers
 
-    private var imageURLForDisplay: URL? {
-        message.localMediaURL ?? message.displayImageURL
-    }
     private var voiceURLForDisplay: URL? {
         message.localMediaURL ?? message.voiceURL
     }

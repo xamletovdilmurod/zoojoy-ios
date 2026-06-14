@@ -6,17 +6,24 @@ import AVFoundation
 
 /// Round video-message bubble, Telegram-style. Mirrors
 /// `components/chat/CircleVideoBubble.tsx`:
-///   • Idle  — first frame under a soft dim + central play dot, with a
-///             duration pill (and an "unwatched" dot for incoming).
-///   • Play  — tap plays once; a circular progress ring traces the frame
-///             and the round springs slightly larger. Tapping again, or
-///             reaching the end, pauses and shrinks back.
+///   • Not downloaded — first frame is dark; a `DownloadRing` fills as
+///     the clip downloads (manual tap to start; circles don't auto-grab).
+///   • Idle (downloaded) — soft dim + central play dot, duration pill
+///     (and an "unwatched" dot for incoming).
+///   • Inline play — tap plays once in place; a circular ring traces the
+///     frame and the round springs slightly larger.
+///   • Tap (downloaded, not playing) — blooms open into the full-screen
+///     `ExpandedCircleVideoPlayer`, mirroring Telegram's tap-to-expand.
 /// Audio plays (the clip carries its merged mic track).
 struct CircleVideoBubble: View {
     let url: URL?
     let duration: Int
     var mine: Bool = false
+    var localURL: URL? = nil
+    var senderName: String? = nil
+    var sentAt: Date? = nil
 
+    @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: false)
     @State private var player: AVPlayer?
     @State private var playing = false
     @State private var progress: Double = 0
@@ -27,12 +34,19 @@ struct CircleVideoBubble: View {
     private let size: CGFloat = 200
     private let ring: CGFloat = 3
 
+    private var ready: Bool { download.phase == .ready }
+    private var playableURL: URL? { download.localURL ?? localURL }
+
     var body: some View {
         ZStack {
             videoLayer
-            if !playing { idleOverlay }
-            if playing { progressRing }
-            durationPill
+            if ready {
+                if !playing { idleOverlay }
+                if playing { progressRing }
+                durationPill
+            } else {
+                DownloadRing(phase: download.phase, progress: download.progress, size: 52)
+            }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
@@ -42,8 +56,18 @@ struct CircleVideoBubble: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: playing)
         .padding(6)
         .contentShape(Circle())
-        .onTapGesture { toggle() }
+        .onTapGesture { handleTap() }
+        .onAppear { download.bind(localURL: localURL, remoteURL: url) }
+        .onChange(of: url) { _, new in download.bind(localURL: localURL, remoteURL: new) }
         .onDisappear { teardown() }
+        .fullScreenCover(isPresented: $expanded) {
+            if let playableURL {
+                ExpandedCircleVideoPlayer(url: playableURL,
+                                          senderName: senderName,
+                                          sentAt: sentAt,
+                                          mine: mine) { expanded = false }
+            }
+        }
     }
 
     // MARK: Layers
@@ -97,38 +121,19 @@ struct CircleVideoBubble: View {
         }
     }
 
-    // MARK: Playback
+    // MARK: Interaction
 
-    private func toggle() {
-        guard let url else { return }
-        if player == nil { setup(url: url) }
+    /// Not downloaded → start/cancel the download. Downloaded + idle →
+    /// bloom open the full-screen player. Downloaded + playing inline →
+    /// pause back to idle.
+    private func handleTap() {
+        guard ready else { download.onTap(); return }
         if playing {
             player?.pause()
             playing = false
-        } else {
-            if progress >= 0.999 { player?.seek(to: .zero); progress = 0 }
-            player?.play()
-            playing = true
+            return
         }
-    }
-
-    private func setup(url: URL) {
-        let p = AVPlayer(url: url)
-        p.isMuted = false
-        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
-        timeObserver = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
-            let total = p.currentItem?.duration.seconds ?? Double(duration)
-            guard total.isFinite, total > 0 else { return }
-            progress = min(1, time.seconds / total)
-        }
-        endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: p.currentItem, queue: .main) { _ in
-            p.seek(to: .zero)
-            progress = 0
-            playing = false
-        }
-        player = p
+        expanded = true
     }
 
     private func teardown() {
@@ -139,6 +144,223 @@ struct CircleVideoBubble: View {
         player?.pause()
         playing = false
     }
+}
+
+// MARK: - Expanded full-screen circle player
+
+/// Telegram's tap-to-expand circle player: the round video blooms from a
+/// small scale to ~80% screen width over a soft dim, with a progress arc
+/// tracing the circumference, a speed toggle, and swipe-down / tap-out to
+/// dismiss (shrinking back). Mirrors `ExpandedCircleVideoPlayer.tsx`.
+struct ExpandedCircleVideoPlayer: View {
+    let url: URL
+    var senderName: String?
+    var sentAt: Date?
+    var mine: Bool = false
+    let onClose: () -> Void
+
+    @State private var player: AVPlayer?
+    @State private var playing = true
+    @State private var progress: Double = 0
+    @State private var duration: Double = 0
+    @State private var current: Double = 0
+    @State private var speedIdx = 0
+    @State private var bloom = false
+    @State private var dragY: CGFloat = 0
+    @State private var timeObserver: Any?
+    @State private var endObserver: NSObjectProtocol?
+
+    private let speeds: [Float] = [1, 1.5, 2]
+    private let ring: CGFloat = 4
+
+    var body: some View {
+        GeometryReader { geo in
+            let dim = min(geo.size.width * 0.8, 360)
+            ZStack {
+                Color.black.opacity(max(0.35, 0.85 - dragY / 500) * (bloom ? 1 : 0))
+                    .ignoresSafeArea()
+                    .onTapGesture { animateClose() }
+
+                VStack(spacing: 16) {
+                    circle(dim)
+                    timeRow(dim)
+                }
+                .scaleEffect(0.3 + 0.7 * (bloom ? 1 : 0))
+                .opacity(bloom ? 1 : 0)
+                .offset(y: dragY)
+                .gesture(
+                    DragGesture()
+                        .onChanged { v in if v.translation.height > 0 { dragY = v.translation.height } }
+                        .onEnded { v in
+                            if v.translation.height > 120 || v.velocity.height > 800 {
+                                animateClose()
+                            } else {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragY = 0 }
+                            }
+                        }
+                )
+
+                topBar
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(BackdropClearColor())
+        .onAppear {
+            setup()
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { bloom = true }
+        }
+        .onDisappear { teardown() }
+    }
+
+    private func circle(_ dim: CGFloat) -> some View {
+        ZStack {
+            if let player {
+                VideoPlayer(player: player).disabled(true)
+                    .frame(width: dim, height: dim)
+                    .clipShape(Circle())
+            } else {
+                Circle().fill(.black).frame(width: dim, height: dim)
+            }
+            if !playing {
+                Circle().fill(Color.black.opacity(0.22)).frame(width: dim, height: dim)
+            }
+            Circle()
+                .stroke(Color.white.opacity(0.18), lineWidth: ring)
+                .frame(width: dim - ring, height: dim - ring)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: ring, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .frame(width: dim - ring, height: dim - ring)
+                .animation(.linear(duration: 0.1), value: progress)
+        }
+        .frame(width: dim, height: dim)
+        .contentShape(Circle())
+        .onTapGesture { toggle() }
+    }
+
+    private func timeRow(_ dim: CGFloat) -> some View {
+        HStack {
+            Text(VoiceMessageView.fmt(Int(current)))
+                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(.black.opacity(0.55), in: Capsule())
+            Spacer()
+            HStack(spacing: 4) {
+                Text(MessageBubble.timeString(sentAt))
+                    .font(.system(size: 13, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                if mine { Image(systemName: "checkmark").font(.caption2).foregroundStyle(.white.opacity(0.85)) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(.black.opacity(0.55), in: Capsule())
+        }
+        .frame(width: dim)
+    }
+
+    private var topBar: some View {
+        VStack {
+            HStack(spacing: 8) {
+                Button { toggle() } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 16)).foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                }
+                VStack(spacing: 1) {
+                    Text(senderName ?? "Видеосообщение")
+                        .font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text("Видеосообщение")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                }
+                .frame(maxWidth: .infinity)
+                Button { cycleSpeed() } label: {
+                    Text(VoiceMessageView.rateLabel(speeds[speedIdx]))
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                }
+                Button { animateClose() } label: {
+                    Image(systemName: "xmark").font(.system(size: 16)).foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(Color(red: 0.11, green: 0.13, blue: 0.15).opacity(0.92),
+                        in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 0.5))
+            .padding(.horizontal, 8)
+            .padding(.top, 56)
+            .opacity(bloom ? 1 : 0)
+            Spacer()
+        }
+    }
+
+    // MARK: Playback
+
+    private func setup() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        let p = AVPlayer(url: url)
+        p.isMuted = false
+        let interval = CMTime(seconds: 0.06, preferredTimescale: 600)
+        timeObserver = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+            let total = p.currentItem?.duration.seconds ?? 0
+            current = time.seconds
+            if total.isFinite, total > 0 {
+                duration = total
+                progress = min(1, time.seconds / total)
+            }
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { _ in
+            playing = false
+        }
+        player = p
+        p.play()
+    }
+
+    private func toggle() {
+        guard let player else { return }
+        if playing {
+            player.pause(); playing = false
+        } else {
+            if progress >= 0.999 { player.seek(to: .zero); progress = 0; current = 0 }
+            player.rate = speeds[speedIdx]
+            playing = true
+        }
+    }
+
+    private func cycleSpeed() {
+        speedIdx = (speedIdx + 1) % speeds.count
+        if playing { player?.rate = speeds[speedIdx] }
+    }
+
+    private func animateClose() {
+        withAnimation(.easeIn(duration: 0.18)) { bloom = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { onClose() }
+    }
+
+    private func teardown() {
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        timeObserver = nil; endObserver = nil
+        player?.pause(); player = nil
+    }
+}
+
+/// Makes the `.fullScreenCover` host transparent so the chat shows through
+/// behind the soft dim while the circle blooms — Telegram keeps the
+/// conversation visible behind an expanded circle.
+private struct BackdropClearColor: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        DispatchQueue.main.async { v.superview?.superview?.backgroundColor = .clear }
+        return v
+    }
+    func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
 // MARK: - Circle recorder
