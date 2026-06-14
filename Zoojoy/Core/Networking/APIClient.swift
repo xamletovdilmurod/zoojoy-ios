@@ -126,8 +126,10 @@ actor APIClient {
         method: Method = .post,
         useUploadHost: Bool = true
     ) async throws -> Data {
-        let base = useUploadHost ? Self.uploadBaseURL : Self.baseURL
-        guard let url = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)?.url else {
+        let base = (useUploadHost ? Self.uploadBaseURL : Self.baseURL).absoluteString
+        var cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        if !cleanPath.hasSuffix("/") { cleanPath += "/" }
+        guard let url = URLComponents(string: base + "/" + cleanPath)?.url else {
             throw APIError.invalidURL
         }
         let boundary = "Boundary-\(UUID().uuidString)"
@@ -231,11 +233,14 @@ actor APIClient {
         authed: Bool,
         upload: Bool
     ) throws -> URLRequest {
-        let base = upload ? Self.uploadBaseURL : Self.baseURL
-        guard var components = URLComponents(
-            url: base.appendingPathComponent(path),
-            resolvingAgainstBaseURL: false
-        ) else { throw APIError.invalidURL }
+        // Django requires a trailing slash. Without it the server sends a
+        // 301 redirect, and URLSession follows it dropping the POST body —
+        // which silently breaks login and every other write. `appendingPathComponent`
+        // strips trailing slashes, so build the URL by hand and guarantee the slash.
+        let base = (upload ? Self.uploadBaseURL : Self.baseURL).absoluteString
+        var cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        if !cleanPath.contains("?"), !cleanPath.hasSuffix("/") { cleanPath += "/" }
+        guard var components = URLComponents(string: base + "/" + cleanPath) else { throw APIError.invalidURL }
 
         let items = query.compactMap { key, value -> URLQueryItem? in
             guard let value else { return nil }

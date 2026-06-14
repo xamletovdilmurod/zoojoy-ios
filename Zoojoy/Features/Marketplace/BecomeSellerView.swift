@@ -489,7 +489,7 @@ struct BecomeSellerView: View {
     private var volunteerQuizBlock: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Анкета волонтёра").font(.subheadline.weight(.heavy))
-                .foregroundStyle(Color(red: 0x06 / 255, green: 0x5F / 255, blue: 0x46 / 255))
+                .foregroundStyle(Color.green)
             Text("Поможет нам подобрать вам подходящие задачи.")
                 .font(.caption2).foregroundStyle(.secondary)
             ForEach(BecomeContent.volunteerQuiz) { q in

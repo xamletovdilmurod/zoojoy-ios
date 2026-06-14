@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Coral identity palette shared across the ported auth screens — keeps
 /// the RN look (coral primary, warm secondaries) without redefining any
@@ -7,8 +8,24 @@ enum AuthPalette {
     static let coral = Color(red: 1.0, green: 0.42, blue: 0.42)        // #FF6B6B
     static let coralLight = Color(red: 1.0, green: 0.549, blue: 0.38)  // #FF8C61
     static let violet = Color(red: 0.486, green: 0.361, blue: 0.988)   // #7C5CFC
-    static let warm = Color(red: 0.545, green: 0.494, blue: 0.455)     // #8B7E74
-    static let cream = Color(red: 1.0, green: 0.961, blue: 0.945)      // #FFF5F0
+
+    /// Warm secondary text. Resolves to the brown #8B7E74 in light mode
+    /// and the system secondary label in dark mode so captions stay
+    /// legible on a dark canvas.
+    static let warm = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.secondaryLabel
+            : UIColor(red: 0.545, green: 0.494, blue: 0.455, alpha: 1) // #8B7E74
+    })
+
+    /// The full-screen auth backdrop. Stays the warm cream #FFF5F0 in
+    /// light mode but follows the system background in dark mode, so the
+    /// adaptive (.primary) titles drawn on top remain readable in both.
+    static let cream = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.systemBackground
+            : UIColor(red: 1.0, green: 0.961, blue: 0.945, alpha: 1) // #FFF5F0
+    })
 
     /// The coral→coral diagonal used on every primary CTA in RN.
     static let primaryGradient = LinearGradient(

@@ -99,7 +99,7 @@ struct ProductDetailView: View {
                     if !d.inStock {
                         Text("Нет в наличии. Можно написать продавцу — сообщит, когда появится.")
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Color(red: 0xB9 / 255, green: 0x1C / 255, blue: 0x1C / 255))
+                            .foregroundStyle(Color.red)
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.08),

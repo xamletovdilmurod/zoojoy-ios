@@ -94,7 +94,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
         }
-        .background(Color(red: 1.0, green: 0.98, blue: 0.961).ignoresSafeArea())
+        .background(AuthPalette.cream.ignoresSafeArea())
     }
 
     private func slideView(_ slide: Slide) -> some View {
@@ -122,7 +122,7 @@ struct OnboardingView: View {
                 .padding(.bottom, 14)
             Text(slide.body)
                 .font(.system(size: 15))
-                .foregroundStyle(Color(red: 0.42, green: 0.373, blue: 0.333))
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(5)
             Spacer()

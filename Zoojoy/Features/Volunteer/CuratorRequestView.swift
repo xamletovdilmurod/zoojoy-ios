@@ -176,9 +176,9 @@ struct CuratorRequestView: View {
                             card(stroke: Color(red: 0.06, green: 0.73, blue: 0.51).opacity(0.3)) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "checkmark.circle.fill").font(.caption)
-                                        .foregroundStyle(Color(red: 0.02, green: 0.47, blue: 0.34))
+                                        .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
                                     Text("ЗАПРОС ЗАКРЫТ").font(.system(size: 11, weight: .black)).kerning(0.5)
-                                        .foregroundStyle(Color(red: 0.02, green: 0.47, blue: 0.34))
+                                        .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
                                     if let r = req.resolvedAt {
                                         Text("· \(r.ruDateTime)").font(.caption2).foregroundStyle(.secondary)
                                     }
@@ -208,7 +208,7 @@ struct CuratorRequestView: View {
                     if canResolve {
                         Button { showResolve = true } label: {
                             Text("Отметить как решено").font(.system(size: 15, weight: .heavy))
-                                .foregroundStyle(Color(red: 0.02, green: 0.47, blue: 0.34))
+                                .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
                                 .frame(maxWidth: .infinity).padding(.vertical, 15)
                                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
