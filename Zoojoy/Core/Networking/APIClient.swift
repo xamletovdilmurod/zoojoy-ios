@@ -195,7 +195,7 @@ actor APIClient {
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let string = try container.decode(String.self)
-            if let date = Self.isoFractional.date(from: string) ?? Self.isoPlain.date(from: string) {
+            if let date = APIClient.isoFractional.date(from: string) ?? APIClient.isoPlain.date(from: string) {
                 return date
             }
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Bad date: \(string)")
