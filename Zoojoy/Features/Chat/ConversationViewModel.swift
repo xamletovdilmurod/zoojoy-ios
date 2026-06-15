@@ -127,6 +127,13 @@ final class ConversationViewModel: ObservableObject {
     /// real server id → clientId, so a polled refetch can re-attach the
     /// stable key to a row we first saw as an optimistic send.
     private var clientIdByServerId: [Int: String] = [:]
+    /// clientIds whose local media file is the COMPLETE clip (so it can be
+    /// pre-cached under the server url for instant re-entry). A circle with
+    /// mid-record flips has multiple segments — its local preview is only the
+    /// FIRST segment, NOT the server's concatenated result, so it must NOT be
+    /// pre-cached (re-entry would play a truncated clip); those download the
+    /// real merged clip on demand instead.
+    private var fullLocalClientIds: Set<String> = []
     private var lastTypingSent = Date.distantPast
 
     /// Per-thread cache keys (discriminated by conversation id) for the
@@ -454,6 +461,7 @@ final class ConversationViewModel: ObservableObject {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
+        if localURL != nil { fullLocalClientIds.insert(cid) }
         var opt = optimisticBase(clientId: cid)
         opt.localMediaURL = localURL
         opt.imageUploadUrl = localURL?.absoluteString
@@ -475,6 +483,7 @@ final class ConversationViewModel: ObservableObject {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
+        if localURL != nil { fullLocalClientIds.insert(cid) }
         var opt = optimisticBase(clientId: cid)
         opt.attachmentName = filename
         opt.attachmentSize = data.count
@@ -501,6 +510,7 @@ final class ConversationViewModel: ObservableObject {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
+        if localURL != nil { fullLocalClientIds.insert(cid) }
         var opt = optimisticBase(clientId: cid)
         opt.attachmentName = filename
         opt.attachmentSize = data.count
@@ -577,6 +587,7 @@ final class ConversationViewModel: ObservableObject {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
+        if localURL != nil { fullLocalClientIds.insert(cid) }
         var opt = optimisticBase(clientId: cid)
         opt.voiceUrl = localURL?.absoluteString
         opt.voiceDuration = duration
@@ -607,7 +618,15 @@ final class ConversationViewModel: ObservableObject {
     ///
     /// `segments` is the ordered list of per-lens clip URLs (one entry for a
     /// single-take recording, more when the user flipped cameras mid-record).
-    func sendCircle(segments: [URL], previewURL: URL, duration: Int) {
+    /// `token` is the group token the recorder ALREADY streamed each segment
+    /// under during recording (upload-during-record). The VM re-uploads each
+    /// segment under that same token — an idempotent overwrite of bytes the
+    /// server already holds, which (a) drives the bubble's filling ring and
+    /// (b) guarantees every segment is present even if a streamed upload
+    /// dropped — then `circleFinalize` concats + muxes them into the real
+    /// circle. ALL segments across flips are included, so the full clip is
+    /// sent, never just the pre-flip footage.
+    func sendCircle(token: String, segments: [URL], previewURL: URL, duration: Int) {
         guard !segments.isEmpty else { return }
         let reply = replyTarget?.id
         replyTarget = nil
@@ -618,12 +637,15 @@ final class ConversationViewModel: ObservableObject {
         opt.localMediaURL = previewURL
         opt.replyTo = reply
         opt.uploadProgress = 0
+        // Single-segment take → the local file IS the whole clip, safe to
+        // pre-cache for instant re-entry. Multi-segment (mid-record flips) is
+        // NOT — its preview is only the first lens.
+        if segments.count == 1 { fullLocalClientIds.insert(cid) }
         insertSorted(opt)
         let sink = progressSink(for: cid)
         let convoId = conversationId
         Task {
             do {
-                let token = UUID().uuidString
                 let total = segments.count
                 for (i, url) in segments.enumerated() {
                     // Read each segment off the main actor so the UI stays
@@ -647,9 +669,10 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
-    /// Convenience for a single-take recording (one segment file).
+    /// Convenience for a single-take recording (one segment file). Mints a
+    /// fresh token (the retry path has no recorder-streamed segments to reuse).
     func sendCircle(localURL: URL, duration: Int) {
-        sendCircle(segments: [localURL], previewURL: localURL, duration: duration)
+        sendCircle(token: UUID().uuidString, segments: [localURL], previewURL: localURL, duration: duration)
     }
 
     /// Builds an off-main upload-progress callback that writes the
@@ -676,13 +699,54 @@ final class ConversationViewModel: ObservableObject {
         var real = real
         real.clientId = clientId
         preserveLocalMedia(&real, from: messages[i])
+        // Pre-seed the media cache: copy the just-sent local file into the
+        // deterministic slot keyed by the SERVER url the send returned. On a
+        // later re-entry a fresh bubble has no `localMediaURL` (the temp file
+        // is gone) and would otherwise show a black circle behind a download
+        // ring — this keeps the sent circle / voice / photo / video visible
+        // with no re-download (RN `preCacheLocal` parity). The "circle
+        // disappears on re-enter" fix. Only when the local file is the
+        // COMPLETE clip (see `fullLocalClientIds`).
+        if fullLocalClientIds.contains(clientId) {
+            preCacheSentMedia(local: messages[i].localMediaURL, server: real)
+        }
+        fullLocalClientIds.remove(clientId)
         real.sendState = .sent
         real.uploadProgress = nil
         messages[i] = real
         clientIdByServerId[real.id] = clientId
     }
 
+    /// Copy a freshly-sent local file into the disk cache under the server
+    /// url the echo carries, so re-entering the chat re-mounts the bubble
+    /// straight into `.ready` instead of re-downloading (or, for a circle,
+    /// flashing a black download ring where the round used to be).
+    private func preCacheSentMedia(local: URL?, server: Message) {
+        guard let local, local.isFileURL else { return }
+        switch server.kind {
+        case .circle:
+            if let u = server.circleVideoURL {
+                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .circle)
+            }
+        case .voice:
+            if let u = server.voiceURL {
+                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .voice)
+            }
+        case .image:
+            if let u = server.displayImageURL {
+                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .photo)
+            }
+        case .video, .file:
+            if let u = server.attachmentURL {
+                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .file)
+            }
+        default:
+            break
+        }
+    }
+
     private func markFailed(clientId: String) {
+        fullLocalClientIds.remove(clientId)
         guard let i = messages.firstIndex(where: { $0.clientId == clientId }) else { return }
         messages[i].sendState = .failed
         messages[i].uploadProgress = nil
@@ -879,6 +943,10 @@ final class ConversationViewModel: ObservableObject {
     }
 
     var headerIsGroup: Bool { conversation?.isGroup ?? false }
+
+    /// Self-chat — drives the header's bookmark glyph + the "no profile on
+    /// tap" guard.
+    var headerIsSavedMessages: Bool { conversation?.isSavedMessages ?? false }
 
     /// Subtitle resolution mirrors the RN header exactly:
     /// group → member count; typing → "печатает…"; online → "в сети";

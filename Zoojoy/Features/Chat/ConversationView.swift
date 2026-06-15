@@ -104,15 +104,16 @@ struct ConversationView: View {
             Text("Его больше не увидишь ни ты, ни собеседник.")
         }
         .sheet(isPresented: $showCircleRecorder) {
-            CircleRecorderView(conversationId: model.conversationId) { segments, previewURL, duration in
+            CircleRecorderView(conversationId: model.conversationId) { token, segments, previewURL, duration in
                 // Insert the optimistic round FIRST (synchronously, off the
                 // first local segment) so the bubble is already in the thread
                 // before the recorder sheet even starts dismissing — the
                 // round appears the instant the recorder closes, never gated
-                // by the sheet teardown. The chunked upload runs afterward in
-                // sendCircle (segment → finalize).
+                // by the sheet teardown. The segments were already streamed
+                // up during recording under `token`; sendCircle re-asserts
+                // them (idempotent) + finalizes (concat + mux server-side).
                 if let previewURL, !segments.isEmpty {
-                    model.sendCircle(segments: segments, previewURL: previewURL, duration: duration)
+                    model.sendCircle(token: token, segments: segments, previewURL: previewURL, duration: duration)
                 }
                 showCircleRecorder = false
             }
@@ -170,6 +171,7 @@ struct ConversationView: View {
                 ChatAvatar(url: model.headerAvatarURL,
                            fallback: model.headerTitle,
                            isGroup: model.headerIsGroup,
+                           isSavedMessages: model.headerIsSavedMessages,
                            size: 36)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.headerTitle)
@@ -198,7 +200,14 @@ struct ConversationView: View {
     private func openInfo() {
         if model.conversation?.isSavedMessages == true { return }
         if model.headerIsGroup { showGroupMembers = true; return }
-        let username = model.presence?.username ?? model.conversation?.otherUser?.username
+        // 1:1 → push the peer's profile. Resolve the username from the
+        // freshest source first (presence polls every ~5s), then the seeded
+        // conversation's `other_user`, then the lone non-me participant — so
+        // the tap always lands on a profile even before presence arrives.
+        let peer = model.conversation?.participants.first { $0.id != model.meId }
+        let username = model.presence?.username
+            ?? model.conversation?.otherUser?.username
+            ?? peer?.username
         if let username, !username.isEmpty { profileLink = ProfileLink(username: username) }
     }
 

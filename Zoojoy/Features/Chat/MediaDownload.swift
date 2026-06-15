@@ -125,6 +125,30 @@ enum ChatMediaCache {
         return FileManager.default.fileExists(atPath: p.path) ? p : nil
     }
 
+    /// Pre-seed the disk cache: copy a local file the user just sent (a
+    /// recorded circle / voice / picked photo) into the deterministic slot
+    /// keyed by the SERVER url the finalize/echo returned. This is the Swift
+    /// port of RN's `mediaCache.preCacheLocal` — without it, re-entering the
+    /// chat spins up a fresh bubble whose `localMediaURL` is gone (the temp
+    /// file vanished), so it falls back to the remote url → a black circle
+    /// behind a download ring (the "circle disappears on re-enter" bug). With
+    /// it, `bind` finds the cached bytes and lands straight in `.ready`,
+    /// showing the real first frame with no re-download. Returns the cached
+    /// slot URL on success.
+    @discardableResult
+    static func preCacheLocal(localFile: URL, serverURL: URL, kind: Kind) -> URL? {
+        guard localFile.isFileURL,
+              FileManager.default.fileExists(atPath: localFile.path) else { return nil }
+        let dest = path(for: serverURL, kind: kind)
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
+        do {
+            try FileManager.default.copyItem(at: localFile, to: dest)
+            return dest
+        } catch {
+            return nil
+        }
+    }
+
     private static func defaultExt(_ kind: Kind) -> String {
         switch kind {
         case .photo:  return "jpg"

@@ -467,11 +467,17 @@ struct ChatAvatar: View {
     let url: URL?
     let fallback: String
     var isGroup: Bool = false
+    /// Self-chat ("Сохранённые сообщения"): render the gradient bookmark
+    /// glyph (same as the chat-list `SavedMessagesRow`) instead of initials,
+    /// so the conversation header carries the bookmark icon Telegram shows.
+    var isSavedMessages: Bool = false
     var size: CGFloat = 44
 
     var body: some View {
         Group {
-            if let url {
+            if isSavedMessages {
+                savedBookmark
+            } else if let url {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
                 } placeholder: { placeholder }
@@ -482,6 +488,17 @@ struct ChatAvatar: View {
         .frame(width: size, height: size)
         .clipShape(isGroup ? AnyShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
                            : AnyShape(Circle()))
+    }
+
+    private var savedBookmark: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.36, green: 0.78, blue: 1.0),
+                                    Color(red: 0.08, green: 0.5, blue: 0.89)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "bookmark.fill")
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(.white)
+        }
     }
 
     private var placeholder: some View {

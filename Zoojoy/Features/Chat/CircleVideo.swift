@@ -450,13 +450,16 @@ private struct BackdropClearColor: UIViewRepresentable {
 struct CircleRecorderView: View {
     let conversationId: Int
     /// Hands the just-recorded segment(s) back to the caller (the VM) which
-    /// does the OPTIMISTIC insert + CHUNKED upload — so the round shows
-    /// instantly with a filling ring instead of blocking here behind a
-    /// spinner. `segments` is the ordered per-lens clip list (one entry for a
-    /// single take, more across mid-record flips); `previewURL` is the first
-    /// segment shown in the optimistic bubble. Empty segments means the user
+    /// does the OPTIMISTIC insert + finalize. By send time the segments are
+    /// already uploaded (streamed as each lens closed — see `streamSegment`),
+    /// so the VM only has to await any still-in-flight upload and call
+    /// `circleFinalize` — the round shows instantly and finalizes near-
+    /// instantly. `token` is the per-recording group token every segment was
+    /// uploaded under; `segments` is the ordered per-lens clip list (one for a
+    /// single take, more across flips); `previewURL` is the first segment
+    /// shown in the optimistic bubble. Empty segments means the user
     /// cancelled / recording failed (nothing to send).
-    let onRecordedSegments: (_ segments: [URL], _ previewURL: URL?, _ duration: Int) -> Void
+    let onRecordedSegments: (_ token: String, _ segments: [URL], _ previewURL: URL?, _ duration: Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = CircleCameraController()
@@ -466,10 +469,17 @@ struct CircleRecorderView: View {
     @State private var recordedURL: URL?
     @State private var halo = false
     /// Accumulated per-lens segments — one entry per camera-flip during a
-    /// single recording. Streamed up in chunks via `circleSegmentUpload` so
-    /// the round uploads progressively (Telegram-exact). A single take has
-    /// exactly one segment.
+    /// single recording. Each is STREAMED to the server the instant it closes
+    /// (Telegram-exact upload-during-record), so tapping send finalizes
+    /// near-instantly. A single take has exactly one segment.
     @State private var segments: [URL] = []
+    /// The group token every segment of THIS recording uploads under. Minted
+    /// at record start; the same token is handed to the VM so `circleFinalize`
+    /// stitches exactly these segments.
+    @State private var groupToken = UUID().uuidString
+    /// In-flight per-segment upload tasks, so `send` can await any that are
+    /// still on the wire before handing off to finalize.
+    @State private var uploadTasks: [Task<Void, Never>] = []
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
 
@@ -477,7 +487,17 @@ struct CircleRecorderView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            // Liquid transparent backdrop (Telegram-style): a dark blur
+            // material lets the chat show faintly through instead of an
+            // opaque black sheet. `.presentationBackground(.clear)` below
+            // makes the sheet container itself see-through, so this material
+            // is the only thing painted behind the camera circle.
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+                .overlay(Color.black.opacity(0.35))
+                .ignoresSafeArea()
+
             VStack(spacing: 0) {
                 Spacer()
                 cameraCircle
@@ -491,9 +511,21 @@ struct CircleRecorderView: View {
                 controls.padding(.bottom, 30)
                 if uploading { ProgressView().tint(.white).padding(.bottom, 8) }
             }
+
+            // Front-camera "torch": a near-white full-screen sheet that
+            // reflects light onto the user's face (the front lens has no LED).
+            // Sits above everything so the brightness reaches the camera —
+            // the same screen-flash trick the RN recorder + iOS Camera use.
+            if camera.torchOn && camera.torchIsScreenFlash {
+                Color(red: 1.0, green: 0.98, blue: 0.92)
+                    .opacity(0.92)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
         }
         .task { await camera.configure() }
         .onDisappear { camera.teardown(); timer?.invalidate() }
+        .presentationBackground(.clear)
     }
 
     // MARK: Preview
@@ -542,7 +574,7 @@ struct CircleRecorderView: View {
     // MARK: Controls
 
     private var controls: some View {
-        HStack(spacing: 36) {
+        HStack(spacing: 26) {
             controlButton(systemName: "xmark", bg: Color(white: 0.16)) { dismiss() }
 
             Button { primaryAction() } label: {
@@ -561,15 +593,42 @@ struct CircleRecorderView: View {
             .buttonStyle(.plain)
             .disabled(uploading || (!camera.available && !hasClip))
 
-            controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) {
-                flipAction()
+            // Right cluster — Torch + Flip side-by-side (mirrors the RN
+            // recorder: both camera controls land under one thumb).
+            HStack(spacing: 14) {
+                torchButton
+                controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) {
+                    flipAction()
+                }
+                // Flip stays live WHILE recording (Telegram-exact) — only the
+                // post-record review state (a clip captured, awaiting send) and
+                // an upload-in-flight disable it.
+                .disabled(hasClip || uploading || !camera.available)
+                .opacity(hasClip || uploading ? 0.4 : 1)
             }
-            // Flip stays live WHILE recording (Telegram-exact) — only the
-            // post-record review state (a clip captured, awaiting send) and
-            // an upload-in-flight disable it.
-            .disabled(hasClip || uploading || !camera.available)
-            .opacity(hasClip || uploading ? 0.4 : 1)
         }
+    }
+
+    /// Torch toggle. Back lens lights the real LED; front lens flips on the
+    /// near-white screen-flash overlay. Tinted gold when armed.
+    private var torchButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            camera.toggleTorch()
+        } label: {
+            Image(systemName: camera.torchOn ? "bolt.fill" : "bolt.slash.fill")
+                .font(.title3)
+                .foregroundStyle(camera.torchOn ? Color(red: 1, green: 0.84, blue: 0) : .white)
+                .frame(width: 56, height: 56)
+                .background(camera.torchOn ? Color(red: 1, green: 0.84, blue: 0).opacity(0.18)
+                                           : Color(white: 0.16),
+                            in: Circle())
+                .overlay(Circle().stroke(camera.torchOn ? Color(red: 1, green: 0.84, blue: 0).opacity(0.55)
+                                                         : .white.opacity(0.12),
+                                         lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .disabled(!camera.available)
     }
 
     private func controlButton(systemName: String, bg: Color, action: @escaping () -> Void) -> some View {
@@ -594,9 +653,15 @@ struct CircleRecorderView: View {
     }
 
     private func startRecording() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         elapsed = 0
         recordedURL = nil
         segments = []
+        // Fresh token + clean upload-task list per recording session so a
+        // re-take never finalizes against a previous take's segments.
+        groupToken = UUID().uuidString
+        uploadTasks.forEach { $0.cancel() }
+        uploadTasks = []
         camera.startRecording()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             elapsed += 1
@@ -606,13 +671,19 @@ struct CircleRecorderView: View {
 
     /// Flip during a recording closes the current segment file and starts a
     /// fresh one on the new lens — WITHOUT tearing the capture session down
-    /// (the iOS-26 Fig-queue abort rule). The closed segment is appended so
-    /// `send` streams them in chunks. Flip while idle just swaps the lens.
+    /// (the iOS-26 Fig-queue abort rule). The closed segment is appended AND
+    /// immediately streamed to the server (upload-during-record) so by send
+    /// time only the final segment may still be on the wire. Flip while idle
+    /// just swaps the lens.
     private func flipAction() {
         guard camera.isRecording else { camera.flip(); return }
         // Close the current segment, then flip + reopen a new segment.
         camera.stopRecording { url in
-            if let url { segments.append(url) }
+            if let url {
+                let index = segments.count
+                segments.append(url)
+                streamSegment(url, index: index)
+            }
             camera.flip()
             // Reopen on the next runloop tick so the session has committed
             // the input swap before the new file output starts.
@@ -625,7 +696,11 @@ struct CircleRecorderView: View {
     private func stopRecording() {
         timer?.invalidate(); timer = nil
         camera.stopRecording { url in
-            if let url { segments.append(url) }
+            if let url {
+                let index = segments.count
+                segments.append(url)
+                streamSegment(url, index: index)
+            }
             // The preview round shows the FIRST segment's footage. If the
             // whole capture failed (no segments), bail out.
             recordedURL = segments.first
@@ -633,15 +708,35 @@ struct CircleRecorderView: View {
         }
     }
 
-    /// Send tap: hand the recorded segments + duration to the caller and
-    /// close immediately. The VM inserts the optimistic round (with the first
-    /// segment's local file as the preview) and streams every segment in
-    /// chunks with a live progress ring — so the user sees their circle in
-    /// the thread the instant they tap, never waiting here behind a spinner.
+    /// Upload one closed segment to `/circle-segments/` under the session's
+    /// group token, the instant it's written — Telegram-exact streaming. The
+    /// task is tracked so `send` can await any still in flight before
+    /// finalizing. Failures are swallowed here; the VM's `circleFinalize`
+    /// reports a hard failure (and the optimistic round flips to retry).
+    private func streamSegment(_ url: URL, index: Int) {
+        let token = groupToken
+        let convoId = conversationId
+        let task = Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: url) else { return }
+            _ = try? await ChatAPI.circleSegmentUpload(
+                convoId, segmentData: data, groupToken: token, index: index)
+        }
+        uploadTasks.append(task)
+    }
+
+    /// Send tap: hand the token + recorded segments + duration to the caller
+    /// (the VM) and close immediately. The VM inserts the optimistic round
+    /// (first segment's local file as the preview), awaits the streamed
+    /// segment uploads, and calls `circleFinalize` to stitch them — so the
+    /// user sees their circle in the thread the instant they tap, and the send
+    /// completes near-instantly because the bytes already travelled the wire.
     private func send() {
+        // Crisp haptic the instant the send arrow is tapped, in lockstep with
+        // the optimistic round springing into the thread (Telegram-fast feel).
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let segs = segments
         let preview = recordedURL ?? segs.first
-        onRecordedSegments(segs, preview, elapsed)
+        onRecordedSegments(groupToken, segs, preview, elapsed)
         dismiss()
     }
 }
@@ -653,11 +748,19 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
     @Published var available = false
     @Published var isRecording = false
     @Published private(set) var position: AVCaptureDevice.Position = .front
+    /// Torch UI state. For the BACK lens this drives the real LED via
+    /// `AVCaptureDevice.torchMode`; for the FRONT lens (no LED) the view
+    /// shows a near-white full-screen overlay (screen-flash) instead —
+    /// `torchIsScreenFlash` tells the view which mode is active.
+    @Published private(set) var torchOn = false
 
     let session = AVCaptureSession()
     private let output = AVCaptureMovieFileOutput()
     private var videoInput: AVCaptureDeviceInput?
     private var finishHandler: ((URL?) -> Void)?
+
+    /// The front camera has no LED — its "torch" is a bright screen overlay.
+    var torchIsScreenFlash: Bool { position == .front }
 
     func configure() async {
         let videoOK = await AVCaptureDevice.requestAccess(for: .video)
@@ -720,12 +823,40 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
             }
         }
         session.commitConfiguration()
+        // Re-sync the torch to the new lens: the back LED follows `torchOn`;
+        // the front lens has no LED so the view's screen-flash overlay takes
+        // over (it keys off `torchOn` + `torchIsScreenFlash`).
+        applyTorch()
     }
 
     private static func cameraInput(position: AVCaptureDevice.Position) -> AVCaptureDeviceInput? {
         guard let cam = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
               let input = try? AVCaptureDeviceInput(device: cam) else { return nil }
         return input
+    }
+
+    /// Toggle the torch. BACK lens → drive the real LED; FRONT lens → the
+    /// view paints a near-white screen-flash overlay (copying Telegram's /
+    /// iOS Camera's selfie-flash trick — the front sensor has no LED).
+    func toggleTorch() {
+        torchOn.toggle()
+        applyTorch()
+    }
+
+    /// Push the current `torchOn` state to the LED hardware when the BACK
+    /// lens is active. A no-op for the front lens (handled by the overlay)
+    /// and on devices without a torch. Re-run after a flip so the LED state
+    /// follows the lens.
+    private func applyTorch() {
+        guard let device = videoInput?.device, device.hasTorch else { return }
+        // Only the back lens has a usable LED. On the front lens the desired
+        // hardware state is always OFF (the screen-flash overlay covers it).
+        let want: AVCaptureDevice.TorchMode =
+            (position == .back && torchOn && device.isTorchAvailable) ? .on : .off
+        guard device.torchMode != want else { return }
+        guard (try? device.lockForConfiguration()) != nil else { return }
+        device.torchMode = want
+        device.unlockForConfiguration()
     }
 
     func startRecording() {
@@ -744,6 +875,10 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
     }
 
     func teardown() {
+        // Drop the LED before tearing down so the torch never stays lit after
+        // the recorder closes.
+        torchOn = false
+        applyTorch()
         if session.isRunning { session.stopRunning() }
     }
 
