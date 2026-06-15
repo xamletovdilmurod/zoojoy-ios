@@ -112,6 +112,7 @@ struct UserProfileView: View {
     @State private var openedConversation: Conversation?
     @State private var reportURL: URL?
     @State private var storyBundles: StoryBundlesBox?
+    @State private var avatarPhoto: ImageViewerItem?
 
     init(username: String) {
         _model = StateObject(wrappedValue: UserProfileViewModel(username: username))
@@ -141,6 +142,7 @@ struct UserProfileView: View {
             ConversationView(conversationId: convo.id, seed: convo)
         }
         .inAppBrowser(url: $reportURL)
+        .imageViewer(item: $avatarPhoto)
         .fullScreenCover(item: $storyBundles) { box in
             StoryViewerView(bundles: box.bundles, initialBundleIndex: 0) {
                 storyBundles = nil
@@ -165,6 +167,12 @@ struct UserProfileView: View {
         }
     }
 
+    /// Opens the full-screen zoomable viewer on the hero avatar.
+    private func openAvatar(_ p: PublicProfile) {
+        guard let url = p.avatarURL else { return }
+        avatarPhoto = ImageViewerItem(url: url)
+    }
+
     private func content(_ p: PublicProfile) -> some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -173,6 +181,7 @@ struct UserProfileView: View {
                     tierBanner(banner, customTitle: p.customTitle)
                 }
                 actionStrip(p)
+                statsRow(p)
                 storiesSection(p)
                 archiveSection(p)
                 channelsSection(p)
@@ -245,20 +254,27 @@ struct UserProfileView: View {
 
             VStack(spacing: 0) {
                 Color.clear.frame(height: 56)
-                SocRingedAvatar(url: p.avatarURL, initials: p.initials,
-                                size: 148, ring: p.profileRing)
-                    .padding(.top, 8)
+                Button {
+                    openAvatar(p)
+                } label: {
+                    SocRingedAvatar(url: p.avatarURL, initials: p.initials,
+                                    size: 148, ring: p.profileRing)
+                }
+                .buttonStyle(.plain)
+                .disabled(p.avatarURL == nil)
+                .padding(.top, 8)
 
                 HStack(spacing: 8) {
                     Text(p.displayName.isEmpty ? p.username : p.displayName)
                         .font(.system(size: 26, weight: .bold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
+                        .shadow(color: .black.opacity(0.28), radius: 4, y: 1)
                     if p.verifiedTier.hasTick {
                         SocVerifiedTick(tier: p.verifiedTier, size: 22)
                     }
                     if let icon = p.emojiStatusIcon?.imageURL {
-                        AsyncImage(url: icon) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                        AnimatedImage(url: icon, contentMode: .fit)
                             .frame(width: 22, height: 22)
                     } else if !p.emojiStatus.isEmpty {
                         Text(p.emojiStatus).font(.system(size: 18))
@@ -275,6 +291,7 @@ struct UserProfileView: View {
                     Text(lastSeenText(p))
                         .font(.system(size: 13.5))
                         .foregroundStyle(.white.opacity(0.92))
+                        .shadow(color: .black.opacity(0.28), radius: 3, y: 1)
                 }
                 .padding(.top, 6)
             }
@@ -314,7 +331,8 @@ struct UserProfileView: View {
     // MARK: Action strip
 
     private func actionStrip(_ p: PublicProfile) -> some View {
-        HStack(spacing: 8) {
+        let saved = p.isSavedByMe == true
+        return HStack(spacing: 8) {
             actionBtn(symbol: "bubble.left", label: "Написать", tint: SocPalette.link) {
                 openDirect()
             }
@@ -324,11 +342,11 @@ struct UserProfileView: View {
                       busy: model.busyMute) {
                 Task { await model.toggleMute() }
             }
-            if let url = p.shareURL {
-                ShareLink(item: url) {
-                    actionBtnLabel(symbol: "square.and.arrow.up", label: "Поделиться", tint: SocPalette.link)
-                }
-                .buttonStyle(.plain)
+            actionBtn(symbol: saved ? "checkmark.circle.fill" : "person.badge.plus",
+                      label: saved ? "В контактах" : "Добавить",
+                      tint: saved ? Color(red: 0.06, green: 0.72, blue: 0.51) : SocPalette.link,
+                      busy: model.busySave) {
+                Task { await model.toggleSave() }
             }
             actionBtn(symbol: "ellipsis", label: "Ещё", tint: SocPalette.link) {
                 showMore = true
@@ -336,6 +354,64 @@ struct UserProfileView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
+    }
+
+    // MARK: Stats row
+
+    /// Compact activity tiles under the action strip — only the non-zero
+    /// counts among listings / channels / referrals are shown; nothing
+    /// renders when the user has no activity at all.
+    @ViewBuilder
+    private func statsRow(_ p: PublicProfile) -> some View {
+        let tiles = statTiles(p)
+        if !tiles.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(tiles) { tile in
+                    statTile(tile)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+        }
+    }
+
+    private func statTiles(_ p: PublicProfile) -> [StatTile] {
+        var out: [StatTile] = []
+        if p.listingsCount > 0 {
+            out.append(.init(value: p.listingsCount, caption: "Объявления",
+                             symbol: "square.stack.3d.up", tint: SocPalette.coral))
+        }
+        if !p.channels.isEmpty {
+            out.append(.init(value: p.channels.count, caption: "Каналы",
+                             symbol: "dot.radiowaves.left.and.right", tint: SocPalette.link))
+        }
+        if p.referralsCount > 0 {
+            out.append(.init(value: p.referralsCount, caption: "Рефералы",
+                             symbol: "person.badge.plus",
+                             tint: Color(red: 0.2, green: 0.83, blue: 0.6)))
+        }
+        return out
+    }
+
+    private func statTile(_ tile: StatTile) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: tile.symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tile.tint)
+                Text("\(tile.value)")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(SocPalette.value)
+            }
+            Text(tile.caption.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(SocPalette.label)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(SocPalette.cardBG))
     }
 
     private func actionBtn(symbol: String, label: String, tint: Color,
@@ -389,28 +465,19 @@ struct UserProfileView: View {
 
     @ViewBuilder
     private func archiveSection(_ p: PublicProfile) -> some View {
-        if let archive = p.pastStories {
-            if archive.isEmpty {
-                section(title: "АРХИВ", right: "0") {
-                    Text("Истёкшие истории появятся здесь.")
-                        .font(.footnote)
-                        .foregroundStyle(SocPalette.label)
-                        .padding(.horizontal, 16).padding(.vertical, 18)
-                }
-            } else {
-                section(title: "АРХИВ", right: "\(archive.count)") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(archive) { s in
-                                storyThumb(thumb: s.thumbURL, ring: s.kind.socRingColor.opacity(0.4),
-                                           ringWidth: 1.5, isVideo: s.isVideo,
-                                           caption: s.caption,
-                                           badge: s.createdAt?.socAgoShort)
-                            }
+        if let archive = p.pastStories, !archive.isEmpty {
+            section(title: "АРХИВ", right: "\(archive.count)") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(archive) { s in
+                            storyThumb(thumb: s.thumbURL, ring: s.kind.socRingColor.opacity(0.4),
+                                       ringWidth: 1.5, isVideo: s.isVideo,
+                                       caption: s.caption,
+                                       badge: s.createdAt?.socAgoShort)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
                 }
             }
         }
@@ -532,7 +599,10 @@ struct UserProfileView: View {
                 if !p.bio.isEmpty {
                     divider
                     infoRow(label: "О себе") {
-                        Text(p.bio).font(.system(size: 15)).foregroundStyle(SocPalette.value)
+                        Text(p.bio)
+                            .font(.system(size: 16))
+                            .foregroundStyle(SocPalette.value)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if !p.city.isEmpty {
@@ -545,25 +615,6 @@ struct UserProfileView: View {
                     divider
                     infoRow(label: "В сети с") {
                         Text(joined.socJoined).font(.system(size: 15)).foregroundStyle(SocPalette.value)
-                    }
-                }
-                if p.listingsCount > 0 {
-                    divider
-                    infoRow(label: "Объявления") {
-                        HStack(spacing: 6) {
-                            Image(systemName: "square.stack.3d.up").font(.caption).foregroundStyle(SocPalette.coral)
-                            Text("\(p.listingsCount)").font(.system(size: 15)).foregroundStyle(SocPalette.value)
-                        }
-                    }
-                }
-                if p.referralsCount > 0 {
-                    divider
-                    infoRow(label: "Приглашения") {
-                        HStack(spacing: 6) {
-                            Image(systemName: "person.badge.plus").font(.caption)
-                                .foregroundStyle(Color(red: 0.2, green: 0.83, blue: 0.6))
-                            Text("\(p.referralsCount)").font(.system(size: 15)).foregroundStyle(SocPalette.value)
-                        }
                     }
                 }
             }
@@ -636,4 +687,13 @@ private struct TierBannerSpec {
 private struct StoryBundlesBox: Identifiable {
     let id = UUID()
     let bundles: [StoryBundle]
+}
+
+/// One activity tile in the public-profile stats row.
+private struct StatTile: Identifiable {
+    let value: Int
+    let caption: String
+    let symbol: String
+    let tint: Color
+    var id: String { caption }
 }

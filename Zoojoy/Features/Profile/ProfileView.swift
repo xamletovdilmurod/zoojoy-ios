@@ -165,7 +165,7 @@ struct ProfileView: View {
                     .font(.title3.weight(.black))
                     .lineLimit(1)
                 if let icon = me?.emojiStatusIcon?.imageURL {
-                    AsyncImage(url: icon) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                    AnimatedImage(url: icon, contentMode: .fit)
                         .frame(width: 20, height: 20)
                 }
                 if me?.isVerified == true {

@@ -89,9 +89,7 @@ struct SocRingedAvatar: View {
                     .font(.system(size: inner * 0.38, weight: .black))
                     .foregroundStyle(.white)
                 if let url {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: { Color.clear }
+                    AnimatedImage(url: url, contentMode: .fill)
                 }
             }
             .frame(width: inner, height: inner)

@@ -199,11 +199,7 @@ struct ProfileAvatar: View {
                 .font(.system(size: size * 0.36, weight: .black))
                 .foregroundStyle(.white)
             if let url {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Color.clear
-                }
+                AnimatedImage(url: url, contentMode: .fill)
             }
         }
         .frame(width: size, height: size)
