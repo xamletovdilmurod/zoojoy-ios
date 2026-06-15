@@ -21,6 +21,9 @@ struct MessageBubble: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onRetry: () -> Void
+    /// Stop broadcasting this live-location message (shown only on my own
+    /// in-flight live share). Nil for everything else.
+    var onStopLive: (() -> Void)? = nil
 
     @State private var browser = InAppBrowser()
     @State private var imageItem: ImageViewerItem?
@@ -76,7 +79,7 @@ struct MessageBubble: View {
 
     private var bubblePadding: EdgeInsets {
         switch message.kind {
-        case .image, .circle, .location: return EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        case .image, .video, .circle, .location: return EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
         default: return EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         }
     }
@@ -119,6 +122,15 @@ struct MessageBubble: View {
                               sentAt: message.createdAt,
                               uploading: isUploading,
                               uploadProgress: message.uploadProgress ?? 0)
+
+        case .video:
+            VStack(alignment: .leading, spacing: 6) {
+                InlineVideoBubble(remoteURL: message.attachmentURL,
+                                  localURL: message.localMediaURL,
+                                  uploading: isUploading,
+                                  uploadProgress: message.uploadProgress ?? 0)
+                if !message.text.isEmpty { textLine }
+            }
 
         case .file:
             VStack(alignment: .leading, spacing: 6) {
@@ -266,6 +278,17 @@ struct MessageBubble: View {
                             Text("Трансляция геопозиции")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(mine ? Color.white.opacity(0.9) : .secondary)
+                        }
+                        if mine, let onStopLive {
+                            Button { onStopLive() } label: {
+                                Text("Остановить трансляцию")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(Color.red.opacity(0.85), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 2)
                         }
                     }
                 }

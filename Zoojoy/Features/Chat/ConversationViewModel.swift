@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 /// Drives a single conversation: loads + polls messages, merges the
 /// realtime socket stream, runs optimistic sends, and handles
@@ -114,6 +115,14 @@ final class ConversationViewModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var presenceTask: Task<Void, Never>?
     private var socketTask: Task<Void, Never>?
+
+    // MARK: Live-location sharing
+
+    /// The message id whose live location I'm currently broadcasting (nil
+    /// when I'm not sharing). Drives the in-chat "stop sharing" affordance.
+    @Published var liveLocationMessageId: Int?
+    private var liveLocationTask: Task<Void, Never>?
+    private let liveLocator = LiveLocator()
     private var optimisticCounter = 0
     /// real server id → clientId, so a polled refetch can re-attach the
     /// stable key to a row we first saw as an optimistic send.
@@ -163,6 +172,48 @@ final class ConversationViewModel: ObservableObject {
         presenceTask?.cancel(); presenceTask = nil
         socketTask?.cancel(); socketTask = nil
         socket?.disconnect(); socket = nil
+        // Keep the live-location heartbeat running even if the view goes
+        // away briefly? No — Telegram stops sharing when you leave; tear it
+        // down so we never PATCH a stale fix from a backgrounded screen.
+        liveLocationTask?.cancel(); liveLocationTask = nil
+        liveLocator.stop()
+    }
+
+    // MARK: - Live-location heartbeat
+
+    /// Begin broadcasting my moving location for this message. Starts a
+    /// continuous CoreLocation fix and PATCHes `/messages/{id}/location/`
+    /// every ~10 s until `until` passes (the server returns 410 after that;
+    /// we also stop on the timer). Best-effort — any failure just ends the
+    /// loop without surfacing an error.
+    func startLiveLocation(messageId: Int, until: Date) {
+        liveLocationTask?.cancel()
+        liveLocationMessageId = messageId
+        liveLocator.start()
+        liveLocationTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if Date() >= until { break }
+                if let c = self.liveLocator.coordinate {
+                    _ = try? await ChatAPI.updateMessageLocation(messageId, lat: c.latitude, lon: c.longitude)
+                }
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
+            // Already on the main actor (the VM is @MainActor and an
+            // unstructured Task inherits its context), so this is safe.
+            self?.liveLocator.stop()
+            self?.liveLocationMessageId = nil
+        }
+    }
+
+    /// Stop sharing early (the in-chat «Остановить трансляцию» button).
+    func stopLiveLocation() {
+        let id = liveLocationMessageId
+        liveLocationTask?.cancel(); liveLocationTask = nil
+        liveLocator.stop()
+        liveLocationMessageId = nil
+        guard let id else { return }
+        Task { try? await ChatAPI.stopLiveLocation(id) }
     }
 
     // MARK: - Loading
@@ -443,6 +494,85 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    /// Optimistic video send. Inserts a video bubble carrying the LOCAL file
+    /// URL (so it plays inline immediately) and uploads on the attachment
+    /// field with a live progress ring — distinct from the round circle.
+    func sendVideo(data: Data, localURL: URL?, filename: String, mime: String) {
+        let reply = replyTarget?.id
+        replyTarget = nil
+        let cid = mintClientId()
+        var opt = optimisticBase(clientId: cid)
+        opt.attachmentName = filename
+        opt.attachmentSize = data.count
+        opt.attachmentUrl = localURL?.absoluteString
+        opt.localMediaURL = localURL
+        opt.replyTo = reply
+        opt.uploadProgress = 0
+        insertSorted(opt)
+        let sink = progressSink(for: cid)
+        Task {
+            do {
+                let real = try await ChatAPI.sendVideo(conversationId, videoData: data,
+                                                       filename: filename, mime: mime,
+                                                       replyTo: reply, onProgress: sink)
+                confirm(clientId: cid, with: real)
+            } catch { markFailed(clientId: cid) }
+        }
+    }
+
+    /// Optimistic location send (static or live). Inserts a location bubble
+    /// immediately, then posts the coords. When `liveMinutes > 0` the server
+    /// stamps `location_live_until`; once the real message lands we begin the
+    /// heartbeat that PATCHes our moving coordinate every ~10 s until it
+    /// expires (Telegram live-location), best-effort.
+    func sendLocation(lat: Double, lon: Double, label: String?, liveMinutes: Int) {
+        let reply = replyTarget?.id
+        replyTarget = nil
+        let cid = mintClientId()
+        var opt = optimisticBase(clientId: cid)
+        opt.locationLat = FlexibleDouble(lat)
+        opt.locationLon = FlexibleDouble(lon)
+        opt.locationLabel = label
+        if liveMinutes > 0 {
+            opt.locationLiveUntil = Date().addingTimeInterval(TimeInterval(liveMinutes * 60))
+        }
+        opt.replyTo = reply
+        insertSorted(opt)
+        Task {
+            do {
+                let real = try await ChatAPI.sendLocation(conversationId, lat: lat, lon: lon,
+                                                          label: label,
+                                                          liveMinutes: liveMinutes > 0 ? liveMinutes : nil,
+                                                          replyTo: reply)
+                confirm(clientId: cid, with: real)
+                if liveMinutes > 0, real.id > 0 {
+                    startLiveLocation(messageId: real.id, until: real.locationLiveUntil
+                        ?? Date().addingTimeInterval(TimeInterval(liveMinutes * 60)))
+                }
+            } catch { markFailed(clientId: cid) }
+        }
+    }
+
+    /// Send a picked contact as a plaintext contact card (the backend has no
+    /// contact field — see ChatAPI.sendVideo note). Optimistic like text.
+    func sendContact(card: String) {
+        let trimmed = card.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let reply = replyTarget?.id
+        replyTarget = nil
+        let cid = mintClientId()
+        var opt = optimisticBase(clientId: cid)
+        opt.text = trimmed
+        opt.replyTo = reply
+        insertSorted(opt)
+        Task {
+            do {
+                let real = try await ChatAPI.sendMessage(conversationId, text: trimmed, replyTo: reply)
+                confirm(clientId: cid, with: real)
+            } catch { markFailed(clientId: cid) }
+        }
+    }
+
     func sendVoice(data: Data, localURL: URL?, duration: Int) {
         let reply = replyTarget?.id
         replyTarget = nil
@@ -464,21 +594,28 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
-    /// Optimistic circle send. The instant the user taps send on a recorded
-    /// round we insert the circle Message carrying the LOCAL file URL — so
-    /// the bubble shows its captured frame immediately, before the upload
-    /// finishes — then stream the mp4 with a live filling ring. On the
-    /// server echo (HTTP response or socket `message.new`, matched by the
-    /// stable clientId) the optimistic round collapses onto the real one
-    /// without re-downloading.
-    func sendCircle(localURL: URL, duration: Int) {
+    /// Optimistic circle send via CHUNKED upload — the Telegram-exact flow.
+    /// The instant the user taps send we insert the circle Message carrying
+    /// the LOCAL file URL (so the bubble shows its captured frame immediately,
+    /// before the upload finishes), then upload the recorded segment(s) to
+    /// `/circle-segments/` under one minted `group_token` and call
+    /// `/circle-finalize/` to have the server concat + mux them into the real
+    /// circle Message. Streaming per-segment means the bytes are already
+    /// travelling the wire as recording lenses flip; the live filling ring
+    /// tracks the upload. On the server echo (matched by the stable clientId)
+    /// the optimistic round collapses onto the real one without re-downloading.
+    ///
+    /// `segments` is the ordered list of per-lens clip URLs (one entry for a
+    /// single-take recording, more when the user flipped cameras mid-record).
+    func sendCircle(segments: [URL], previewURL: URL, duration: Int) {
+        guard !segments.isEmpty else { return }
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
         var opt = optimisticBase(clientId: cid)
-        opt.circleVideoUrl = localURL.absoluteString
+        opt.circleVideoUrl = previewURL.absoluteString
         opt.circleDuration = duration
-        opt.localMediaURL = localURL
+        opt.localMediaURL = previewURL
         opt.replyTo = reply
         opt.uploadProgress = 0
         insertSorted(opt)
@@ -486,17 +623,33 @@ final class ConversationViewModel: ObservableObject {
         let convoId = conversationId
         Task {
             do {
-                // Read the (possibly multi-MB) mp4 off the main actor so the
-                // optimistic insert + UI stay smooth while bytes load.
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try Data(contentsOf: localURL)
-                }.value
-                let real = try await ChatAPI.sendCircleVideo(convoId, videoData: data,
-                                                             duration: duration, replyTo: reply,
-                                                             onProgress: sink)
+                let token = UUID().uuidString
+                let total = segments.count
+                for (i, url) in segments.enumerated() {
+                    // Read each segment off the main actor so the UI stays
+                    // smooth while multi-MB clips load.
+                    let data = try await Task.detached(priority: .userInitiated) {
+                        try Data(contentsOf: url)
+                    }.value
+                    // Map this segment's own 0…1 byte progress into its slice
+                    // of the overall ring so the arc fills smoothly across all
+                    // segments instead of resetting per chunk.
+                    let base = Double(i) / Double(total)
+                    let span = 1.0 / Double(total)
+                    try await ChatAPI.circleSegmentUpload(
+                        convoId, segmentData: data, groupToken: token, index: i,
+                        onProgress: { f in sink(base + f * span) })
+                }
+                let real = try await ChatAPI.circleFinalize(convoId, groupToken: token,
+                                                            duration: duration, replyTo: reply)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
+    }
+
+    /// Convenience for a single-take recording (one segment file).
+    func sendCircle(localURL: URL, duration: Int) {
+        sendCircle(segments: [localURL], previewURL: localURL, duration: duration)
     }
 
     /// Builds an off-main upload-progress callback that writes the
@@ -559,6 +712,13 @@ final class ConversationViewModel: ObservableObject {
                 if let data = try? Data(contentsOf: local) {
                     replyTarget = nil
                     sendImage(data: data, localURL: local, mime: "image/jpeg", filename: "photo.jpg")
+                    return
+                }
+            case .video:
+                if let data = try? Data(contentsOf: local) {
+                    replyTarget = nil
+                    sendVideo(data: data, localURL: local,
+                              filename: msg.attachmentName ?? "video.mp4", mime: "video/mp4")
                     return
                 }
             case .file:
@@ -952,5 +1112,45 @@ extension Array {
     /// window-anchor lookup never crashes during a mid-flight refetch.
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+// MARK: - Continuous locator (live-location heartbeat source)
+
+/// Continuous CoreLocation wrapper feeding the live-location heartbeat.
+/// Unlike `OneShotLocator` (picker's initial fix) this keeps updating while
+/// a share is active, and stops the moment the share ends so we never hold
+/// the GPS on. `coordinate` is read on the main actor from the VM loop.
+final class LiveLocator: NSObject, CLLocationManagerDelegate {
+    private(set) var coordinate: CLLocationCoordinate2D?
+    private let manager = CLLocationManager()
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = 10
+    }
+
+    func start() {
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        }
+        manager.startUpdatingLocation()
+    }
+
+    func stop() { manager.stopUpdatingLocation() }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        coordinate = locations.last?.coordinate
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let s = manager.authorizationStatus
+        if s == .authorizedWhenInUse || s == .authorizedAlways {
+            manager.startUpdatingLocation()
+        }
     }
 }

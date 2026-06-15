@@ -1,22 +1,21 @@
 import SwiftUI
-import PhotosUI
 
 /// Telegram-exact chat composer. Mirrors `components/chat/InlineComposer`
 /// + `ComposerIcons` + the hold-to-talk mic from the RN conversation
 /// screen.
 ///
 /// Layout, left→right:
-///   • paperclip (attach photo)
-///   • rounded pill text field that grows with lines + an emoji button
-///     pinned inside its right edge
+///   • emoji + paperclip pinned inside the rounded pill's edges; the
+///     paperclip opens the Telegram-style attachment panel (photo/video,
+///     file, location, live location, contact, circle)
 ///   • a circle-video button (only while the field is empty)
 ///   • a right action button that MORPHS mic ⇄ paper-plane:
 ///       – empty field → mic; press-and-hold records voice, release sends,
 ///         slide left to cancel, slide up to LOCK for hands-free
-///       – non-empty field → paper-plane send
+///       – non-empty field → paper-plane send (light haptic on tap)
 ///
 /// All recording UX lives here so `ConversationView` only wires the
-/// callbacks (send text / voice / open circle recorder).
+/// callbacks (send text / voice / open circle recorder / open attachments).
 struct ChatComposer: View {
     @Binding var draft: String
     let editing: Bool
@@ -24,12 +23,11 @@ struct ChatComposer: View {
     let onTyping: () -> Void
     let onSendVoice: (_ data: Data, _ localURL: URL, _ duration: Int) -> Void
     let onOpenCircle: () -> Void
-    let onPickPhoto: (PhotosPickerItem) -> Void
-    let onPickFile: () -> Void
+    /// Open the Telegram-style attachment panel (paperclip tap).
+    let onOpenAttachments: () -> Void
     let onEmoji: (String) -> Void
 
     @StateObject private var voice = VoiceRecorder()
-    @State private var photoItem: PhotosPickerItem?
     /// Telegram-style INLINE emoji keyboard: when true a ~280pt emoji grid
     /// swaps in BELOW the composer in place of the system keyboard. Tapping
     /// the smile toggles it; tapping the abc button or the text field
@@ -85,9 +83,6 @@ struct ChatComposer: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: voice.isRecording)
         .animation(.snappy(duration: 0.18), value: hasText)
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: showEmojiPanel)
-        .onChange(of: photoItem) { _, item in
-            if let item { onPickPhoto(item); photoItem = nil }
-        }
         // Bringing the system keyboard up (tapping the field) must dismiss
         // the emoji panel so the two never fight for the bottom slot.
         .onChange(of: fieldFocused) { _, focused in
@@ -170,13 +165,15 @@ struct ChatComposer: View {
         }
     }
 
+    /// Paperclip → opens the Telegram-style attachment panel (photo/video,
+    /// file, location, live location, contact, circle). A light haptic on
+    /// tap so the panel entrance feels tactile.
     private var attachButton: some View {
-        Menu {
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                Label("Фото", systemImage: "photo")
-            }
-            Button { onPickFile() } label: { Label("Файл", systemImage: "doc") }
-            Button { onOpenCircle() } label: { Label("Кружок", systemImage: "video.circle") }
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            fieldFocused = false
+            showEmojiPanel = false
+            onOpenAttachments()
         } label: {
             Image(systemName: "paperclip")
                 .font(.system(size: 21))
@@ -184,6 +181,7 @@ struct ChatComposer: View {
                 .frame(width: 34, height: 38)
                 .rotationEffect(.degrees(-45))
         }
+        .buttonStyle(.plain)
     }
 
     private var circleButton: some View {
@@ -202,7 +200,12 @@ struct ChatComposer: View {
     @ViewBuilder
     private var actionButton: some View {
         if hasText {
-            Button { onSendText() } label: {
+            Button {
+                // Telegram-fast send: a crisp haptic the instant the plane
+                // is tapped, in lockstep with the optimistic bubble pop-in.
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onSendText()
+            } label: {
                 ZStack {
                     Circle().fill(Color.pink).frame(width: 40, height: 40)
                     Image(systemName: "arrow.up")
@@ -211,6 +214,8 @@ struct ChatComposer: View {
                 }
             }
             .buttonStyle(.plain)
+            // mic ⇄ plane morph: the send circle scales+fades in as the mic
+            // leaves, animated by the parent's `.animation(value: hasText)`.
             .transition(.scale.combined(with: .opacity))
         } else {
             micButton

@@ -363,18 +363,32 @@ struct Message: Codable, Identifiable, Equatable {
 // MARK: - Message derived helpers
 
 extension Message {
-    enum Kind { case text, image, voice, circle, file, location, sticker, system, adoption }
+    enum Kind { case text, image, video, voice, circle, file, location, sticker, system, adoption }
 
-    /// Mirrors the RN discriminator order.
+    /// Mirrors the RN discriminator order. A video rides the generic
+    /// `attachment` field (the backend has no video field), so an attachment
+    /// whose extension/mime sniffs as video renders as an inline video bubble
+    /// distinct from the round circle.
     var kind: Kind {
         if isSystem == true || adoptionAgreement != nil || adoptionRequest != nil { return .adoption }
         if sticker != nil { return .sticker }
         if circleVideoUrl != nil { return .circle }
         if voiceUrl != nil { return .voice }
         if displayImageURLString != nil { return .image }
-        if attachmentUrl != nil { return .file }
+        if attachmentUrl != nil { return isVideoAttachment ? .video : .file }
         if locationLat != nil { return .location }
         return .text
+    }
+
+    /// True when the attachment looks like a playable video (by extension on
+    /// the URL or the attachment name) — mirrors RN `isVideoAttachment`.
+    var isVideoAttachment: Bool {
+        let exts: Set<String> = ["mp4", "m4v", "mov", "webm", "avi", "mkv", "3gp"]
+        if let name = attachmentName,
+           exts.contains((name as NSString).pathExtension.lowercased()) { return true }
+        if let url = attachmentURL,
+           exts.contains(url.pathExtension.lowercased()) { return true }
+        return false
     }
 
     /// Uploaded photo first, then the legacy external URL.
@@ -401,6 +415,7 @@ extension Message {
         switch kind {
         case .sticker:  return "🐾 Стикер"
         case .image:    return text.isEmpty ? "📷 Фото" : text
+        case .video:    return text.isEmpty ? "📹 Видео" : text
         case .voice:    return "🎙 Голосовое сообщение"
         case .circle:   return "🎥 Кружок"
         case .file:     return "📎 " + (attachmentName ?? "Файл")

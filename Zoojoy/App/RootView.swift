@@ -91,7 +91,7 @@ struct AuthGateView: View {
 struct SignedInView: View {
     let user: User
     /// Injected app-wide so every screen reached from any tab — including
-    /// the «Ещё» menu's sheets — has ProfileStore in its environment.
+    /// the «Ещё» menu's pushed sections — has ProfileStore in its environment.
     /// Without this, opening Settings/Support from the menu crashed with
     /// "No ObservableObject of type ProfileStore found".
     @StateObject private var profileStore = ProfileStore()
@@ -139,15 +139,26 @@ private extension View {
     }
 }
 
-/// The "Ещё" hub. Rows open each section as a sheet (swipe-to-dismiss),
-/// which keeps every section's own NavigationStack intact without
-/// nesting navigation containers.
+/// The "Ещё" hub. Rows push each section onto this menu's own
+/// NavigationStack, so sections slide in from the right (a normal
+/// navigation push) instead of rising from the bottom like a sheet.
+///
+/// Single nav bar + working back is the tricky part: most section views
+/// own their OWN NavigationStack (and we may not edit them). Pushing such
+/// a view naively would double-nest two bars. So we route by whether the
+/// destination self-stacks:
+///   • self-stacking views are pushed with this menu's pushed bar hidden,
+///     so the view's own inner bar is the single visible bar (keeping its
+///     real title + toolbar). Back is restored with an overlaid chevron
+///     plus the still-active interactive edge-swipe.
+///   • bare views (no inner stack) are pushed normally, letting this menu's
+///     stack supply the one bar (title from the view + a system back).
 struct MoreMenuView: View {
     let isStaff: Bool
-    @State private var route: MoreRoute?
+    @State private var path: [MoreRoute] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack {
                 GlassBackdrop()
                 List {
@@ -170,17 +181,14 @@ struct MoreMenuView: View {
                 .glassListChrome()
             }
             .navigationTitle("Ещё")
-            .sheet(item: $route) { r in
-                r.destination
-                    .presentationDragIndicator(.visible)
+            .navigationDestination(for: MoreRoute.self) { r in
+                MoreSectionHost(route: r)
             }
         }
     }
 
     private func row(_ route: MoreRoute) -> some View {
-        Button {
-            self.route = route
-        } label: {
+        NavigationLink(value: route) {
             Label(route.title, systemImage: route.icon)
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -196,7 +204,50 @@ struct MoreMenuView: View {
     }
 }
 
-enum MoreRoute: String, Identifiable {
+/// Hosts a pushed «Ещё» section so the result is a single nav bar with a
+/// working back affordance and a right-slide push — regardless of whether
+/// the section view brings its own NavigationStack.
+private struct MoreSectionHost: View {
+    let route: MoreRoute
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if route.ownsNavigationStack {
+            // The section already renders its own NavigationStack + bar.
+            // Hide THIS push's bar so only the section's inner bar shows
+            // (one bar). The outer stack's swipe-back stays live; add a
+            // visible back chevron that pops this push.
+            route.destination
+                .toolbar(.hidden, for: .navigationBar)
+                .overlay(alignment: .topLeading) { backChevron }
+        } else {
+            // Bare section (no inner stack): let this push's bar be the one
+            // bar. Its `.navigationTitle` surfaces here and the system adds
+            // a back button automatically.
+            route.destination
+        }
+    }
+
+    /// Compact glass back control for self-stacking sections whose inner
+    /// bar has no back button of its own. Sits above the inner bar's
+    /// leading edge and pops the outer push.
+    private var backChevron: some View {
+        Button(action: { dismiss() }) {
+            Image(systemName: "chevron.backward")
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .frame(width: 38, height: 38)
+                .glassRow(cornerRadius: 19)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 8)
+        .padding(.top, 4)
+        .accessibilityLabel("Назад")
+    }
+}
+
+enum MoreRoute: String, Identifiable, Hashable {
     case shelters, lostPets, volunteer, curators, channels
     case shop, sellers, sellerDashboard
     case directory, articles, clinics, contacts
@@ -204,6 +255,18 @@ enum MoreRoute: String, Identifiable {
     case admin
 
     var id: String { rawValue }
+
+    /// Whether this section's destination view supplies its OWN
+    /// NavigationStack (and therefore its own visible nav bar). Used by
+    /// `MoreSectionHost` to avoid double-nesting two bars: self-stacking
+    /// views are pushed with the outer push bar hidden; the four bare
+    /// views (Settings/Saved/Paws/SellerDashboard) ride the outer bar.
+    var ownsNavigationStack: Bool {
+        switch self {
+        case .settings, .saved, .paws, .sellerDashboard: return false
+        default: return true
+        }
+    }
 
     var title: String {
         switch self {

@@ -131,25 +131,18 @@ struct DirectoryEntryView: View {
 
     private func cover(_ entry: DirectoryDetail) -> some View {
         ZStack(alignment: .top) {
-            if let url = URL(string: entry.coverUrl), !entry.coverUrl.isEmpty {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: dirCoverHeight)
-                            .clipped()
-                    } else {
-                        coralGradient
+            coralGradient
+                .overlay {
+                    if let url = URL(string: entry.coverUrl), !entry.coverUrl.isEmpty {
+                        AsyncImage(url: url) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFill()
+                            } else {
+                                coralGradient
+                            }
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: dirCoverHeight)
-                .clipped()
-            } else {
-                coralGradient.frame(maxWidth: .infinity).frame(height: dirCoverHeight)
-            }
             LinearGradient(colors: [.black.opacity(0.45), .clear],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 90)

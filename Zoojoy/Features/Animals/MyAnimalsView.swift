@@ -41,7 +41,7 @@ struct MyAnimalsView: View {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.animals.isEmpty {
                     ContentUnavailableView {
-                        Label("Объявлений пока нет", systemImage: "square.stack.3d.up")
+                        Label("У вас пока нет объявлений", systemImage: "square.stack.3d.up")
                     } description: {
                         Text("Опубликуйте питомца, и потенциальные хозяева увидят его в каталоге.")
                     } actions: {
@@ -70,6 +70,6 @@ struct MyAnimalsView: View {
                 NewAnimalView()
             }
         }
-        .task { if model.animals.isEmpty { await model.load() } }
+        .task { await model.load() }
     }
 }

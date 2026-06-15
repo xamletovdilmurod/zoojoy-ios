@@ -34,23 +34,22 @@ struct DirLogo: View {
     var body: some View {
         Group {
             if let url, let parsed = URL(string: url), !url.isEmpty {
-                AsyncImage(url: parsed) { phase in
-                    if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: size, height: size)
-                            .clipped()
-                    } else {
-                        placeholder
+                Color.dirCoral.opacity(0.14)
+                    .overlay {
+                        AsyncImage(url: parsed) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFill()
+                            } else {
+                                placeholder
+                            }
+                        }
                     }
-                }
-                .frame(width: size, height: size)
             } else {
                 placeholder
             }
         }
         .frame(width: size, height: size)
+        .clipped()
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
     }
 

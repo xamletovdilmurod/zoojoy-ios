@@ -435,11 +435,13 @@ private struct BackdropClearColor: UIViewRepresentable {
 
 // MARK: - Circle recorder
 
-/// Front-camera round video recorder, Telegram-style. Records ≤60s to an
-/// mp4, then a separate Send tap uploads via `ChatAPI.sendCircleVideo`.
-/// Audio is captured in the same session (a native AVCaptureMovieFileOutput
-/// doesn't hit the vision-camera iOS-26 Fig-queue abort, so mic + video
-/// stay in one file).
+/// Front-camera round video recorder, Telegram-style. Records ≤60s, with
+/// mid-record camera flips splitting the take into ordered SEGMENTS; the
+/// Send tap hands the segments to the VM, which streams them in CHUNKS
+/// (`circleSegmentUpload` per segment → `circleFinalize` to concat + mux
+/// server-side). Audio is captured in the same session (a native
+/// AVCaptureMovieFileOutput doesn't hit the vision-camera iOS-26 Fig-queue
+/// abort, so mic + video stay in each segment file).
 ///
 /// Layout (mirrors `components/chat/CircleRecorderUI.tsx`):
 ///   round preview with a pulsing halo while recording + a timer pill
@@ -447,11 +449,14 @@ private struct BackdropClearColor: UIViewRepresentable {
 ///   Cancel (✕) · Record/Send (●→↑) · Flip (⟳).
 struct CircleRecorderView: View {
     let conversationId: Int
-    /// Hands the just-recorded clip back to the caller (the VM) which does
-    /// the OPTIMISTIC insert + upload — so the round shows instantly with a
-    /// filling ring instead of blocking here behind a spinner. `nil` means
-    /// the user cancelled / recording failed (nothing to send).
-    let onRecorded: (_ localURL: URL?, _ duration: Int) -> Void
+    /// Hands the just-recorded segment(s) back to the caller (the VM) which
+    /// does the OPTIMISTIC insert + CHUNKED upload — so the round shows
+    /// instantly with a filling ring instead of blocking here behind a
+    /// spinner. `segments` is the ordered per-lens clip list (one entry for a
+    /// single take, more across mid-record flips); `previewURL` is the first
+    /// segment shown in the optimistic bubble. Empty segments means the user
+    /// cancelled / recording failed (nothing to send).
+    let onRecordedSegments: (_ segments: [URL], _ previewURL: URL?, _ duration: Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = CircleCameraController()
@@ -460,6 +465,11 @@ struct CircleRecorderView: View {
     @State private var timer: Timer?
     @State private var recordedURL: URL?
     @State private var halo = false
+    /// Accumulated per-lens segments — one entry per camera-flip during a
+    /// single recording. Streamed up in chunks via `circleSegmentUpload` so
+    /// the round uploads progressively (Telegram-exact). A single take has
+    /// exactly one segment.
+    @State private var segments: [URL] = []
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
 
@@ -552,7 +562,7 @@ struct CircleRecorderView: View {
             .disabled(uploading || (!camera.available && !hasClip))
 
             controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) {
-                camera.flip()
+                flipAction()
             }
             // Flip stays live WHILE recording (Telegram-exact) — only the
             // post-record review state (a clip captured, awaiting send) and
@@ -586,6 +596,7 @@ struct CircleRecorderView: View {
     private func startRecording() {
         elapsed = 0
         recordedURL = nil
+        segments = []
         camera.startRecording()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             elapsed += 1
@@ -593,22 +604,44 @@ struct CircleRecorderView: View {
         }
     }
 
-    private func stopRecording() {
-        timer?.invalidate(); timer = nil
+    /// Flip during a recording closes the current segment file and starts a
+    /// fresh one on the new lens — WITHOUT tearing the capture session down
+    /// (the iOS-26 Fig-queue abort rule). The closed segment is appended so
+    /// `send` streams them in chunks. Flip while idle just swaps the lens.
+    private func flipAction() {
+        guard camera.isRecording else { camera.flip(); return }
+        // Close the current segment, then flip + reopen a new segment.
         camera.stopRecording { url in
-            recordedURL = url
-            if url == nil { onRecorded(nil, 0); dismiss() }
+            if let url { segments.append(url) }
+            camera.flip()
+            // Reopen on the next runloop tick so the session has committed
+            // the input swap before the new file output starts.
+            DispatchQueue.main.async {
+                if camera.isRecording == false { camera.startRecording() }
+            }
         }
     }
 
-    /// Send tap: hand the recorded clip + duration to the caller and close
-    /// immediately. The VM inserts the optimistic round (with this local
-    /// file) and runs the upload with a live progress ring — so the user
-    /// sees their circle in the thread the instant they tap, never waits
-    /// here behind a spinner.
+    private func stopRecording() {
+        timer?.invalidate(); timer = nil
+        camera.stopRecording { url in
+            if let url { segments.append(url) }
+            // The preview round shows the FIRST segment's footage. If the
+            // whole capture failed (no segments), bail out.
+            recordedURL = segments.first
+            if segments.isEmpty { onRecorded(nil, 0); dismiss() }
+        }
+    }
+
+    /// Send tap: hand the recorded segments + duration to the caller and
+    /// close immediately. The VM inserts the optimistic round (with the first
+    /// segment's local file as the preview) and streams every segment in
+    /// chunks with a live progress ring — so the user sees their circle in
+    /// the thread the instant they tap, never waiting here behind a spinner.
     private func send() {
-        let url = recordedURL
-        onRecorded(url, elapsed)
+        let segs = segments
+        let preview = recordedURL ?? segs.first
+        onRecordedSegments(segs, preview, elapsed)
         dismiss()
     }
 }

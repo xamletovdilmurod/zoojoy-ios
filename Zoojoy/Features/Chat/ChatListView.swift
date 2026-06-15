@@ -172,26 +172,38 @@ final class ChatListViewModel: ObservableObject {
     }
 }
 
-/// Identifiable wrapper so a bare conversation id can drive a
-/// `.fullScreenCover(item:)` (Saved Messages / a freshly-created group,
-/// where we hold only the id and not a seed `Conversation`).
-private struct ConversationIdBox: Identifiable, Equatable { let id: Int }
+/// A pushed conversation route. Carries either a seed `Conversation` (when
+/// opened from a row — so the header paints instantly) or a bare id (Saved
+/// Messages / a freshly-created group, where we only hold the id). Hashable
+/// by id so it drives a `NavigationStack` path.
+enum ChatRoute: Hashable {
+    case conversation(Conversation)
+    case conversationId(Int)
+
+    var id: Int {
+        switch self {
+        case let .conversation(c): return c.id
+        case let .conversationId(i): return i
+        }
+    }
+
+    static func == (lhs: ChatRoute, rhs: ChatRoute) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
 
 struct ChatListView: View {
     @StateObject private var model = ChatListViewModel()
     @EnvironmentObject private var auth: AuthStore
     @State private var showNewGroup = false
 
-    /// The conversation opened as a full-screen cover. Presenting the
-    /// thread as a cover (instead of a NavigationLink push) is what keeps
-    /// the tab bar from vanishing on the list after a pop: a cover sits
-    /// ABOVE the tab bar while open and reliably restores it on dismiss,
-    /// sidestepping the long-standing SwiftUI `.toolbar(.hidden, for:
-    /// .tabBar)` non-restore bug on a pushed destination.
-    @State private var openConversation: Conversation?
-    /// Saved Messages / freshly-created group are addressed only by id (no
-    /// seed Conversation in hand), so they get a parallel id trigger.
-    @State private var openConversationId: ConversationIdBox?
+    /// Telegram-exact navigation: the conversation is PUSHED onto this path
+    /// so it slides in from the RIGHT (free interactive edge-swipe back), and
+    /// the tab bar is controlled at the LIST level by path depth — see the
+    /// `.toolbar(... for: .tabBar)` below. When `path` becomes non-empty the
+    /// bar hides; when a chat is popped (path empty) it DETERMINISTICALLY
+    /// restores, which is the reliable fix for the recurring
+    /// "tab bar doesn't come back" bug — without resorting to a cover.
+    @State private var path: [ChatRoute] = []
 
     /// The signed-in user's id — used to render a read-receipt mark on a
     /// row whose last message is mine (matching the RN list).
@@ -201,7 +213,7 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .navigationTitle("Сообщения")
                 .navigationBarTitleDisplayMode(.large)
@@ -212,26 +224,26 @@ struct ChatListView: View {
                         }
                     }
                 }
+                .navigationDestination(for: ChatRoute.self) { route in
+                    switch route {
+                    case let .conversation(convo):
+                        ConversationView(conversationId: convo.id, seed: convo)
+                    case let .conversationId(id):
+                        ConversationView(conversationId: id)
+                    }
+                }
+                // Drive the tab bar from the list's path depth: hide it the
+                // moment a chat is pushed, show it again the moment we pop
+                // back to the list. Applied at the list root (not on the
+                // pushed view) so SwiftUI restores it reliably on pop.
+                .toolbar(path.isEmpty ? .visible : .hidden, for: .tabBar)
+                .animation(.default, value: path.isEmpty)
                 .sheet(isPresented: $showNewGroup) {
                     NewGroupView { newId in
                         showNewGroup = false
-                        openConversationId = ConversationIdBox(id: newId)
+                        path.append(.conversationId(newId))
                     }
                 }
-        }
-        // Present the thread ABOVE the tab bar as a cover, each wrapped in
-        // its OWN NavigationStack so the in-thread title/toolbar still work.
-        // Dismissing the cover restores the tab bar reliably — the fix for
-        // the recurring "menu disappears on the list" bug.
-        .fullScreenCover(item: $openConversation) { convo in
-            NavigationStack {
-                ConversationView(conversationId: convo.id, seed: convo, presentedAsCover: true)
-            }
-        }
-        .fullScreenCover(item: $openConversationId) { box in
-            NavigationStack {
-                ConversationView(conversationId: box.id, presentedAsCover: true)
-            }
         }
         .task {
             await model.load()
@@ -266,7 +278,7 @@ struct ChatListView: View {
 
                 if model.tab == .all {
                     Button {
-                        Task { if let id = await model.openSavedMessages() { openConversationId = ConversationIdBox(id: id) } }
+                        Task { if let id = await model.openSavedMessages() { path.append(.conversationId(id)) } }
                     } label: {
                         SavedMessagesRow()
                     }
@@ -275,7 +287,7 @@ struct ChatListView: View {
 
                 ForEach(model.filtered) { convo in
                     Button {
-                        openConversation = convo
+                        path.append(.conversation(convo))
                     } label: {
                         ConversationRow(conversation: convo,
                                         pinned: model.isPinned(convo),

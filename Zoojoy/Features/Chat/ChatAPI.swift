@@ -113,6 +113,26 @@ enum ChatAPI {
                                     fields: fields, files: [file], onProgress: onProgress)
     }
 
+    /// `POST .../messages/` with a video sent on the `attachment` part. The
+    /// Zoojoy backend has no dedicated `video` field — videos ride the
+    /// generic attachment field (matching the RN `sendMessageWithFiles`
+    /// video path), and the bubble renders inline by sniffing the file
+    /// extension / mime. `onProgress` drives the optimistic bubble's ring.
+    static func sendVideo(_ conversationId: Int,
+                          videoData: Data,
+                          filename: String = "video.mp4",
+                          mime: String = "video/mp4",
+                          text: String? = nil,
+                          replyTo: Int? = nil,
+                          onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
+        var fields: [String: String] = [:]
+        if let text, !text.isEmpty { fields["text"] = text }
+        if let replyTo { fields["reply_to"] = String(replyTo) }
+        let file = APIClient.MultipartFile(field: "attachment", filename: filename, mime: mime, data: videoData)
+        return try await api.upload("chat/conversations/\(conversationId)/messages/",
+                                    fields: fields, files: [file], onProgress: onProgress)
+    }
+
     /// `POST .../messages/` with a `voice` part. `duration` in seconds.
     static func sendVoice(_ conversationId: Int,
                           audioData: Data,
@@ -144,20 +164,24 @@ enum ChatAPI {
 
     // MARK: - Circle: upload-during-record (segment → finalize)
 
-    /// `POST .../circle-segments/` — one segment per camera-flip.
+    /// `POST .../circle-segments/` — one segment per camera-flip. The
+    /// segments stream up progressively while/after recording; the server
+    /// concats + muxes them at `circleFinalize`. `onProgress` reports this
+    /// segment's bytes-sent fraction so the caller can fill the round's ring.
     @discardableResult
     static func circleSegmentUpload(_ conversationId: Int,
                                     segmentData: Data,
                                     groupToken: String,
                                     index: Int,
-                                    kind: String? = nil) async throws -> EmptyResponse {
+                                    kind: String? = nil,
+                                    onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> EmptyResponse {
         var fields = ["group_token": groupToken, "index": String(index)]
         let mime = kind == "audio" ? "audio/m4a" : "video/mp4"
         let name = kind == "audio" ? "audio-\(index).m4a" : "circle-\(index).mp4"
         if let kind { fields["kind"] = kind }
         let file = APIClient.MultipartFile(field: "segment_file", filename: name, mime: mime, data: segmentData)
         return try await api.upload("chat/conversations/\(conversationId)/circle-segments/",
-                                    fields: fields, files: [file])
+                                    fields: fields, files: [file], onProgress: onProgress)
     }
 
     private struct CircleFinalizeBody: Encodable {

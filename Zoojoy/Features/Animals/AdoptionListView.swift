@@ -7,8 +7,18 @@ final class AdoptionListViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
 
+    /// Live requests still in motion — surfaced first, sorted by recency.
+    /// We no longer drop `signed`/`revoked`/`cancelled`: a finished request
+    /// is still part of "мои заявки" and hiding it made the screen look
+    /// broken for users whose only request had already closed.
     var openRequests: [AdoptionRequest] {
-        requests.filter { [.pending, .approved, .declined].contains($0.status) }
+        requests.filter { [.pending, .approved, .declined, .underReview, .infoRequired].contains($0.status) }
+    }
+
+    /// Closed-out requests (signed / revoked / cancelled) — shown in a
+    /// separate, lower "История заявок" section so they're never lost.
+    var closedRequests: [AdoptionRequest] {
+        requests.filter { [.signed, .revoked, .cancelled].contains($0.status) }
     }
 
     private let dealsKey = "adoption.deals"
@@ -53,10 +63,10 @@ struct AdoptionListView: View {
                     ScrollView { SkeletonList(count: 6, style: .card) }
                 } else if let error = model.error, model.deals.isEmpty && model.requests.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
-                } else if model.deals.isEmpty && model.openRequests.isEmpty {
+                } else if model.deals.isEmpty && model.requests.isEmpty {
                     ContentUnavailableView(
-                        "Сделок пока нет", systemImage: "heart",
-                        description: Text("Когда вы отдадите или примете питомца, сделка появится здесь.")
+                        "Заявок пока нет", systemImage: "heart",
+                        description: Text("Когда вы подадите заявку на усыновление или отдадите питомца, она появится здесь.")
                     )
                 } else {
                     List {
@@ -82,13 +92,24 @@ struct AdoptionListView: View {
                                 }
                             }
                         }
+                        if !model.closedRequests.isEmpty {
+                            Section("История заявок") {
+                                ForEach(model.closedRequests) { req in
+                                    NavigationLink {
+                                        AdoptionRequestView(requestId: req.id)
+                                    } label: {
+                                        RequestRow(req: req, mine: myId == req.requester.id)
+                                    }
+                                }
+                            }
+                        }
                     }
                     .refreshable { await model.load() }
                 }
             }
             .navigationTitle("Передачи питомцев")
         }
-        .task { if model.deals.isEmpty && model.requests.isEmpty { await model.load() } }
+        .task { await model.load() }
     }
 }
 

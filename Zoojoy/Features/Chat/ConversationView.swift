@@ -20,6 +20,14 @@ struct ConversationView: View {
     @State private var profileLink: ProfileLink?
     @State private var showGroupMembers = false
     @State private var showFileImporter = false
+    // Attachment-panel state.
+    @State private var showAttachPanel = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var showLocationPicker = false
+    /// When true the location picker opens primed for a LIVE share.
+    @State private var locationPickerLive = false
+    @State private var showContactPicker = false
     /// Live height of the scrolling viewport — used to decide when the
     /// newest message has scrolled off the bottom (drives the scroll-to-
     /// bottom button + the "don't yank me back" auto-scroll guard).
@@ -31,16 +39,9 @@ struct ConversationView: View {
     /// (name + avatar) renders with zero blank frame on open.
     private let seed: Conversation?
 
-    /// True when this thread is presented as a full-screen cover (from the
-    /// chat list) rather than pushed onto an existing stack. Drives a
-    /// leading back-chevron that dismisses the cover — the cover model is
-    /// what keeps the chat-list tab bar from disappearing after a pop.
-    private let presentedAsCover: Bool
-
-    init(conversationId: Int, seed: Conversation? = nil, presentedAsCover: Bool = false) {
+    init(conversationId: Int, seed: Conversation? = nil) {
         _model = StateObject(wrappedValue: ConversationViewModel(conversationId: conversationId))
         self.seed = seed
-        self.presentedAsCover = presentedAsCover
     }
 
     /// Typed navigation value for the 1:1 header tap (avoids colliding with
@@ -59,15 +60,11 @@ struct ConversationView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        // Pushed onto the chat-list stack: the system supplies the leading
+        // back chevron + interactive edge-swipe-back for free (Telegram-
+        // exact right-slide nav). The tab bar is hidden by the LIST via
+        // path depth, so this view sets nothing about the tab bar.
         .toolbar {
-            if presentedAsCover {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.backward")
-                            .font(.body.weight(.semibold))
-                    }
-                }
-            }
             ToolbarItem(placement: .principal) { header }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -107,21 +104,61 @@ struct ConversationView: View {
             Text("Его больше не увидишь ни ты, ни собеседник.")
         }
         .sheet(isPresented: $showCircleRecorder) {
-            CircleRecorderView(conversationId: model.conversationId) { localURL, duration in
+            CircleRecorderView(conversationId: model.conversationId) { segments, previewURL, duration in
                 // Insert the optimistic round FIRST (synchronously, off the
-                // local file) so the bubble is already in the thread before
-                // the recorder sheet even starts dismissing — the round
-                // appears the instant the recorder closes, never gated by
-                // the sheet teardown. Upload runs afterward in sendCircle.
-                if let localURL { model.sendCircle(localURL: localURL, duration: duration) }
+                // first local segment) so the bubble is already in the thread
+                // before the recorder sheet even starts dismissing — the
+                // round appears the instant the recorder closes, never gated
+                // by the sheet teardown. The chunked upload runs afterward in
+                // sendCircle (segment → finalize).
+                if let previewURL, !segments.isEmpty {
+                    model.sendCircle(segments: segments, previewURL: previewURL, duration: duration)
+                }
                 showCircleRecorder = false
             }
         }
         .sheet(isPresented: $showGroupMembers) {
             groupMembersSheet
         }
+        // Telegram-style attachment panel (paperclip → glass tile grid).
+        .sheet(isPresented: $showAttachPanel) {
+            AttachmentPanel { handleAttach($0) }
+        }
+        // «Фото/Видео» — system picker for images + videos.
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem,
+                      matching: .any(of: [.images, .videos]))
+        .onChange(of: photoItem) { _, item in
+            if let item { handlePickedMedia(item); photoItem = nil }
+        }
+        // «Геопозиция» / «Трансляция» — in-app MapKit picker. Opening it
+        // from «Трансляция» pre-arms a 15-min live share.
+        .sheet(isPresented: $showLocationPicker) {
+            LocationPickerView(initialLiveMinutes: locationPickerLive ? 15 : 0) { lat, lon, label, liveMinutes in
+                model.sendLocation(lat: lat, lon: lon, label: label, liveMinutes: liveMinutes)
+            }
+        }
+        // «Контакт» — system contact picker → contact card message.
+        .sheet(isPresented: $showContactPicker) {
+            ContactPicker { card in model.sendContact(card: card) }
+        }
         .navigationDestination(item: $profileLink) { link in
             UserProfileView(username: link.username)
+        }
+    }
+
+    /// Route an attachment-panel choice to its picker / send path. A short
+    /// hop lets the panel finish dismissing before the next sheet opens (two
+    /// sheets can't present in the same runloop tick).
+    private func handleAttach(_ option: AttachOption) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            switch option {
+            case .photoVideo:   showPhotoPicker = true
+            case .file:         showFileImporter = true
+            case .location:     locationPickerLive = false; showLocationPicker = true
+            case .liveLocation: locationPickerLive = true;  showLocationPicker = true
+            case .contact:      showContactPicker = true
+            case .circle:       showCircleRecorder = true
+            }
         }
     }
 
@@ -184,8 +221,17 @@ struct ConversationView: View {
                         ForEach(section.messages) { msg in
                             messageRow(msg)
                                 .id(msg.stableKey)
+                                // Telegram-like bubble pop-in: a new (mine,
+                                // optimistic) row springs up from a touch
+                                // below + slightly small as it lands.
+                                .transition(.asymmetric(
+                                    insertion: .move(edge: model.isMine(msg) ? .trailing : .leading)
+                                        .combined(with: .opacity)
+                                        .combined(with: .scale(scale: 0.92)),
+                                    removal: .opacity))
                         }
                     }
+                    .animation(.spring(response: 0.34, dampingFraction: 0.82), value: model.messages.count)
                     Color.clear.frame(height: 1).id(bottomAnchor)
                         .background(
                             GeometryReader { geo in
@@ -288,7 +334,8 @@ struct ConversationView: View {
             onReply: { model.replyTarget = msg },
             onEdit: { model.beginEdit(msg) },
             onDelete: { deleteCandidate = msg },
-            onRetry: { model.retry(msg) }
+            onRetry: { model.retry(msg) },
+            onStopLive: model.liveLocationMessageId == msg.id ? { model.stopLiveLocation() } : nil
         )
         .background {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -575,8 +622,7 @@ struct ConversationView: View {
                     model.sendVoice(data: data, localURL: url, duration: secs)
                 },
                 onOpenCircle: { showCircleRecorder = true },
-                onPickPhoto: { handlePhoto($0) },
-                onPickFile: { showFileImporter = true },
+                onOpenAttachments: { showAttachPanel = true },
                 onEmoji: { model.draft += $0 }
             )
         }
@@ -597,16 +643,26 @@ struct ConversationView: View {
         .background(Color(.secondarySystemBackground))
     }
 
-    // MARK: - Photo / file handling
+    // MARK: - Photo / video / file handling
 
-    private func handlePhoto(_ item: PhotosPickerItem) {
+    /// A picked PhotosPicker item is either an image or a video. Sniff the
+    /// supplied content types: a movie/video type routes to the inline-video
+    /// send (plays with AVPlayer), everything else is treated as a photo.
+    private func handlePickedMedia(_ item: PhotosPickerItem) {
+        let isVideo = item.supportedContentTypes.contains {
+            $0.conforms(to: .movie) || $0.conforms(to: .video)
+        }
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-            // Persist to a temp file so the optimistic bubble can show it.
+            let ext = isVideo ? "mp4" : "jpg"
             let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString + ".jpg")
+                .appendingPathComponent(UUID().uuidString + "." + ext)
             try? data.write(to: url)
-            model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
+            if isVideo {
+                model.sendVideo(data: data, localURL: url, filename: "video.mp4", mime: "video/mp4")
+            } else {
+                model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
+            }
         }
     }
 
