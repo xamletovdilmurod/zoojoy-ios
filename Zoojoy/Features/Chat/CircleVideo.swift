@@ -40,18 +40,12 @@ enum CirclePoster {
         mem.object(forKey: fileURL.path as NSString)
     }
 
-    /// Stable disk-cache slot for the poster, keyed by the SERVER url's stable
-    /// id (same key family as `ChatMediaCache`) so it survives the rotating
-    /// signed-token suffix. Falls back to the local path when there is no
-    /// server url (a local-only optimistic clip).
-    private static func diskURL(fileURL: URL, serverURL: URL?) -> URL {
-        let key: String
-        if let serverURL, !serverURL.isFileURL {
-            key = ChatMediaCache.stableKey(serverURL)
-        } else {
-            key = fileURL.path
-        }
-        return dir.appendingPathComponent("\(hash(key)).jpg")
+    /// On-disk JPEG slot for the poster, keyed by an already-computed STABLE
+    /// id string (the caller passes `ChatMediaCache.stableKey(serverURL)` — the
+    /// same inner-path key the video slot uses, so it survives the rotating
+    /// signed token).
+    private static func diskURL(forKey key: String) -> URL {
+        dir.appendingPathComponent("\(hash(key)).jpg")
     }
 
     private static func hash(_ s: String) -> String {
@@ -60,18 +54,52 @@ enum CirclePoster {
         return String(format: "%08x", UInt32(bitPattern: h))
     }
 
+    /// SYNCHRONOUS disk read of the poster by its stable key, so a re-enter
+    /// can paint the still frame on the very first body pass — independent of
+    /// the video file, which on a cache miss has to re-download. This is the
+    /// core of the "blank-then-redownload-then-poster" fix: the poster lives
+    /// in its own tiny JPEG slot keyed by the server url's stable id, so it's
+    /// on screen instantly while the ~6MB clip downloads in the background.
+    /// Promotes the hit into the in-memory cache (under the key itself) so a
+    /// further re-mount this session is free.
+    static func diskCached(forKey key: String) -> UIImage? {
+        if let img = mem.object(forKey: key as NSString) { return img }
+        let url = diskURL(forKey: key)
+        guard let data = try? Data(contentsOf: url), let img = UIImage(data: data) else { return nil }
+        mem.setObject(img, forKey: key as NSString)
+        return img
+    }
+
+    /// Persist a poster JPEG to the stable-keyed disk slot (and the in-memory
+    /// cache), so every later re-enter loads it instantly via `diskCached`.
+    /// Called once a local clip's first frame is decoded AND the server url is
+    /// known (the sender's first view / send path).
+    static func save(_ image: UIImage, forKey key: String) {
+        mem.setObject(image, forKey: key as NSString)
+        let url = diskURL(forKey: key)
+        if let jpeg = image.jpegData(compressionQuality: 0.85) {
+            try? jpeg.write(to: url, options: .atomic)
+        }
+    }
+
     /// Generate (or load) the first-frame poster off the main thread, then
-    /// hand the `UIImage` back on the main actor. Looks in memory, then disk,
-    /// before decoding the clip's frame at time 0 via `AVAssetImageGenerator`.
+    /// hand the `UIImage` back on the main actor. Looks in memory (file path),
+    /// then the stable-keyed disk slot, before decoding the clip's frame at
+    /// time 0 via `AVAssetImageGenerator`. When the server url is known, a
+    /// freshly decoded frame is ALSO persisted to the stable-keyed slot so the
+    /// next re-enter loads it instantly without the video.
     static func poster(fileURL: URL, serverURL: URL?) async -> UIImage? {
         if let cached = mem.object(forKey: fileURL.path as NSString) { return cached }
 
-        let disk = diskURL(fileURL: fileURL, serverURL: serverURL)
+        let stableKey: String? = (serverURL.map { !$0.isFileURL } == true)
+            ? serverURL.map { ChatMediaCache.stableKey($0) } : nil
+        let disk = stableKey.map { diskURL(forKey: $0) }
         let memKey = fileURL.path as NSString
 
         return await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            if let data = try? Data(contentsOf: disk), let img = UIImage(data: data) {
+            if let disk, let data = try? Data(contentsOf: disk), let img = UIImage(data: data) {
                 mem.setObject(img, forKey: memKey)
+                if let stableKey { mem.setObject(img, forKey: stableKey as NSString) }
                 return img
             }
             let asset = AVURLAsset(url: fileURL)
@@ -83,8 +111,13 @@ enum CirclePoster {
             guard let cg = try? gen.copyCGImage(at: time, actualTime: nil) else { return nil }
             let img = UIImage(cgImage: cg)
             mem.setObject(img, forKey: memKey)
-            if let jpeg = img.jpegData(compressionQuality: 0.85) {
-                try? jpeg.write(to: disk, options: .atomic)
+            // Persist the decoded frame to the stable-keyed slot so a later
+            // re-enter paints it instantly, independent of the video file.
+            if let stableKey {
+                mem.setObject(img, forKey: stableKey as NSString)
+                if let jpeg = img.jpegData(compressionQuality: 0.85) {
+                    try? jpeg.write(to: diskURL(forKey: stableKey), options: .atomic)
+                }
             }
             return img
         }.value
@@ -173,6 +206,12 @@ struct CircleVideoBubble: View {
         .onTapGesture { handleTap() }
         .onAppear {
             log.notice("bubble onAppear url=\(url != nil, privacy: .public) local=\(localURL != nil, privacy: .public) phase=\(String(describing: download.phase), privacy: .public)")
+            // FIRST thing, before any download work: paint the still poster
+            // from its OWN stable-keyed disk slot if present. On a re-enter the
+            // ~6MB clip is a cache miss and must re-download — but the poster
+            // does not depend on the video, so it shows INSTANTLY (no blank,
+            // no spinner) while the clip downloads in the background.
+            loadDiskPosterInstantly()
             // If the just-recorded clip is on disk and we already know the
             // server URL, pre-seed the deterministic cache slot NOW so the
             // very first remote bind is an instant hit (no re-download on
@@ -182,6 +221,7 @@ struct CircleVideoBubble: View {
             download.bind(localURL: localURL, remoteURL: url)
         }
         .onChange(of: url) { _, new in
+            loadDiskPosterInstantly(remote: new)
             preCacheLocalIfPossible(remote: new)
             logCacheState(prefix: "url-change")
             download.bind(localURL: localURL, remoteURL: new)
@@ -357,30 +397,77 @@ struct CircleVideoBubble: View {
         }
     }
 
+    /// SYNCHRONOUS instant-paint of the still poster from its own stable-keyed
+    /// disk slot, run first in `onAppear` / `onChange(of:url)`. The poster is
+    /// stored independently of the video, so even when the ~6MB clip is a cache
+    /// miss (must re-download), the first frame shows on the very first body
+    /// pass — no blank round, no spinner, no waiting for the download. If the
+    /// disk poster is absent we leave `poster` alone and fall back to decoding
+    /// from the local/downloaded file in `loadPoster`.
+    private func loadDiskPosterInstantly(remote: URL? = nil) {
+        guard poster == nil else { return }
+        guard let serverURL = remote ?? url, !serverURL.isFileURL else { return }
+        let key = ChatMediaCache.stableKey(serverURL)
+        if let img = CirclePoster.diskCached(forKey: key) {
+            poster = img
+            log.notice("poster disk HIT forKey=\(key, privacy: .public)")
+        } else {
+            log.notice("poster disk MISS forKey=\(key, privacy: .public)")
+        }
+    }
+
     /// Decode the on-disk clip's first-frame still into the resting POSTER.
     /// This replaces the old paused-inline-`AVPlayer` (a bare `AVPlayerLayer`
     /// draws nothing until ready and re-mounts to a black round — the
     /// "circle disappears on re-enter" bug). An in-memory hit paints on the
     /// very first body pass (no spinner flash); otherwise the frame is
     /// generated off the main thread via `CirclePoster`. A live player is
-    /// only ever built by the expanded full-screen player on tap.
+    /// only ever built by the expanded full-screen player on tap. When a
+    /// server url is known the decoded frame is persisted (inside
+    /// `CirclePoster.poster`) to the stable-keyed slot for instant re-enter.
     private func loadPoster(_ fileURL: URL?) async {
         guard let fileURL, fileURL.isFileURL || download.phase == .ready else {
-            poster = nil
+            // No usable file yet (a cache-miss clip is still downloading on
+            // re-enter). Do NOT blank an already-painted instant disk poster —
+            // that would re-introduce the brief black round the fix removes.
+            // Only one last attempt: paint the stable-keyed disk poster now if
+            // nothing is on screen yet.
+            if poster == nil { loadDiskPosterInstantly() }
             return
         }
         // Instant re-mount: a frame already decoded this session paints now.
         if let cached = CirclePoster.cachedInMemory(for: fileURL) {
             poster = cached
+            // Persist to the stable-keyed slot too, so a later re-enter (when
+            // the file-path key + the local file are both gone) still finds the
+            // poster instantly. Cheap no-op write if the slot already exists.
+            saveStablePoster(cached)
             return
         }
-        poster = nil
+        // Do NOT blank here: an instant disk poster may already be painted
+        // (loaded synchronously in onAppear) while this cache-miss clip
+        // downloads in the background. Blanking would re-introduce the brief
+        // black round. We only ever paint a NEWLY decoded frame over it below.
         let img = await CirclePoster.poster(fileURL: fileURL, serverURL: url)
         log.notice("poster generated ok=\(img != nil, privacy: .public) file=\(fileURL.path, privacy: .public)")
         // The `.task(id:)` is cancelled + re-run if the file changes; guard so
         // a stale decode can't paint over a newer one.
         guard !Task.isCancelled else { return }
-        poster = img
+        if let img {
+            poster = img
+            // First-view / send path: a LOCAL clip's frame plus a known server
+            // url — persist to the stable-keyed slot for instant re-enter.
+            saveStablePoster(img)
+        }
+    }
+
+    /// Persist a decoded poster to the stable-keyed disk slot when the server
+    /// url is known (not a local-only optimistic clip). Keyed by the same
+    /// `ChatMediaCache.stableKey(serverURL)` the instant-load path reads, so a
+    /// save here is a guaranteed instant HIT on every later re-enter.
+    private func saveStablePoster(_ image: UIImage) {
+        guard let serverURL = url, !serverURL.isFileURL else { return }
+        CirclePoster.save(image, forKey: ChatMediaCache.stableKey(serverURL))
     }
 
     // MARK: Cache pre-seed + instrumentation
