@@ -202,6 +202,13 @@ struct UserProfileView: View {
             }
             .padding(.bottom, 48)
         }
+        .background(alignment: .top) {
+            ProfileHeroBackground(colorHex: p.profileBackgroundColor,
+                                  iconSlug: p.profileBackgroundText)
+                .frame(height: 388)
+                .frame(maxWidth: .infinity)
+                .ignoresSafeArea(.container, edges: .top)
+        }
         .background(SocPalette.pageBG.ignoresSafeArea())
         .confirmationDialog("", isPresented: $showMore, titleVisibility: .hidden) {
             if p.isSavedByMe == true {
@@ -316,12 +323,7 @@ struct UserProfileView: View {
             .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 30)
-        .background(
-            ProfileHeroBackground(colorHex: p.profileBackgroundColor,
-                                  iconSlug: p.profileBackgroundText)
-                .ignoresSafeArea(edges: .top)
-        )
+        .padding(.bottom, 28)
     }
 
     private func lastSeenText(_ p: PublicProfile) -> String {
