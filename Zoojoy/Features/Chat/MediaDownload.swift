@@ -16,8 +16,8 @@ import Foundation
 /// Finished files are cached on disk keyed by the remote URL so a
 /// scroll-away + back lands straight in `.ready` without re-fetching.
 ///
-/// Auto-download policy mirrors RN: photos + voice download eagerly,
-/// heavier circle video + arbitrary files wait for a manual tap.
+/// Auto-download policy: photos, voice, and circle video download
+/// eagerly so they show on appear; arbitrary files wait for a manual tap.
 
 // MARK: - Disk cache
 
@@ -179,9 +179,9 @@ final class MediaDownloadModel: NSObject, ObservableObject {
     private var observation: NSKeyValueObservation?
 
     /// - Parameters:
-    ///   - autoDownload: when true (photos/voice), the download kicks off
-    ///     automatically; when false (circle/file), the bubble shows a
-    ///     tap-to-download affordance first — matching RN's prefs matrix.
+    ///   - autoDownload: when true (photos/voice/circle), the download kicks
+    ///     off automatically on `bind` after a cache miss; when false (files),
+    ///     the bubble shows a tap-to-download affordance first.
     init(kind: ChatMediaCache.Kind, autoDownload: Bool) {
         self.kind = kind
         self.autoDownload = autoDownload

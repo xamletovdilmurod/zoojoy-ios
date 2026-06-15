@@ -48,6 +48,21 @@ struct Animal: Codable, Identifiable, Equatable {
     }
 }
 
+extension Animal {
+    /// Build a feed card from a freshly-created/updated detail so the home
+    /// feed can show it instantly (optimistic insert) without a reload.
+    init(detail d: AnimalDetail) {
+        self.init(
+            id: d.id, slug: d.slug, title: d.title, species: d.species,
+            breed: d.breed, ageMonths: d.ageMonths, gender: d.gender,
+            listingType: d.listingType, price: d.price, status: d.status,
+            city: d.city, isVaccinated: d.isVaccinated, isSterilized: d.isSterilized,
+            viewsCount: d.viewsCount, primaryImage: d.primaryImage, isSaved: d.isSaved,
+            owner: d.owner, createdAt: d.createdAt ?? Date(), description: d.description,
+            specialNeeds: d.specialNeeds)
+    }
+}
+
 enum Species: String, Codable {
     case cat, dog, other
     init(from decoder: Decoder) throws {

@@ -88,6 +88,7 @@ struct HomeFeedView: View {
     @StateObject private var model = HomeFeedViewModel()
     @State private var showNewListing = false
     @State private var route: HomeRoute?
+    @State private var showThanks = false
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -136,14 +137,52 @@ struct HomeFeedView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.refresh() }
             .overlay(alignment: .bottomTrailing) { newListingFAB }
+            .overlay(alignment: .top) { thanksToast }
         }
         .task { if model.feed.isEmpty { await model.load() } }
         .sheet(isPresented: $showNewListing) {
-            NewAnimalView()
+            NewAnimalView(onCreated: { handleCreated($0) })
         }
         .sheet(item: $route) { r in
             r.destination
                 .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// New listing just posted: drop it at the top of the feed instantly
+    /// (so it appears with the hero/rail without waiting for a reload) and
+    /// flash a self-dismissing thank-you toast.
+    private func handleCreated(_ detail: AnimalDetail) {
+        let card = Animal(detail: detail)
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
+            model.feed.removeAll { $0.id == card.id }
+            model.feed.insert(card, at: 0)
+            showThanks = true
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_900_000_000)
+            withAnimation(.easeOut(duration: 0.4)) { showThanks = false }
+        }
+    }
+
+    @ViewBuilder
+    private var thanksToast: some View {
+        if showThanks {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.title3)
+                Text("Спасибо! Объявление опубликовано")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+            .padding(.top, 10)
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 

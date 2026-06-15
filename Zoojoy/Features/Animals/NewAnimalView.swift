@@ -89,6 +89,10 @@ struct NewAnimalView: View {
     /// caller can route into the lost report after dismissal.
     var onCreatedLost: ((String) -> Void)? = nil
 
+    /// Fired with the freshly-created listing so the caller can drop it
+    /// into the feed instantly (optimistic) and show a thank-you toast.
+    var onCreated: ((AnimalDetail) -> Void)? = nil
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -249,7 +253,11 @@ struct NewAnimalView: View {
             if step < 4 { step += 1; return }
             Task {
                 if let created = await model.submit() {
-                    if model.listingType == "lost" { onCreatedLost?(created.slug) }
+                    if model.listingType == "lost" {
+                        onCreatedLost?(created.slug)
+                    } else {
+                        onCreated?(created)
+                    }
                     dismiss()
                 }
             }

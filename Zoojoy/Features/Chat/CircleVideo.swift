@@ -7,7 +7,8 @@ import AVFoundation
 /// Round video-message bubble, Telegram-style. Mirrors
 /// `components/chat/CircleVideoBubble.tsx`:
 ///   • Not downloaded — first frame is dark; a `DownloadRing` fills as
-///     the clip downloads (manual tap to start; circles don't auto-grab).
+///     the clip auto-downloads on appear (Telegram-style), so a re-entered
+///     circle fetches and shows its real first frame without a tap.
 ///   • Idle (downloaded) — soft dim + central play dot, duration pill
 ///     (and an "unwatched" dot for incoming).
 ///   • Inline play — tap plays once in place; a circular ring traces the
@@ -27,7 +28,7 @@ struct CircleVideoBubble: View {
     var uploading: Bool = false
     var uploadProgress: Double = 0
 
-    @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: false)
+    @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: true)
     @State private var player: AVPlayer?
     @State private var playing = false
     @State private var progress: Double = 0

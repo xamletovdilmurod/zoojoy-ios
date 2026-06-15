@@ -42,9 +42,16 @@ final class AnimalDetailViewModel: ObservableObject {
     }
 
     func setStatus(_ status: String) async {
-        actionBusy = true; defer { actionBusy = false }
-        do { detail = try await AnimalsAPI.patchAnimal(slug: slug, .init(status: status)) }
-        catch { actionError = zjErrorMessage(error) }
+        guard let d = detail else { return }
+        let snapshot = d
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            detail = d.withStatus(status)
+        }
+        do { _ = try await AnimalsAPI.setAnimalStatus(slug: slug, status: status) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detail = snapshot }
+            actionError = zjErrorMessage(error)
+        }
     }
 
     func delete() async -> Bool {
@@ -60,6 +67,16 @@ private extension AnimalDetail {
                      ageMonths: ageMonths, gender: gender, listingType: listingType, price: price,
                      status: status, city: city, isVaccinated: isVaccinated, isSterilized: isSterilized,
                      viewsCount: viewsCount, primaryImage: primaryImage, isSaved: saved, owner: owner,
+                     createdAt: createdAt, description: description, specialNeeds: specialNeeds,
+                     images: images, updatedAt: updatedAt, shelter: shelter,
+                     interestedChatsCount: interestedChatsCount, lostReport: lostReport)
+    }
+
+    func withStatus(_ newStatus: String) -> AnimalDetail {
+        AnimalDetail(id: id, slug: slug, title: title, species: species, breed: breed,
+                     ageMonths: ageMonths, gender: gender, listingType: listingType, price: price,
+                     status: newStatus, city: city, isVaccinated: isVaccinated, isSterilized: isSterilized,
+                     viewsCount: viewsCount, primaryImage: primaryImage, isSaved: isSaved, owner: owner,
                      createdAt: createdAt, description: description, specialNeeds: specialNeeds,
                      images: images, updatedAt: updatedAt, shelter: shelter,
                      interestedChatsCount: interestedChatsCount, lostReport: lostReport)

@@ -48,8 +48,10 @@ struct SettingsView: View {
 
     @State private var emojiPickerOpen = false
     @State private var showLogoutConfirm = false
+    @State private var dmPrivacyOptimistic: String?
 
     private var me: MeDetail? { store.me }
+    private var dmPrivacySelected: String { dmPrivacyOptimistic ?? me?.dmPrivacy ?? "everyone" }
     private var canUsePremiumDecor: Bool { me?.isStaff == true || me?.isSuperuser == true }
 
     private let dmOptions: [(key: String, icon: String, label: String, sub: String)] = [
@@ -92,6 +94,10 @@ struct SettingsView: View {
             Button("Выйти", role: .destructive) { Task { await auth.logout() } }
             Button("Отмена", role: .cancel) {}
         }
+        .alert("Ошибка", isPresented: .init(get: { model.error != nil },
+                                            set: { if !$0 { model.error = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.error ?? "") }
     }
 
     private var languageSection: some View {
@@ -179,7 +185,7 @@ struct SettingsView: View {
         Section("Кто может писать") {
             ForEach(dmOptions, id: \.key) { opt in
                 Button {
-                    Task { if let updated = await model.setDMPrivacy(opt.key) { store.me = updated } }
+                    selectDMPrivacy(opt.key)
                 } label: {
                     HStack(spacing: 12) {
                         ProfileIconChip(systemName: opt.icon, tint: profileCoral)
@@ -188,11 +194,26 @@ struct SettingsView: View {
                             Text(opt.sub).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if (me?.dmPrivacy ?? "everyone") == opt.key {
+                        if dmPrivacySelected == opt.key {
                             Image(systemName: "checkmark").foregroundStyle(profileCoral)
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private func selectDMPrivacy(_ key: String) {
+        let previous = dmPrivacySelected
+        guard key != previous else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { dmPrivacyOptimistic = key }
+        Task {
+            if let updated = await model.setDMPrivacy(key) {
+                store.me = updated
+                dmPrivacyOptimistic = nil
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) { dmPrivacyOptimistic = previous }
+                model.error = "Не удалось изменить настройку приватности"
             }
         }
     }

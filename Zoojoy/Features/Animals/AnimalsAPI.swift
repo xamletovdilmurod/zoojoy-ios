@@ -156,7 +156,25 @@ enum AnimalsAPI {
 
     @discardableResult
     static func patchAnimal(slug: String, _ patch: AnimalPatch) async throws -> AnimalDetail {
-        try await api.request("animals/\(esc(slug))/", method: .patch, body: patch)
+        // The write endpoint echoes a lean payload without `id`, so decoding
+        // the PATCH response straight into AnimalDetail throws keyNotFound.
+        // Acknowledge it loosely, then re-read via the detail serializer
+        // (which includes `id`) to return a complete, valid object.
+        struct Ack: Decodable {}
+        let _: Ack = try await api.request("animals/\(esc(slug))/", method: .patch, body: patch)
+        return try await fetchAnimal(slug: slug)
+    }
+
+    /// PATCHes only the listing `status` (e.g. "active" / "closed").
+    /// The write endpoint echoes a lean payload without `id`, so the
+    /// response is decoded as just `{ status }` — callers flip their own
+    /// local copy optimistically rather than rebuilding the full detail.
+    @discardableResult
+    static func setAnimalStatus(slug: String, status: String) async throws -> String {
+        struct Result: Decodable { let status: String }
+        let r: Result = try await api.request("animals/\(esc(slug))/", method: .patch,
+                                              body: AnimalPatch(status: status))
+        return r.status
     }
 
     static func deleteAnimal(slug: String) async throws {
