@@ -124,8 +124,13 @@ enum AnimalsAPI {
                 mime: img.mime, data: img.data
             )
         }
-        return try await api.upload("animals/", fields: fields, files: Array(files),
-                                    method: .post, useUploadHost: false)
+        // The write endpoint echoes only the lean payload (slug, no `id`),
+        // so decoding it straight into AnimalDetail throws. Grab the slug,
+        // then re-read the full detail (which includes `id`).
+        struct CreatedRef: Decodable { let slug: String }
+        let ref: CreatedRef = try await api.upload("animals/", fields: fields, files: Array(files),
+                                                   method: .post, useUploadHost: false)
+        return try await fetchAnimal(slug: ref.slug)
     }
 
     static func addAnimalImages(slug: String, images: [UploadImage]) async throws -> AnimalDetail {
@@ -136,8 +141,10 @@ enum AnimalsAPI {
                 mime: img.mime, data: img.data
             )
         }
-        return try await api.upload("animals/\(esc(slug))/", files: Array(files),
-                                    method: .patch, useUploadHost: false)
+        struct Ack: Decodable {}
+        let _: Ack = try await api.upload("animals/\(esc(slug))/", files: Array(files),
+                                          method: .patch, useUploadHost: false)
+        return try await fetchAnimal(slug: slug)
     }
 
     struct AnimalPatch: Encodable {
