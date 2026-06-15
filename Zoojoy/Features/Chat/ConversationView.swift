@@ -104,16 +104,16 @@ struct ConversationView: View {
             Text("Его больше не увидишь ни ты, ни собеседник.")
         }
         .sheet(isPresented: $showCircleRecorder) {
-            CircleRecorderView(conversationId: model.conversationId) { token, segments, previewURL, duration in
+            CircleRecorderView(conversationId: model.conversationId) { clipURL, duration in
                 // Insert the optimistic round FIRST (synchronously, off the
-                // first local segment) so the bubble is already in the thread
-                // before the recorder sheet even starts dismissing — the
-                // round appears the instant the recorder closes, never gated
-                // by the sheet teardown. The segments were already streamed
-                // up during recording under `token`; sendCircle re-asserts
-                // them (idempotent) + finalizes (concat + mux server-side).
-                if let previewURL, !segments.isEmpty {
-                    model.sendCircle(token: token, segments: segments, previewURL: previewURL, duration: duration)
+                // single recorded file) so the bubble is already in the thread
+                // before the recorder sheet even starts dismissing — the round
+                // appears the instant the recorder closes, never gated by the
+                // sheet teardown. The clip is ONE continuous file (mic + both
+                // lenses across any flip); sendCircle uploads it in one
+                // multipart send and pre-caches it for instant re-entry.
+                if let clipURL {
+                    model.sendCircle(localURL: clipURL, duration: duration)
                 }
                 showCircleRecorder = false
             }

@@ -128,11 +128,9 @@ final class ConversationViewModel: ObservableObject {
     /// stable key to a row we first saw as an optimistic send.
     private var clientIdByServerId: [Int: String] = [:]
     /// clientIds whose local media file is the COMPLETE clip (so it can be
-    /// pre-cached under the server url for instant re-entry). A circle with
-    /// mid-record flips has multiple segments — its local preview is only the
-    /// FIRST segment, NOT the server's concatenated result, so it must NOT be
-    /// pre-cached (re-entry would play a truncated clip); those download the
-    /// real merged clip on demand instead.
+    /// pre-cached under the server url for instant re-entry). Circles record as
+    /// ONE continuous file (the writer keeps appending across flips), so a
+    /// circle's local file is always the full clip and is always pre-cached.
     private var fullLocalClientIds: Set<String> = []
     private var lastTypingSent = Date.distantPast
 
@@ -605,74 +603,46 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
-    /// Optimistic circle send via CHUNKED upload — the Telegram-exact flow.
-    /// The instant the user taps send we insert the circle Message carrying
-    /// the LOCAL file URL (so the bubble shows its captured frame immediately,
-    /// before the upload finishes), then upload the recorded segment(s) to
-    /// `/circle-segments/` under one minted `group_token` and call
-    /// `/circle-finalize/` to have the server concat + mux them into the real
-    /// circle Message. Streaming per-segment means the bytes are already
-    /// travelling the wire as recording lenses flip; the live filling ring
-    /// tracks the upload. On the server echo (matched by the stable clientId)
-    /// the optimistic round collapses onto the real one without re-downloading.
-    ///
-    /// `segments` is the ordered list of per-lens clip URLs (one entry for a
-    /// single-take recording, more when the user flipped cameras mid-record).
-    /// `token` is the group token the recorder ALREADY streamed each segment
-    /// under during recording (upload-during-record). The VM re-uploads each
-    /// segment under that same token — an idempotent overwrite of bytes the
-    /// server already holds, which (a) drives the bubble's filling ring and
-    /// (b) guarantees every segment is present even if a streamed upload
-    /// dropped — then `circleFinalize` concats + muxes them into the real
-    /// circle. ALL segments across flips are included, so the full clip is
-    /// sent, never just the pre-flip footage.
-    func sendCircle(token: String, segments: [URL], previewURL: URL, duration: Int) {
-        guard !segments.isEmpty else { return }
+    /// Optimistic circle send — one continuous clip, one multipart upload.
+    /// The recorder produces a SINGLE mp4 (mic + both lenses, the writer kept
+    /// appending across any mid-record flip), so the send is a straight
+    /// `circle_video` POST: no segments, no group token, no server concat, no
+    /// upload race. The instant the user taps send we insert the circle
+    /// Message carrying the LOCAL file URL (so the bubble shows its captured
+    /// frame immediately, before bytes finish), upload the file with a live
+    /// progress ring, then pre-cache the exact same file under the server URL
+    /// the echo returns so re-entering the chat re-mounts straight to the
+    /// merged clip with no re-download. On the server echo (matched by the
+    /// stable clientId) the optimistic round collapses onto the real one.
+    func sendCircle(localURL: URL, duration: Int) {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
         var opt = optimisticBase(clientId: cid)
-        opt.circleVideoUrl = previewURL.absoluteString
+        opt.circleVideoUrl = localURL.absoluteString
         opt.circleDuration = duration
-        opt.localMediaURL = previewURL
+        opt.localMediaURL = localURL
         opt.replyTo = reply
         opt.uploadProgress = 0
-        // Single-segment take → the local file IS the whole clip, safe to
-        // pre-cache for instant re-entry. Multi-segment (mid-record flips) is
-        // NOT — its preview is only the first lens.
-        if segments.count == 1 { fullLocalClientIds.insert(cid) }
+        // The local file IS the whole clip now (Option A: one continuous
+        // file), so it's always safe to pre-cache for instant re-entry.
+        fullLocalClientIds.insert(cid)
         insertSorted(opt)
         let sink = progressSink(for: cid)
         let convoId = conversationId
         Task {
             do {
-                let total = segments.count
-                for (i, url) in segments.enumerated() {
-                    // Read each segment off the main actor so the UI stays
-                    // smooth while multi-MB clips load.
-                    let data = try await Task.detached(priority: .userInitiated) {
-                        try Data(contentsOf: url)
-                    }.value
-                    // Map this segment's own 0…1 byte progress into its slice
-                    // of the overall ring so the arc fills smoothly across all
-                    // segments instead of resetting per chunk.
-                    let base = Double(i) / Double(total)
-                    let span = 1.0 / Double(total)
-                    try await ChatAPI.circleSegmentUpload(
-                        convoId, segmentData: data, groupToken: token, index: i,
-                        onProgress: { f in sink(base + f * span) })
-                }
-                let real = try await ChatAPI.circleFinalize(convoId, groupToken: token,
-                                                            duration: duration, replyTo: reply)
+                // Read off the main actor so the UI stays smooth while the
+                // multi-MB clip loads.
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try Data(contentsOf: localURL)
+                }.value
+                let real = try await ChatAPI.sendCircleVideo(
+                    convoId, videoData: data, duration: duration, replyTo: reply,
+                    onProgress: { f in sink(f) })
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
-    }
-
-    /// Convenience for a single-take recording (one segment file). Mints a
-    /// fresh token (the retry path has no recorder-streamed segments to reuse).
-    func sendCircle(localURL: URL, duration: Int) {
-        sendCircle(token: UUID().uuidString, segments: [localURL], previewURL: localURL, duration: duration)
     }
 
     /// Builds an off-main upload-progress callback that writes the

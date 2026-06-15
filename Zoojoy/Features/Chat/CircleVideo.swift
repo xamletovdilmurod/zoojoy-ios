@@ -435,13 +435,14 @@ private struct BackdropClearColor: UIViewRepresentable {
 
 // MARK: - Circle recorder
 
-/// Front-camera round video recorder, Telegram-style. Records ≤60s, with
-/// mid-record camera flips splitting the take into ordered SEGMENTS; the
-/// Send tap hands the segments to the VM, which streams them in CHUNKS
-/// (`circleSegmentUpload` per segment → `circleFinalize` to concat + mux
-/// server-side). Audio is captured in the same session (a native
-/// AVCaptureMovieFileOutput doesn't hit the vision-camera iOS-26 Fig-queue
-/// abort, so mic + video stay in each segment file).
+/// Front-camera round video recorder, Telegram-style. Records ≤60s. A
+/// mid-record camera flip swaps only the capture session's video INPUT — the
+/// `AVAssetWriter` keeps appending to the SAME file across the flip, so the
+/// whole take (mic + both lenses) lands as ONE continuous mp4. The Send tap
+/// hands that single file to the VM, which uploads it in one multipart send
+/// (`sendCircleVideo`) and pre-caches it for instant re-entry. No segments,
+/// no server concat, no upload race — which is the whole class of "only the
+/// pre-flip footage survives" / "circle disappears on re-enter" bug, gone.
 ///
 /// Layout (mirrors `components/chat/CircleRecorderUI.tsx`):
 ///   round preview with a pulsing halo while recording + a timer pill
@@ -449,17 +450,12 @@ private struct BackdropClearColor: UIViewRepresentable {
 ///   Cancel (✕) · Record/Send (●→↑) · Flip (⟳).
 struct CircleRecorderView: View {
     let conversationId: Int
-    /// Hands the just-recorded segment(s) back to the caller (the VM) which
-    /// does the OPTIMISTIC insert + finalize. By send time the segments are
-    /// already uploaded (streamed as each lens closed — see `streamSegment`),
-    /// so the VM only has to await any still-in-flight upload and call
-    /// `circleFinalize` — the round shows instantly and finalizes near-
-    /// instantly. `token` is the per-recording group token every segment was
-    /// uploaded under; `segments` is the ordered per-lens clip list (one for a
-    /// single take, more across flips); `previewURL` is the first segment
-    /// shown in the optimistic bubble. Empty segments means the user
-    /// cancelled / recording failed (nothing to send).
-    let onRecordedSegments: (_ token: String, _ segments: [URL], _ previewURL: URL?, _ duration: Int) -> Void
+    /// Hands the single just-recorded clip back to the caller (the VM) which
+    /// does the OPTIMISTIC insert + one-shot upload. `clipURL` is the whole
+    /// continuous take (front + any flipped-to lens, mic muxed in). A nil
+    /// `clipURL` means the user cancelled / recording produced no frames
+    /// (nothing to send).
+    let onRecorded: (_ clipURL: URL?, _ duration: Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = CircleCameraController()
@@ -468,18 +464,6 @@ struct CircleRecorderView: View {
     @State private var timer: Timer?
     @State private var recordedURL: URL?
     @State private var halo = false
-    /// Accumulated per-lens segments — one entry per camera-flip during a
-    /// single recording. Each is STREAMED to the server the instant it closes
-    /// (Telegram-exact upload-during-record), so tapping send finalizes
-    /// near-instantly. A single take has exactly one segment.
-    @State private var segments: [URL] = []
-    /// The group token every segment of THIS recording uploads under. Minted
-    /// at record start; the same token is handed to the VM so `circleFinalize`
-    /// stitches exactly these segments.
-    @State private var groupToken = UUID().uuidString
-    /// In-flight per-segment upload tasks, so `send` can await any that are
-    /// still on the wire before handing off to finalize.
-    @State private var uploadTasks: [Task<Void, Never>] = []
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
 
@@ -656,12 +640,6 @@ struct CircleRecorderView: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         elapsed = 0
         recordedURL = nil
-        segments = []
-        // Fresh token + clean upload-task list per recording session so a
-        // re-take never finalizes against a previous take's segments.
-        groupToken = UUID().uuidString
-        uploadTasks.forEach { $0.cancel() }
-        uploadTasks = []
         camera.startRecording()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             elapsed += 1
@@ -669,82 +647,60 @@ struct CircleRecorderView: View {
         }
     }
 
-    /// Flip during a recording closes the current segment file and starts a
-    /// fresh one on the new lens — WITHOUT tearing the capture session down
-    /// (the iOS-26 Fig-queue abort rule). The closed segment is appended AND
-    /// immediately streamed to the server (upload-during-record) so by send
-    /// time only the final segment may still be on the wire. Flip while idle
-    /// just swaps the lens.
+    /// Flip during a recording swaps ONLY the capture session's video input —
+    /// the `AVAssetWriter` keeps appending to the same file, so the recording
+    /// continues unbroken on the new lens (no stop/restart, no second file,
+    /// no segment). Flip while idle just swaps the lens.
     private func flipAction() {
-        guard camera.isRecording else { camera.flip(); return }
-        // Close the current segment, then flip + reopen a new segment.
-        camera.stopRecording { url in
-            if let url {
-                let index = segments.count
-                segments.append(url)
-                streamSegment(url, index: index)
-            }
-            camera.flip()
-            // Reopen on the next runloop tick so the session has committed
-            // the input swap before the new file output starts.
-            DispatchQueue.main.async {
-                if camera.isRecording == false { camera.startRecording() }
-            }
-        }
+        camera.flip()
     }
 
     private func stopRecording() {
         timer?.invalidate(); timer = nil
         camera.stopRecording { url in
-            if let url {
-                let index = segments.count
-                segments.append(url)
-                streamSegment(url, index: index)
-            }
-            // The preview round shows the FIRST segment's footage. If the
-            // whole capture failed (no segments), bail out.
-            recordedURL = segments.first
-            if segments.isEmpty { dismiss() }
+            // One continuous file is the whole take. If the capture produced
+            // no frames at all (url == nil), there's nothing to send.
+            recordedURL = url
+            if url == nil { dismiss() }
         }
     }
 
-    /// Upload one closed segment to `/circle-segments/` under the session's
-    /// group token, the instant it's written — Telegram-exact streaming. The
-    /// task is tracked so `send` can await any still in flight before
-    /// finalizing. Failures are swallowed here; the VM's `circleFinalize`
-    /// reports a hard failure (and the optimistic round flips to retry).
-    private func streamSegment(_ url: URL, index: Int) {
-        let token = groupToken
-        let convoId = conversationId
-        let task = Task.detached(priority: .userInitiated) {
-            guard let data = try? Data(contentsOf: url) else { return }
-            _ = try? await ChatAPI.circleSegmentUpload(
-                convoId, segmentData: data, groupToken: token, index: index)
-        }
-        uploadTasks.append(task)
-    }
-
-    /// Send tap: hand the token + recorded segments + duration to the caller
-    /// (the VM) and close immediately. The VM inserts the optimistic round
-    /// (first segment's local file as the preview), awaits the streamed
-    /// segment uploads, and calls `circleFinalize` to stitch them — so the
-    /// user sees their circle in the thread the instant they tap, and the send
-    /// completes near-instantly because the bytes already travelled the wire.
+    /// Send tap: hand the single recorded clip + duration to the caller (the
+    /// VM) and close immediately. The VM inserts the optimistic round (the
+    /// local file as the preview), uploads it in one multipart send, and
+    /// pre-caches the file under the server URL so re-entering the chat shows
+    /// the same clip with no re-download.
     private func send() {
         // Crisp haptic the instant the send arrow is tapped, in lockstep with
         // the optimistic round springing into the thread (Telegram-fast feel).
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let segs = segments
-        let preview = recordedURL ?? segs.first
-        onRecordedSegments(groupToken, segs, preview, elapsed)
+        onRecorded(recordedURL, elapsed)
         dismiss()
     }
 }
 
 // MARK: - Camera plumbing
 
+/// Front-camera round recorder backed by `AVAssetWriter` + sample-buffer
+/// data outputs (NOT `AVCaptureMovieFileOutput`).
+///
+/// Why the writer route: with a movie-file output, a mid-record camera flip
+/// HAS to stop the current file and start a new one (`AVCaptureMovieFileOutput`
+/// can't hot-swap its source while writing), which forces server-side segment
+/// concat — and that second file routinely lands 0-byte / never-finalized
+/// because `stopRecording` returns before the file is flushed and the session
+/// reconfigure races the next `startRecording`. The user then only ever sees
+/// the pre-flip footage (the confirmed prod bug).
+///
+/// Here, video frames arrive on `AVCaptureVideoDataOutput` and audio on
+/// `AVCaptureAudioDataOutput`; we append every sample buffer to ONE
+/// `AVAssetWriter`. Flipping the camera swaps only the session's video INPUT
+/// inside a begin/commit block — the writer keeps appending to the SAME file
+/// without interruption. The result is one continuous mp4 (mic + both lenses),
+/// so there are no segments, no concat, and no upload race. This is how
+/// Telegram records flip-while-recording circles.
 @MainActor
-final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate {
+final class CircleCameraController: NSObject, ObservableObject {
     @Published var available = false
     @Published var isRecording = false
     @Published private(set) var position: AVCaptureDevice.Position = .front
@@ -755,9 +711,29 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
     @Published private(set) var torchOn = false
 
     let session = AVCaptureSession()
-    private let output = AVCaptureMovieFileOutput()
+
+    // These are immutable references created once at init, so they're safe to
+    // read from the nonisolated capture delegate (the delegate compares
+    // `output === videoOutput` to route buffers).
+    nonisolated let videoOutput = AVCaptureVideoDataOutput()
+    nonisolated let audioOutput = AVCaptureAudioDataOutput()
+    /// All capture-callback + writer work hops onto this serial queue so the
+    /// sample-buffer stream and the writer's state machine never race the
+    /// main actor (config / flip / start / stop all funnel through here).
+    nonisolated let sampleQueue = DispatchQueue(label: "circle.camera.samples")
+
     private var videoInput: AVCaptureDeviceInput?
-    private var finishHandler: ((URL?) -> Void)?
+
+    // Writer state — touched ONLY on `sampleQueue` (manual serialization), so
+    // it's deliberately isolated off the main actor. Every read/write lives
+    // either in a `sampleQueue.async` block or in the capture delegate (which
+    // the session also runs on `sampleQueue`), so no two ever overlap.
+    nonisolated(unsafe) private var writer: AVAssetWriter?
+    nonisolated(unsafe) private var writerVideoInput: AVAssetWriterInput?
+    nonisolated(unsafe) private var writerAudioInput: AVAssetWriterInput?
+    nonisolated(unsafe) private var sessionStarted = false
+    nonisolated(unsafe) private var recording = false
+    nonisolated(unsafe) private var outputURL: URL?
 
     /// The front camera has no LED — its "torch" is a bright screen overlay.
     var torchIsScreenFlash: Bool { position == .front }
@@ -779,13 +755,18 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
            let micInput = try? AVCaptureDeviceInput(device: mic), session.canAddInput(micInput) {
             session.addInput(micInput)
         }
-        if session.canAddOutput(output) { session.addOutput(output) }
-        // Mirror the front lens so the written file matches the preview.
-        if let connection = output.connection(with: .video),
-           connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = (position == .front)
-        }
+
+        videoOutput.alwaysDiscardsLateVideoFrames = false
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        ]
+        videoOutput.setSampleBufferDelegate(self, queue: sampleQueue)
+        if session.canAddOutput(videoOutput) { session.addOutput(videoOutput) }
+
+        audioOutput.setSampleBufferDelegate(self, queue: sampleQueue)
+        if session.canAddOutput(audioOutput) { session.addOutput(audioOutput) }
+
+        applyVideoConnectionGeometry()
         session.commitConfiguration()
 
         let s = session
@@ -793,12 +774,12 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
         available = true
     }
 
-    /// Flip lenses by reconfiguring the SAME running session — never tear it
-    /// down (matches the RN "flip via device prop only" rule + the iOS-26
-    /// Fig-queue abort note). This works mid-recording too: an
-    /// `AVCaptureMovieFileOutput` keeps writing the in-flight file across an
-    /// input swap inside a begin/commit block, so the user can flip
-    /// front↔back WITHOUT stopping the recording (Telegram-exact).
+    /// Flip lenses by swapping ONLY the video input on the SAME running
+    /// session inside a begin/commit block — never tear it down (the iOS-26
+    /// Fig-queue abort rule). The `AVAssetWriter` is untouched, so frames from
+    /// the new lens keep appending to the SAME in-flight file: the recording
+    /// continues seamlessly across the flip (Telegram-exact, one file, no
+    /// segments).
     func flip() {
         guard available else { return }
         let next: AVCaptureDevice.Position = position == .front ? .back : .front
@@ -811,22 +792,31 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
             position = next
         } else if let old = videoInput, session.canAddInput(old) {
             // New lens rejected — restore the previous input so the running
-            // session (and any in-flight recording) keeps a video source.
+            // session (and the in-flight recording) keeps a video source.
             session.addInput(old)
         }
-        // Keep the front camera mirrored / orientation upright after the
-        // swap so the recorded file matches the preview.
-        if let connection = output.connection(with: .video) {
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = (position == .front)
-            }
-        }
+        applyVideoConnectionGeometry()
         session.commitConfiguration()
         // Re-sync the torch to the new lens: the back LED follows `torchOn`;
         // the front lens has no LED so the view's screen-flash overlay takes
         // over (it keys off `torchOn` + `torchIsScreenFlash`).
         applyTorch()
+    }
+
+    /// Keep the video-data connection upright and mirror the front lens so the
+    /// written frames match the preview. Run inside the session's
+    /// begin/commit block (config + every flip).
+    private func applyVideoConnectionGeometry() {
+        guard let connection = videoOutput.connection(with: .video) else { return }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = (position == .front)
+        }
+        if #available(iOS 17.0, *) {
+            if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+        } else if connection.isVideoOrientationSupported {
+            connection.videoOrientation = .portrait
+        }
     }
 
     private static func cameraInput(position: AVCaptureDevice.Position) -> AVCaptureDeviceInput? {
@@ -859,19 +849,65 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
         device.unlockForConfiguration()
     }
 
+    /// Begin a fresh recording into ONE file. The writer is created lazily on
+    /// the first VIDEO sample buffer (we need its dimensions to size the
+    /// writer input), and the writer session start time is taken from that
+    /// first buffer's PTS — so audio that arrives slightly earlier is dropped
+    /// rather than starting the timeline before any video.
     func startRecording() {
-        guard available, !output.isRecording else { return }
+        guard available, !isRecording else { return }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString + ".mov")
-        output.startRecording(to: url, recordingDelegate: self)
+            .appendingPathComponent(UUID().uuidString + ".mp4")
         isRecording = true
+        sampleQueue.async { [weak self] in
+            guard let self else { return }
+            self.outputURL = url
+            self.writer = nil
+            self.writerVideoInput = nil
+            self.writerAudioInput = nil
+            self.sessionStarted = false
+            self.recording = true
+        }
     }
 
+    /// Finish the in-flight recording and hand back the single continuous
+    /// file. Drains the writer on `sampleQueue` so no sample buffer is in
+    /// flight when we call `finishWriting`.
     func stopRecording(_ completion: @escaping (URL?) -> Void) {
-        guard output.isRecording else { completion(nil); return }
-        finishHandler = completion
-        output.stopRecording()
+        guard isRecording else { completion(nil); return }
         isRecording = false
+        sampleQueue.async { [weak self] in
+            guard let self else { DispatchQueue.main.async { completion(nil) }; return }
+            self.recording = false
+            guard let writer = self.writer, writer.status == .writing else {
+                // Never got a usable frame — nothing to ship.
+                self.resetWriterState()
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            self.writerVideoInput?.markAsFinished()
+            self.writerAudioInput?.markAsFinished()
+            let url = self.outputURL
+            // Drop our handles to this writer NOW (on the same serial queue),
+            // so the finishWriting completion never has to reach back and clear
+            // shared state — a re-take that started a fresh writer in the
+            // meantime is left untouched.
+            self.resetWriterState()
+            writer.finishWriting {
+                let ok = writer.status == .completed
+                DispatchQueue.main.async { completion(ok ? url : nil) }
+            }
+        }
+    }
+
+    /// Tear down the writer state. ONLY call on `sampleQueue`.
+    nonisolated private func resetWriterState() {
+        writer = nil
+        writerVideoInput = nil
+        writerAudioInput = nil
+        sessionStarted = false
+        recording = false
+        outputURL = nil
     }
 
     func teardown() {
@@ -879,17 +915,89 @@ final class CircleCameraController: NSObject, ObservableObject, AVCaptureFileOut
         // the recorder closes.
         torchOn = false
         applyTorch()
+        sampleQueue.async { [weak self] in self?.resetWriterState() }
         if session.isRunning { session.stopRunning() }
     }
 
-    nonisolated func fileOutput(_ output: AVCaptureFileOutput,
-                                didFinishRecordingTo outputFileURL: URL,
-                                from connections: [AVCaptureConnection],
-                                error: Error?) {
-        Task { @MainActor in
-            let handler = self.finishHandler
-            self.finishHandler = nil
-            handler?(error == nil ? outputFileURL : nil)
+    // MARK: Writer creation (on sampleQueue)
+
+    /// Lazily build the writer the first time a VIDEO sample buffer arrives,
+    /// sized to that buffer's real dimensions. Returns true once the writer is
+    /// ready to take buffers. ONLY call on `sampleQueue`.
+    nonisolated private func ensureWriter(forVideo sampleBuffer: CMSampleBuffer) -> Bool {
+        if let writer, writer.status == .writing { return true }
+        if writer != nil { return false }
+        guard let url = outputURL,
+              let fmt = CMSampleBufferGetFormatDescription(sampleBuffer) else { return false }
+        let dims = CMVideoFormatDescriptionGetDimensions(fmt)
+        let w = Int(dims.width), h = Int(dims.height)
+        guard w > 0, h > 0 else { return false }
+        guard let aw = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return false }
+
+        let videoSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: w,
+            AVVideoHeightKey: h,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: 3_000_000,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+            ],
+        ]
+        let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        vIn.expectsMediaDataInRealTime = true
+        if aw.canAdd(vIn) { aw.add(vIn) }
+
+        let audioSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVNumberOfChannelsKey: 1,
+            AVSampleRateKey: 44_100,
+            AVEncoderBitRateKey: 64_000,
+        ]
+        let aIn = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+        aIn.expectsMediaDataInRealTime = true
+        if aw.canAdd(aIn) { aw.add(aIn) }
+
+        guard aw.startWriting() else { return false }
+        writer = aw
+        writerVideoInput = vIn
+        writerAudioInput = aIn
+        return true
+    }
+}
+
+// MARK: - Sample-buffer capture → single continuous writer
+
+extension CircleCameraController: AVCaptureVideoDataOutputSampleBufferDelegate,
+                                  AVCaptureAudioDataOutputSampleBufferDelegate {
+    /// Append every captured buffer to the SAME writer. Runs on `sampleQueue`.
+    /// The first video buffer creates the writer + starts its session clock;
+    /// audio that arrives before that is dropped so the timeline always begins
+    /// on a video frame. A mid-record camera flip changes which lens produces
+    /// the video buffers but the writer (and file) never change, so the clip
+    /// stays continuous across flips.
+    nonisolated func captureOutput(_ output: AVCaptureOutput,
+                                   didOutput sampleBuffer: CMSampleBuffer,
+                                   from connection: AVCaptureConnection) {
+        guard recording, CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        let isVideo = (output === videoOutput)
+
+        if isVideo {
+            guard ensureWriter(forVideo: sampleBuffer) else { return }
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            if !sessionStarted {
+                writer?.startSession(atSourceTime: pts)
+                sessionStarted = true
+            }
+            if let input = writerVideoInput, input.isReadyForMoreMediaData {
+                input.append(sampleBuffer)
+            }
+        } else {
+            // Audio: only append once the writer exists AND its clock has been
+            // started by a video frame.
+            guard sessionStarted, writer?.status == .writing else { return }
+            if let input = writerAudioInput, input.isReadyForMoreMediaData {
+                input.append(sampleBuffer)
+            }
         }
     }
 }

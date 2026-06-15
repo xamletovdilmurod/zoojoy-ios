@@ -188,18 +188,27 @@ struct MoreMenuView: View {
     }
 
     private func row(_ route: MoreRoute) -> some View {
+        // Plain NavigationLink label (NO .glassRow on the tappable content
+        // and NO .buttonStyle(.plain)) — on iOS 26 a .glassEffect wrapper
+        // around the link's label intercepts hit-testing and .plain on a
+        // List NavigationLink can suppress activation, which is why the rows
+        // felt dead. The glass now lives in .listRowBackground (behind, non-
+        // interactive), so the whole row stays reliably tappable + shows a
+        // system chevron.
         NavigationLink(value: route) {
             Label(route.title, systemImage: route.icon)
                 .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 12)
-                .padding(.horizontal, 14)
-                .glassRow()
-                .contentShape(Rectangle())
+                .padding(.horizontal, 6)
         }
-        .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+                .padding(.vertical, 3)
+        )
         .listRowSeparator(.hidden)
     }
 }
