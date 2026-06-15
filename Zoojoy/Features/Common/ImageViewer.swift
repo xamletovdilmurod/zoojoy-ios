@@ -145,9 +145,21 @@ struct ImageViewer: View {
 
 private struct ImageViewerModifier: ViewModifier {
     @Binding var item: ImageViewerItem?
+    var zoomID: AnyHashable? = nil
+    var zoomNS: Namespace.ID? = nil
 
     func body(content: Content) -> some View {
         content.fullScreenCover(item: $item) { current in
+            viewer(current)
+        }
+    }
+
+    @ViewBuilder
+    private func viewer(_ current: ImageViewerItem) -> some View {
+        if let zoomID, let zoomNS {
+            ImageViewer(item: current) { item = nil }
+                .zoomTarget(id: zoomID, in: zoomNS)
+        } else {
             ImageViewer(item: current) { item = nil }
         }
     }
@@ -158,5 +170,12 @@ extension View {
     /// `ImageViewerItem?` becomes non-nil; clears it on dismiss.
     func imageViewer(item: Binding<ImageViewerItem?>) -> some View {
         modifier(ImageViewerModifier(item: item))
+    }
+
+    /// Same, but the viewer zooms out of a matching `zoomSource(id:in:)`
+    /// on the tapped thumbnail (iOS 18+; a standard cover below).
+    func imageViewer(item: Binding<ImageViewerItem?>,
+                     zoomID: some Hashable, in namespace: Namespace.ID) -> some View {
+        modifier(ImageViewerModifier(item: item, zoomID: AnyHashable(zoomID), zoomNS: namespace))
     }
 }

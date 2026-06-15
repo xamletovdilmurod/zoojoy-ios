@@ -132,6 +132,7 @@ struct UserProfileView: View {
     @State private var reportURL: URL?
     @State private var storyBundles: StoryBundlesBox?
     @State private var avatarPhoto: ImageViewerItem?
+    @Namespace private var avatarNS
     @State private var showContactPrompt = false
     @State private var contactName = ""
 
@@ -163,7 +164,7 @@ struct UserProfileView: View {
             ConversationView(conversationId: convo.id, seed: convo)
         }
         .inAppBrowser(url: $reportURL)
-        .imageViewer(item: $avatarPhoto)
+        .imageViewer(item: $avatarPhoto, zoomID: "avatar", in: avatarNS)
         .fullScreenCover(item: $storyBundles) { box in
             StoryViewerView(bundles: box.bundles, initialBundleIndex: 0) {
                 storyBundles = nil
@@ -305,6 +306,7 @@ struct UserProfileView: View {
             }
             .buttonStyle(.plain)
             .disabled(p.avatarURL == nil)
+            .zoomSource(id: "avatar", in: avatarNS)
             .padding(.top, 8)
 
             HStack(spacing: 8) {
