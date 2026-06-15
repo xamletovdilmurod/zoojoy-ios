@@ -1,9 +1,95 @@
 import SwiftUI
+import UIKit
 import AVKit
 import AVFoundation
 import os
 
 private let log = Logger(subsystem: "com.zoojoy.circle", category: "bubble")
+
+// MARK: - First-frame poster
+
+/// Telegram-style still poster for a circle's resting state. A bare
+/// `AVPlayerLayer` draws NOTHING until its item is `.readyToPlay` AND
+/// `isReadyForDisplay`, so a fresh paused player at time 0 shows a blank/black
+/// round — the confirmed "circle disappears on re-enter" bug. Instead we
+/// decode the LOCAL clip's first frame once into a `UIImage` and paint that at
+/// rest; a live `AVPlayer` is only ever built when the user taps to play.
+///
+/// Two cache layers keep re-mount instant:
+///   • in-memory `NSCache` keyed by the local file path (the minimum), so a
+///     re-mount in the same session never re-decodes;
+///   • a small disk cache keyed by the same stable id the media cache uses, so
+///     a relaunch / scroll-far-away + back also lands instantly.
+enum CirclePoster {
+    private static let mem: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 64
+        return c
+    }()
+
+    private static let dir: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let d = base.appendingPathComponent("zoojoy-circle-posters", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
+    /// Synchronous in-memory peek (file path key) so a re-mount paints the
+    /// already-decoded frame on the very first body pass — no spinner flash.
+    static func cachedInMemory(for fileURL: URL) -> UIImage? {
+        mem.object(forKey: fileURL.path as NSString)
+    }
+
+    /// Stable disk-cache slot for the poster, keyed by the SERVER url's stable
+    /// id (same key family as `ChatMediaCache`) so it survives the rotating
+    /// signed-token suffix. Falls back to the local path when there is no
+    /// server url (a local-only optimistic clip).
+    private static func diskURL(fileURL: URL, serverURL: URL?) -> URL {
+        let key: String
+        if let serverURL, !serverURL.isFileURL {
+            key = ChatMediaCache.stableKey(serverURL)
+        } else {
+            key = fileURL.path
+        }
+        return dir.appendingPathComponent("\(hash(key)).jpg")
+    }
+
+    private static func hash(_ s: String) -> String {
+        var h: Int32 = 0
+        for b in s.utf8 { h = h &* 31 &+ Int32(b) }
+        return String(format: "%08x", UInt32(bitPattern: h))
+    }
+
+    /// Generate (or load) the first-frame poster off the main thread, then
+    /// hand the `UIImage` back on the main actor. Looks in memory, then disk,
+    /// before decoding the clip's frame at time 0 via `AVAssetImageGenerator`.
+    static func poster(fileURL: URL, serverURL: URL?) async -> UIImage? {
+        if let cached = mem.object(forKey: fileURL.path as NSString) { return cached }
+
+        let disk = diskURL(fileURL: fileURL, serverURL: serverURL)
+        let memKey = fileURL.path as NSString
+
+        return await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            if let data = try? Data(contentsOf: disk), let img = UIImage(data: data) {
+                mem.setObject(img, forKey: memKey)
+                return img
+            }
+            let asset = AVURLAsset(url: fileURL)
+            let gen = AVAssetImageGenerator(asset: asset)
+            gen.appliesPreferredTrackTransform = true
+            gen.requestedTimeToleranceBefore = .zero
+            gen.requestedTimeToleranceAfter = .zero
+            let time = CMTime(seconds: 0, preferredTimescale: 600)
+            guard let cg = try? gen.copyCGImage(at: time, actualTime: nil) else { return nil }
+            let img = UIImage(cgImage: cg)
+            mem.setObject(img, forKey: memKey)
+            if let jpeg = img.jpegData(compressionQuality: 0.85) {
+                try? jpeg.write(to: disk, options: .atomic)
+            }
+            return img
+        }.value
+    }
+}
 
 // MARK: - Circle playback bubble
 
@@ -17,14 +103,17 @@ private let log = Logger(subsystem: "com.zoojoy.circle", category: "bubble")
 ///   (2) DOWNLOADING → the same dot carries an `xmark` (cancel) and a real
 ///       circular PROGRESS ARC traces the bubble edge as bytes arrive (60s
 ///       request timeout + one silent retry on failure).
-///   (3) READY → the on-disk first frame, NO persistent play glyph; tap
+///   (3) READY → the on-disk clip's first-frame STILL POSTER (a decoded
+///       `UIImage`, NOT a paused `AVPlayer` — which would draw nothing until
+///       ready and re-mount to a black round), NO persistent play glyph; tap
 ///       blooms the round open in a chrome-less full-screen overlay (a spring
-///       grow), auto-collapsing on play-to-end. Inline tap plays in place
-///       with a thin progress ring; own/just-sent clips auto-play muted.
+///       grow) that builds its OWN live player and plays, auto-collapsing on
+///       play-to-end.
 ///
-/// While READY but before the inline preview player has its first frame, a
-/// brief spinner shows — never a dead black round. Audio plays from the merged
-/// mic track in the expanded player.
+/// While READY but before the first-frame poster has been decoded, a brief
+/// spinner shows — never a dead black round. The poster is cached in memory
+/// (per file) + on disk (per stable id) so a re-mount paints instantly. Audio
+/// plays from the merged mic track in the expanded player.
 struct CircleVideoBubble: View {
     let url: URL?
     let duration: Int
@@ -38,9 +127,11 @@ struct CircleVideoBubble: View {
     var uploadProgress: Double = 0
 
     @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: true)
-    @State private var player: AVPlayer?
-    @State private var playing = false
-    @State private var progress: Double = 0
+    /// The still first-frame of the LOCAL clip, painted at rest INSTEAD of a
+    /// paused `AVPlayerLayer` (which draws nothing until its item is ready and
+    /// would settle into a black/blank round on re-mount). A live player is
+    /// only ever built by the expanded full-screen player on tap.
+    @State private var poster: UIImage?
     @State private var expanded = false
     /// True once we've spent our one silent retry on a failed download, so
     /// the next failure surfaces the tappable retry arrow instead of looping.
@@ -52,11 +143,8 @@ struct CircleVideoBubble: View {
     /// cancel must NOT be treated as a failure (no silent retry) — it returns
     /// to the plain download arrow so the cancel actually sticks.
     @State private var userCancelled = false
-    @State private var timeObserver: Any?
-    @State private var endObserver: NSObjectProtocol?
 
     private let size: CGFloat = 220
-    private let ring: CGFloat = 3
 
     private var ready: Bool { download.phase == .ready }
     private var playableURL: URL? { download.localURL ?? localURL }
@@ -70,8 +158,8 @@ struct CircleVideoBubble: View {
         .clipShape(Circle())
         .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
-        .scaleEffect(playing ? 1.04 : 1)
-        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: playing)
+        .scaleEffect(expanded ? 1.04 : 1)
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: expanded)
         .padding(6)
         .contentShape(Circle())
         .onTapGesture { handleTap() }
@@ -90,16 +178,16 @@ struct CircleVideoBubble: View {
             logCacheState(prefix: "url-change")
             download.bind(localURL: localURL, remoteURL: new)
         }
-        // Build the inline preview player from the LOCAL downloaded file the
-        // moment it's ready, so the round shows the real first frame
-        // (Telegram-style) instead of a black dot — and so an inline tap can
-        // play it in place. Never points at the remote URL.
-        .task(id: download.localURL) { preparePreview(download.localURL ?? localURL) }
+        // Decode the LOCAL clip's first-frame POSTER the moment it's ready, so
+        // the round shows the real still frame (Telegram-style) instead of a
+        // black dot — and so a re-mount paints instantly from cache. No live
+        // player is built at rest; tap blooms the expanded player which makes
+        // its own. Never points at the remote URL.
+        .task(id: download.localURL) { await loadPoster(download.localURL ?? localURL) }
         // Watch the download phase: a started fetch that drops back to
         // `.initial` is a failure/cancel — spend one silent retry, then show
         // the retry arrow rather than a dead black round.
         .onChange(of: download.phase) { old, new in onPhaseChange(from: old, to: new) }
-        .onDisappear { teardown() }
         .fullScreenCover(isPresented: $expanded) {
             if let playableURL {
                 ExpandedCircleVideoPlayer(url: playableURL,
@@ -113,8 +201,8 @@ struct CircleVideoBubble: View {
     // MARK: Layers
 
     /// The robust state machine. Exactly one affordance is always visible:
-    /// upload ring, download/retry arrow, loading arc, loading spinner, or the
-    /// ready frame's progress ring + duration pill.
+    /// upload ring, download/retry arrow, loading arc, poster-decode spinner,
+    /// or the ready still poster's duration pill.
     @ViewBuilder
     private var stateOverlay: some View {
         if uploading {
@@ -128,7 +216,7 @@ struct CircleVideoBubble: View {
             // Not downloaded, or a failed/cancelled fetch — a TAPPABLE arrow,
             // never a dead black round.
             downloadDot
-        } else if player == nil {
+        } else if poster == nil {
             // Bytes are on disk but the first frame isn't decoded yet — a
             // transient spinner, never blank black.
             ZStack {
@@ -136,20 +224,21 @@ struct CircleVideoBubble: View {
                 ProgressView().tint(.white)
             }
         } else {
-            // Ready: clean frame, thin progress ring while playing, pill.
-            if playing { progressRing }
+            // Ready: clean still poster + the duration pill. Tap blooms the
+            // full-screen player (which builds its own live AVPlayer).
             durationPill
         }
     }
 
     @ViewBuilder
     private var videoLayer: some View {
-        if let player {
-            // A bare AVPlayerLayer (no AVPlayerViewController chrome) so the
-            // system never paints its "unplayable" play.slash placeholder —
-            // that bogus crossed-out icon was the old VideoPlayer's failure
-            // chrome, not a real "can't play" state.
-            CirclePlayerLayerView(player: player)
+        if let poster {
+            // RESTING STATE: the decoded first-frame still, NOT a paused
+            // AVPlayerLayer (which would draw nothing until ready and settle
+            // black on re-mount — the "circle disappears on re-enter" bug).
+            Image(uiImage: poster)
+                .resizable()
+                .scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(Circle())
         } else {
@@ -172,23 +261,14 @@ struct CircleVideoBubble: View {
         }
     }
 
-    private var progressRing: some View {
-        Circle()
-            .trim(from: 0, to: progress)
-            .stroke(Color.white, style: StrokeStyle(lineWidth: ring, lineCap: .round))
-            .rotationEffect(.degrees(-90))
-            .padding(ring / 2)
-            .animation(.linear(duration: 0.1), value: progress)
-    }
-
     private var durationPill: some View {
         VStack {
             Spacer()
             HStack(spacing: 5) {
-                Text(VoiceMessageView.fmt(playing ? Int((Double(duration) * progress).rounded()) : duration))
+                Text(VoiceMessageView.fmt(duration))
                     .font(.caption2.monospacedDigit().weight(.bold))
                     .foregroundStyle(.white)
-                if !mine && !playing && progress == 0 {
+                if !mine {
                     Circle().fill(.white).frame(width: 4, height: 4)
                 }
             }
@@ -204,10 +284,10 @@ struct CircleVideoBubble: View {
     ///   • uploading → ignore (bytes in flight).
     ///   • downloading → cancel the fetch.
     ///   • not-downloaded / failed → (re)start the fetch.
-    ///   • ready + playing inline → pause back to idle.
-    ///   • ready + idle → bloom open the full-screen player.
+    ///   • ready → bloom open the full-screen player (which builds its own
+    ///     live AVPlayer and plays). The inline round never holds a player.
     private func handleTap() {
-        log.notice("bubble tap phase=\(String(describing: download.phase), privacy: .public) ready=\(ready, privacy: .public) playing=\(playing, privacy: .public)")
+        log.notice("bubble tap phase=\(String(describing: download.phase), privacy: .public) ready=\(ready, privacy: .public)")
         if uploading { return }
         guard ready else {
             switch download.phase {
@@ -225,11 +305,6 @@ struct CircleVideoBubble: View {
                 break
             }
             download.onTap()
-            return
-        }
-        if playing {
-            player?.pause()
-            playing = false
             return
         }
         // Crisp haptic in lockstep with the spring bloom (Telegram-fast feel).
@@ -274,33 +349,30 @@ struct CircleVideoBubble: View {
         }
     }
 
-    /// Build a muted, paused inline preview player from the on-disk file so
-    /// the round shows its real first frame. Constructed from an `AVURLAsset`
-    /// (not `AVPlayer(url:)`) so the container type is inferred from the bytes
-    /// — a cache file whose extension drifted from the real codec still loads
-    /// instead of failing to a play.slash. Own/just-sent clips auto-play muted
-    /// inline; the inline preview otherwise stays paused on its first frame
-    /// (tap expands to the full-screen player), so it needs no time/end
-    /// observers.
-    private func preparePreview(_ fileURL: URL?) {
-        teardown()
-        player = nil
-        guard let fileURL, fileURL.isFileURL || download.phase == .ready else { return }
-        let asset = AVURLAsset(url: fileURL)
-        let item = AVPlayerItem(asset: asset)
-        let p = AVPlayer(playerItem: item)
-        p.isMuted = true
-        player = p
-        log.notice("player built file=\(fileURL.path, privacy: .public)")
-    }
-
-    private func teardown() {
-        if let timeObserver { player?.removeTimeObserver(timeObserver) }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        timeObserver = nil
-        endObserver = nil
-        player?.pause()
-        playing = false
+    /// Decode the on-disk clip's first-frame still into the resting POSTER.
+    /// This replaces the old paused-inline-`AVPlayer` (a bare `AVPlayerLayer`
+    /// draws nothing until ready and re-mounts to a black round — the
+    /// "circle disappears on re-enter" bug). An in-memory hit paints on the
+    /// very first body pass (no spinner flash); otherwise the frame is
+    /// generated off the main thread via `CirclePoster`. A live player is
+    /// only ever built by the expanded full-screen player on tap.
+    private func loadPoster(_ fileURL: URL?) async {
+        guard let fileURL, fileURL.isFileURL || download.phase == .ready else {
+            poster = nil
+            return
+        }
+        // Instant re-mount: a frame already decoded this session paints now.
+        if let cached = CirclePoster.cachedInMemory(for: fileURL) {
+            poster = cached
+            return
+        }
+        poster = nil
+        let img = await CirclePoster.poster(fileURL: fileURL, serverURL: url)
+        log.notice("poster generated ok=\(img != nil, privacy: .public) file=\(fileURL.path, privacy: .public)")
+        // The `.task(id:)` is cancelled + re-run if the file changes; guard so
+        // a stale decode can't paint over a newer one.
+        guard !Task.isCancelled else { return }
+        poster = img
     }
 
     // MARK: Cache pre-seed + instrumentation
@@ -364,11 +436,23 @@ struct CirclePlayerLayerView: UIViewRepresentable {
         if uiView.playerLayer.player !== player {
             uiView.playerLayer.player = player
         }
+        uiView.playerLayer.frame = uiView.bounds
     }
 
     final class PlayerLayerView: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+        /// Keep the player layer pinned to a non-zero frame on every layout
+        /// pass. As the backing layer of the view, `AVPlayerLayer` does track
+        /// the view bounds automatically, but pinning it explicitly here (not
+        /// only in `updateUIView`) guarantees a non-zero frame the instant the
+        /// view is sized — so the first decoded frame has somewhere to draw
+        /// and never flashes a zero-rect blank.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            playerLayer.frame = bounds
+        }
     }
 }
 
