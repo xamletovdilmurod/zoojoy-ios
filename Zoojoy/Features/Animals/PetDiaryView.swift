@@ -6,6 +6,7 @@ final class PetDiaryViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
     @Published var actionError: String?
+    @Published var deleting: Set<Int> = []
 
     let slug: String
     init(slug: String) { self.slug = slug }
@@ -52,9 +53,14 @@ final class PetDiaryViewModel: ObservableObject {
     }
 
     func delete(_ id: Int) async {
+        guard !deleting.contains(id) else { return }
+        deleting.insert(id)
+        defer { deleting.remove(id) }
         do {
             try await AnimalsAPI.deletePetDiaryEntry(slug: slug, entryId: id)
-            entries.removeAll { $0.id == id }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                entries.removeAll { $0.id == id }
+            }
         } catch { actionError = zjErrorMessage(error) }
     }
 }
@@ -119,6 +125,7 @@ struct PetDiaryView: View {
                                         Button(role: .destructive) {
                                             Task { await model.delete(entry.id) }
                                         } label: { Label("Удалить", systemImage: "trash") }
+                                        .disabled(model.deleting.contains(entry.id))
                                     }
                                 }
                         }

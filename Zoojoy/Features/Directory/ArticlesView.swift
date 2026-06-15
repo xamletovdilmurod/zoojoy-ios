@@ -12,13 +12,17 @@ final class ArticlesViewModel: ObservableObject {
     private let lang = "ru"
 
     func load() async {
-        loading = true
-        error = nil
+        withAnimation(.easeInOut(duration: 0.3)) {
+            loading = true
+            error = nil
+        }
         // Instant paint from the cached envelope for this category chip.
         if items.isEmpty,
            let cached: ArticleListResponse = ResponseCache.shared.object(
                for: ArticlesAPI.listCacheKey(category: selectedCategory.isEmpty ? nil : selectedCategory)) {
-            items = cached.items
+            withAnimation(.easeInOut(duration: 0.3)) {
+                items = cached.items
+            }
             if categories.isEmpty { categories = cached.categories }
         }
         do {
@@ -26,12 +30,16 @@ final class ArticlesViewModel: ObservableObject {
                 category: selectedCategory.isEmpty ? nil : selectedCategory,
                 lang: lang
             )
-            items = res.items
+            withAnimation(.easeInOut(duration: 0.3)) {
+                items = res.items
+            }
             categories = res.categories
         } catch {
-            if items.isEmpty { self.error = zjErrorMessage(error) }
+            if items.isEmpty {
+                withAnimation(.easeInOut(duration: 0.3)) { self.error = zjErrorMessage(error) }
+            }
         }
-        loading = false
+        withAnimation(.easeInOut(duration: 0.3)) { loading = false }
     }
 
     func select(_ key: String) async {
@@ -39,7 +47,9 @@ final class ArticlesViewModel: ObservableObject {
         selectedCategory = key
         // Clear the previous chip's rows so the new chip can paint from its
         // own cache (or a skeleton) rather than showing stale items.
-        items = []
+        withAnimation(.easeInOut(duration: 0.3)) {
+            items = []
+        }
         error = nil
         await load()
     }
@@ -101,14 +111,17 @@ struct ArticlesView: View {
                 .shimmering()
             }
             .allowsHitTesting(false)
+            .transition(.opacity)
         } else if let error = model.error, model.items.isEmpty {
             LoadFailureView(message: error) { Task { await model.load() } }
+                .transition(.opacity)
         } else if model.items.isEmpty {
             VStack {
                 Spacer()
                 DirEmptyState(icon: "book", title: "Пока нет статей")
                 Spacer()
             }
+            .transition(.opacity)
         } else {
             ScrollView {
                 LazyVStack(spacing: 14) {
@@ -122,6 +135,7 @@ struct ArticlesView: View {
                 .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 32)
             }
             .refreshable { await model.load() }
+            .transition(.opacity)
         }
     }
 }

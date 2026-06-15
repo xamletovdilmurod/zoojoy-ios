@@ -37,7 +37,9 @@ final class AnimalDetailViewModel: ObservableObject {
         guard let d = detail else { return }
         do {
             let saved = try await AnimalsAPI.toggleSave(slug: slug)
-            detail = d.withSaved(saved)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                detail = d.withSaved(saved)
+            }
         } catch { actionError = zjErrorMessage(error) }
     }
 

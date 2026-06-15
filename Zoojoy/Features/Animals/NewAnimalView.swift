@@ -114,7 +114,8 @@ struct NewAnimalView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(step == 1 ? "Отмена" : "Назад") {
-                        if step == 1 { dismiss() } else { step -= 1 }
+                        if step == 1 { dismiss() }
+                        else { withAnimation(.easeInOut(duration: 0.3)) { step -= 1 } }
                     }
                 }
             }
@@ -250,15 +251,17 @@ struct NewAnimalView: View {
     private var footer: some View {
         Button {
             if let msg = model.validate(step: step) { validationMessage = msg; return }
-            if step < 4 { step += 1; return }
+            if step < 4 { withAnimation(.easeInOut(duration: 0.3)) { step += 1 }; return }
             Task {
                 if let created = await model.submit() {
-                    if model.listingType == "lost" {
-                        onCreatedLost?(created.slug)
-                    } else {
-                        onCreated?(created)
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        if model.listingType == "lost" {
+                            onCreatedLost?(created.slug)
+                        } else {
+                            onCreated?(created)
+                        }
+                        dismiss()
                     }
-                    dismiss()
                 }
             }
         } label: {

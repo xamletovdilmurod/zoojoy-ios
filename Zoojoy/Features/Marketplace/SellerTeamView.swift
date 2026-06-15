@@ -54,6 +54,8 @@ final class SellerTeamViewModel: ObservableObject {
             team.append(optimistic)
         }
         email = ""
+        inviting = true
+        defer { inviting = false }
         do {
             let member = try await MarketplaceAPI.inviteTeamMember(email: trimmed)
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {

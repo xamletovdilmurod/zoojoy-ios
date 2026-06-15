@@ -133,7 +133,9 @@ struct CatalogView: View {
                 ForEach(Self.speciesOptions, id: \.label) { opt in
                     let selected = model.species == opt.key
                     Button {
-                        model.species = opt.key
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            model.species = opt.key
+                        }
                         Task { await model.load() }
                     } label: {
                         Label(opt.label, systemImage: opt.symbol)

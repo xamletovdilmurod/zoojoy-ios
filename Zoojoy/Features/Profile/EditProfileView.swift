@@ -192,14 +192,22 @@ struct EditProfileView: View {
                     .frame(width: 38, height: 38)
                     .overlay(Circle().stroke(.primary,
                         lineWidth: model.backgroundColor.lowercased() == hex.lowercased() ? 3 : 0))
-                    .onTapGesture { model.backgroundColor = hex }
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            model.backgroundColor = hex
+                        }
+                    }
             }
             Circle()
                 .fill(Color(.secondarySystemFill))
                 .frame(width: 38, height: 38)
                 .overlay(Image(systemName: "xmark").foregroundStyle(.primary))
                 .overlay(Circle().stroke(.primary, lineWidth: model.backgroundColor.isEmpty ? 3 : 0))
-                .onTapGesture { model.backgroundColor = "" }
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        model.backgroundColor = ""
+                    }
+                }
         }
     }
 
@@ -214,7 +222,11 @@ struct EditProfileView: View {
                     .overlay(Text(emoji).font(.system(size: 22)))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(profileCoral, lineWidth: active ? 2.5 : 0))
-                    .onTapGesture { model.backgroundText = emoji }
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            model.backgroundText = emoji
+                        }
+                    }
             }
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(.secondarySystemFill))
@@ -222,7 +234,11 @@ struct EditProfileView: View {
                 .overlay(Image(systemName: "xmark").foregroundStyle(.primary))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(.primary, lineWidth: model.backgroundText.isEmpty ? 2 : 0))
-                .onTapGesture { model.backgroundText = "" }
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        model.backgroundText = ""
+                    }
+                }
         }
     }
 }

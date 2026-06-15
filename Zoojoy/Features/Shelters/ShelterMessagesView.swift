@@ -63,7 +63,7 @@ final class ShelterMessagesViewModel: ObservableObject {
 }
 
 /// Shelter staff inbox. Mirrors `app/(shelter)/messages.tsx`. Conversation
-/// rows open the chat (cross-domain — placeholder for now).
+/// rows open the real chat thread, seeded so the header paints instantly.
 struct ShelterMessagesView: View {
     @StateObject private var model = ShelterMessagesViewModel()
 
@@ -115,7 +115,7 @@ struct ShelterMessagesView: View {
             } else {
                 ForEach(model.filtered) { convo in
                     NavigationLink {
-                        ConversationView(conversationId: convo.id)
+                        ConversationView(conversationId: convo.id, seed: seed(for: convo))
                     } label: {
                         ShelterConversationRow(convo: convo)
                     }
@@ -125,5 +125,25 @@ struct ShelterMessagesView: View {
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
+    }
+
+    /// Map an inbox row into a `Conversation` seed so the pushed
+    /// `ConversationView` header (name + avatar) paints instantly,
+    /// matching the chat-list / profile open paths.
+    private func seed(for convo: ShelterConversation) -> Conversation {
+        var seed = Conversation(id: convo.id)
+        seed.isGroup = convo.isGroup
+        seed.title = convo.title
+        seed.avatarUrl = convo.avatarUrl
+        seed.unreadCount = convo.unreadCount
+        seed.updatedAt = convo.updatedAt
+        if let other = convo.otherUser {
+            seed.otherUser = ChatUser(
+                id: other.id,
+                username: other.username,
+                displayName: other.displayName,
+                avatarUrl: other.avatarUrl)
+        }
+        return seed
     }
 }

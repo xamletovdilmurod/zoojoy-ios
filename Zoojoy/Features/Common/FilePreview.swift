@@ -73,6 +73,11 @@ struct FilePreviewSheet: View {
                         Label("Не удалось открыть файл", systemImage: "doc.questionmark")
                     } description: {
                         Text("Документ не получилось загрузить.")
+                    } actions: {
+                        Button("Повторить") {
+                            Task { await resolve() }
+                        }
+                        .pressable()
                     }
                 } else {
                     VStack(spacing: 12) {

@@ -80,6 +80,7 @@ struct ChannelComposer: View {
                             .frame(width: 36, height: 36)
                             .background(Color(red: 0.13, green: 0.62, blue: 0.85), in: Circle())
                     }
+                    .pressable()
                 } else {
                     micButton
                 }

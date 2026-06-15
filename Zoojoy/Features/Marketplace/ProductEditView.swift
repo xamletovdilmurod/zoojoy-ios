@@ -148,7 +148,9 @@ struct ProductEditView: View {
                     }
                     field("В наличии") {
                         Button {
-                            model.inStock.toggle()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                model.inStock.toggle()
+                            }
                         } label: {
                             Text(model.inStock ? "✓ Да" : "✗ Нет")
                                 .font(.subheadline.weight(.bold))
@@ -314,7 +316,9 @@ struct MktFlowChips: View {
             let label = options.first { $0.value == value }?.label ?? value
             let active = selected == value
             Button {
-                selected = value
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    selected = value
+                }
             } label: {
                 Text(label)
                     .font(.caption.weight(.bold))

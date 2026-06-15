@@ -159,7 +159,7 @@ struct DirectorySubmitView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(active ? Color.dirCoral : Color.primary.opacity(0.12), lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
+                        .pressable()
                     }
                 }
                 .padding(.vertical, 4)

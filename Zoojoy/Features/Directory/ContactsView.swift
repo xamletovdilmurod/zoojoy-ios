@@ -59,11 +59,15 @@ final class ContactsViewModel: ObservableObject {
     func remove(_ contact: SavedContact) async {
         guard let username = contact.user.username, !username.isEmpty else { return }
         let snapshot = contacts
-        contacts.removeAll { $0.id == contact.id }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            contacts.removeAll { $0.id == contact.id }
+        }
         do {
             _ = try await UsersAPI.unsaveContact(username: username)
         } catch {
-            contacts = snapshot
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                contacts = snapshot
+            }
             actionError = zjErrorMessage(error)
         }
     }

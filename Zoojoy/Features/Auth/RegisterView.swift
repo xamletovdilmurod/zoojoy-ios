@@ -223,6 +223,31 @@ struct RegisterView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(AuthPalette.coral.opacity(0.2), lineWidth: 2))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "shield").font(.system(size: 12))
+                        Text("ПРОВЕРКА НА ЧЕЛОВЕКА")
+                            .font(.system(size: 10, weight: .black)).tracking(1.2)
+                    }
+                    .foregroundStyle(AuthPalette.coral)
+
+                    HStack(spacing: 12) {
+                        SkeletonBar(height: 22)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        SkeletonBar(width: 72, height: 44, cornerRadius: 12)
+                        SkeletonBar(width: 40, height: 40, cornerRadius: 12)
+                    }
+                    .shimmering()
+                }
+                .padding(16)
+                .background(Color(.secondarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(AuthPalette.coral.opacity(0.2), lineWidth: 2))
+                .accessibilityHidden(true)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -289,7 +314,10 @@ final class RegisterModel: ObservableObject {
     @Published var signedIn: AuthTokenResponse?
 
     func loadCaptcha() async {
-        do { captcha = try await AuthExtraAPI.getCaptcha() }
+        do {
+            let next = try await AuthExtraAPI.getCaptcha()
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { captcha = next }
+        }
         catch { /* keep the form usable; user can retry refresh */ }
     }
 

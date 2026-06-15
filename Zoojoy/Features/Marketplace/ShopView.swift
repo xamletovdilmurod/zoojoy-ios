@@ -32,12 +32,14 @@ final class ShopViewModel: ObservableObject {
 
     func select(_ value: String) async {
         guard value != animalType else { return }
-        animalType = value
         // Drop the previous filter's rows so the new filter paints from its
         // own cache (or a skeleton when uncached), mirroring per-filter query
         // keys on the RN side.
-        products = []
-        total = 0
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            animalType = value
+            products = []
+            total = 0
+        }
         await load()
     }
 }

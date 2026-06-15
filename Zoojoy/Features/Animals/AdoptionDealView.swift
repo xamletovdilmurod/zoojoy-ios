@@ -80,10 +80,13 @@ final class AdoptionDealViewModel: ObservableObject {
 
     func submitVideoReport(mode: RecordingMode) async {
         guard let item = videoItem else { return }
-        busy = true; defer { busy = false }
+        busy = true
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else {
-                actionError = "Не удалось прочитать видео."; return
+                videoItem = nil
+                actionError = "Не удалось прочитать видео."
+                busy = false
+                return
             }
             _ = try await AnimalsAPI.submitAdoptionReport(
                 dealId: dealId,
@@ -93,7 +96,11 @@ final class AdoptionDealViewModel: ObservableObject {
                 ? "Спасибо, что показали себя вместе с питомцем — это сильный знак доверия."
                 : "Спасибо за отчёт! Следующий через 3 дня."
             await load()
-        } catch { actionError = zjErrorMessage(error) }
+        } catch {
+            videoItem = nil
+            actionError = zjErrorMessage(error)
+        }
+        busy = false
     }
 }
 
@@ -412,7 +419,7 @@ private struct ConcernComposer: View {
                     TextField("Например: усыновитель не выходит на связь две недели",
                               text: $text, axis: .vertical).lineLimit(3...8)
                 } footer: {
-                    Text("Одна жалоба переводит сделку в «Предупреждение», две — в «Чёрный список».")
+                    Text("Одна жалоба переводит сделку в «Предупреждение», две и больше — в «Чёрный список».")
                 }
                 Section {
                     Button("Отправить жалобу", role: .destructive) {

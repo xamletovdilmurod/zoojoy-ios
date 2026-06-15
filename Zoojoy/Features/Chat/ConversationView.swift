@@ -466,6 +466,7 @@ struct ConversationView: View {
                     Text("\(min(model.searchIdx, total - 1) + 1)/\(total)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .animation(.easeInOut(duration: 0.2), value: total)
                     Button { model.stepSearch(-1) } label: { Image(systemName: "chevron.up") }
                     Button { model.stepSearch(1) } label: { Image(systemName: "chevron.down") }
                 } else if !model.searchQuery.isEmpty {
@@ -477,7 +478,9 @@ struct ConversationView: View {
             }
             HStack(spacing: 6) {
                 ForEach(ConversationViewModel.SearchScope.allCases) { scope in
-                    Button { model.searchScope = scope } label: {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { model.searchScope = scope }
+                    } label: {
                         Label(scope.label, systemImage: scope.icon)
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 9)
@@ -487,6 +490,7 @@ struct ConversationView: View {
                             .foregroundStyle(model.searchScope == scope ? Color.pink : .secondary)
                     }
                     .buttonStyle(.plain)
+                    .pressable()
                 }
                 Spacer()
             }

@@ -9,9 +9,9 @@ final class MyAnimalsViewModel: ObservableObject {
     private let cacheKey = "animals.mine"
 
     func load() async {
-        loading = true; error = nil
+        withAnimation(.easeInOut(duration: 0.25)) { loading = true; error = nil }
         if animals.isEmpty, let cached: [Animal] = ResponseCache.shared.list(for: cacheKey) {
-            animals = cached
+            withAnimation(.easeInOut(duration: 0.25)) { animals = cached }
         }
         do {
             // Share the envelope-safe + per-row-defensive list path the
@@ -20,10 +20,11 @@ final class MyAnimalsViewModel: ObservableObject {
             // network read — no separate encoder whose date/key format
             // could drift from `APIClient.decoder` and silently drop
             // every row on the cached paint.
-            animals = try await APIClient.shared.requestListCached(
+            let fetched = try await APIClient.shared.requestListCached(
                 "animals/", query: ["mine": "1"], cacheKey: cacheKey)
-        } catch { if animals.isEmpty { self.error = zjErrorMessage(error) } }
-        loading = false
+            withAnimation(.easeInOut(duration: 0.25)) { animals = fetched }
+        } catch { if animals.isEmpty { withAnimation(.easeInOut(duration: 0.25)) { self.error = zjErrorMessage(error) } } }
+        withAnimation(.easeInOut(duration: 0.25)) { loading = false }
     }
 }
 
@@ -37,8 +38,10 @@ struct MyAnimalsView: View {
             Group {
                 if model.animals.isEmpty && model.loading {
                     ScrollView { SkeletonList(count: 6, style: .card) }
+                        .transition(.opacity)
                 } else if let error = model.error, model.animals.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
+                        .transition(.opacity)
                 } else if model.animals.isEmpty {
                     ContentUnavailableView {
                         Label("У вас пока нет объявлений", systemImage: "square.stack.3d.up")
@@ -48,6 +51,7 @@ struct MyAnimalsView: View {
                         Button("Создать объявление") { showNew = true }
                             .buttonStyle(.borderedProminent)
                     }
+                    .transition(.opacity)
                 } else {
                     List(model.animals) { animal in
                         NavigationLink {
@@ -58,6 +62,7 @@ struct MyAnimalsView: View {
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
+                    .transition(.opacity)
                 }
             }
             .navigationTitle("Мои объявления")

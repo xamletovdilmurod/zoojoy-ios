@@ -531,12 +531,14 @@ struct BecomeSellerView: View {
                     ? (model.quizMulti[q.key]?.contains(opt.value) ?? false)
                     : (model.quizSingle[q.key] == opt.value)
                 Button {
-                    if multi {
-                        var set = model.quizMulti[q.key] ?? []
-                        if set.contains(opt.value) { set.remove(opt.value) } else { set.insert(opt.value) }
-                        model.quizMulti[q.key] = set
-                    } else {
-                        model.quizSingle[q.key] = opt.value
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        if multi {
+                            var set = model.quizMulti[q.key] ?? []
+                            if set.contains(opt.value) { set.remove(opt.value) } else { set.insert(opt.value) }
+                            model.quizMulti[q.key] = set
+                        } else {
+                            model.quizSingle[q.key] = opt.value
+                        }
                     }
                 } label: {
                     Text(opt.label)

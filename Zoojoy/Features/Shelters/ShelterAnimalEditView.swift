@@ -89,7 +89,9 @@ final class ShelterAnimalEditViewModel: ObservableObject {
         }
         do {
             try await AnimalsAPI.deleteAnimalImage(slug: slug, imageId: image.id)
-            existingImages.removeAll { $0.id == image.id }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                existingImages.removeAll { $0.id == image.id }
+            }
         } catch {
             self.error = zjErrorMessage(error)
         }

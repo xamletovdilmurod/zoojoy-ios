@@ -64,6 +64,11 @@ struct StoriesBarView: View {
         Group {
             if model.bundles.isEmpty && model.loading && hideCreate {
                 StoriesRailSkeleton()
+            } else if let error = model.error, model.bundles.isEmpty {
+                StoriesRailErrorView(message: error) {
+                    Task { await model.load(myId: myId) }
+                }
+                .transition(.opacity)
             } else if model.bundles.isEmpty && hideCreate {
                 EmptyView()
             } else {
@@ -125,6 +130,43 @@ private struct StoriesRailSkeleton: View {
         }
         .shimmering()
         .accessibilityHidden(true)
+    }
+}
+
+/// Compact inline error + retry affordance for the rail. Sized to the
+/// rail's row height so a load failure shows something tappable instead
+/// of a blank strip.
+private struct StoriesRailErrorView: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        Button(action: retry) {
+            HStack(spacing: 8) {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(storyCoral)
+                Text(message)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .bold))
+                    Text("Повторить")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .foregroundStyle(storyCoral)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .pressable()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 }
 

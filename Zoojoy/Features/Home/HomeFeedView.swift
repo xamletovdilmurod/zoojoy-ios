@@ -89,6 +89,7 @@ struct HomeFeedView: View {
     @State private var showNewListing = false
     @State private var route: HomeRoute?
     @State private var showThanks = false
+    @State private var isCreating = false
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -140,7 +141,7 @@ struct HomeFeedView: View {
             .overlay(alignment: .top) { thanksToast }
         }
         .task { if model.feed.isEmpty { await model.load() } }
-        .sheet(isPresented: $showNewListing) {
+        .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {
             NewAnimalView(onCreated: { handleCreated($0) })
         }
         .sheet(item: $route) { r in
@@ -153,6 +154,7 @@ struct HomeFeedView: View {
     /// (so it appears with the hero/rail without waiting for a reload) and
     /// flash a self-dismissing thank-you toast.
     private func handleCreated(_ detail: AnimalDetail) {
+        isCreating = false
         let card = Animal(detail: detail)
         withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
             model.feed.removeAll { $0.id == card.id }
@@ -236,6 +238,7 @@ struct HomeFeedView: View {
     /// Coral "+ Объявление" pill — the primary create CTA.
     private var newListingFAB: some View {
         Button {
+            isCreating = true
             showNewListing = true
         } label: {
             HStack(spacing: 8) {
@@ -255,6 +258,9 @@ struct HomeFeedView: View {
             .shadow(color: homeCoral.opacity(0.4), radius: 12, y: 6)
         }
         .buttonStyle(.plain)
+        .disabled(isCreating)
+        .opacity(isCreating ? 0.55 : 1)
+        .animation(.easeInOut(duration: 0.2), value: isCreating)
         .padding(.trailing, 16)
         .padding(.bottom, 20)
     }

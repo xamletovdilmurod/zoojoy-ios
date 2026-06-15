@@ -342,8 +342,20 @@ struct ChatListView: View {
         }
     }
 
+    /// Animate the tab change through a proxy binding so the segment swap
+    /// drives both the picker thumb AND the dependent filtered-row swap in
+    /// the same `List` (insert/remove transition), not just the control.
+    private var tabSelection: Binding<ChatListViewModel.Tab> {
+        Binding(
+            get: { model.tab },
+            set: { newTab in
+                withAnimation(.easeInOut(duration: 0.25)) { model.tab = newTab }
+            }
+        )
+    }
+
     private var tabPicker: some View {
-        Picker("", selection: $model.tab) {
+        Picker("", selection: tabSelection) {
             ForEach(ChatListViewModel.Tab.allCases) { tab in
                 let n = model.count(for: tab)
                 Text(n > 0 ? "\(tab.label) (\(n))" : tab.label).tag(tab)

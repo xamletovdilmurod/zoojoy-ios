@@ -88,7 +88,9 @@ final class ChannelViewModel: ObservableObject {
     func submitPost(text: String, media: [ChannelUploadFile], poll: ChannelPollPayload?) async -> Bool {
         do {
             let saved = try await ChannelsAPI.createChannelPost(slug: slug, text: text, media: media, poll: poll)
-            posts.insert(saved, at: 0)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                posts.insert(saved, at: 0)
+            }
             await refreshPosts()
             return true
         } catch {
@@ -339,7 +341,7 @@ struct ChannelPostCard: View {
                     .clipped()
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .pressable()
             }
 
             VStack(alignment: .leading, spacing: 8) {

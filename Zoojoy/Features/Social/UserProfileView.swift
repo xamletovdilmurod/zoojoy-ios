@@ -31,8 +31,10 @@ final class UserProfileViewModel: ObservableObject {
     }
 
     func toggleMute() async {
-        guard let snapshot = profile else { return }
+        guard !busyMute, let snapshot = profile else { return }
         let next = !(snapshot.isMutedByMe ?? false)
+        busyMute = true
+        defer { busyMute = false }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             profile?.isMutedByMe = next
         }
@@ -47,9 +49,11 @@ final class UserProfileViewModel: ObservableObject {
     /// falls back to the display name. Optimistic: the flag flips instantly
     /// and reverts on failure.
     func saveContact(name: String) async {
-        guard let snapshot = profile else { return }
+        guard !busySave, let snapshot = profile else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let nickname = trimmed.isEmpty ? snapshot.displayName : trimmed
+        busySave = true
+        defer { busySave = false }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             profile?.isSavedByMe = true
         }
@@ -61,7 +65,9 @@ final class UserProfileViewModel: ObservableObject {
     }
 
     func removeContact() async {
-        guard let snapshot = profile else { return }
+        guard !busySave, let snapshot = profile else { return }
+        busySave = true
+        defer { busySave = false }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             profile?.isSavedByMe = false
         }
@@ -75,9 +81,11 @@ final class UserProfileViewModel: ObservableObject {
     /// Block / unblock via the Chat block list (`/chat/blocked/`). Updates
     /// the local flag optimistically on success.
     func toggleBlock() async {
-        guard let snapshot = profile else { return }
+        guard !busyBlock, let snapshot = profile else { return }
         let id = snapshot.id
         let willBlock = !(snapshot.isBlockedByMe ?? false)
+        busyBlock = true
+        defer { busyBlock = false }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             profile?.isBlockedByMe = willBlock
         }
@@ -238,6 +246,14 @@ struct UserProfileView: View {
         } message: {
             Text("Под каким именем сохранить этот контакт?")
         }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.error != nil },
+            set: { if !$0 { model.error = nil } }
+        )) {
+            Button("ОК", role: .cancel) {}
+        } message: {
+            Text(model.error ?? "")
+        }
     }
 
     // MARK: Cold-load skeleton
@@ -383,6 +399,10 @@ struct UserProfileView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: p.isMutedByMe)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: saved)
+        .animation(.easeInOut(duration: 0.2), value: model.busyMute)
+        .animation(.easeInOut(duration: 0.2), value: model.busySave)
     }
 
     // MARK: Stats row
@@ -456,10 +476,14 @@ struct UserProfileView: View {
         VStack(spacing: 6) {
             if busy {
                 ProgressView().tint(tint).frame(height: 20)
+                    .transition(.opacity)
             } else {
                 Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(tint)
+                    .contentTransition(.symbolEffect(.replace))
+                    .transition(.opacity)
             }
             Text(label).font(.caption2.weight(.bold)).foregroundStyle(tint)
+                .contentTransition(.opacity)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)

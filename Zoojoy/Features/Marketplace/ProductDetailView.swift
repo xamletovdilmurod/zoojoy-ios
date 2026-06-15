@@ -60,14 +60,18 @@ struct ProductDetailView: View {
         Group {
             if let d = model.detail {
                 content(d)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
             } else if model.loading {
                 skeleton
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
             } else if let error = model.error {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
                 Color.clear
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: model.detail == nil)
+        .animation(.easeInOut(duration: 0.25), value: model.loading)
         .navigationTitle("Товар")
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.detail == nil { await model.load() } }

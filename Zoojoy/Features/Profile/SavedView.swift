@@ -105,7 +105,9 @@ struct SavedView: View {
                     .foregroundStyle(active ? .white : .primary)
                     .padding(.horizontal, 13).padding(.vertical, 8)
                     .background(active ? profileCoral : Color(.secondarySystemGroupedBackground), in: Capsule())
-                    .onTapGesture { model.species = f }
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { model.species = f }
+                    }
                 }
             }
         }
@@ -224,22 +226,5 @@ private struct SavedTile: View {
         .padding(8)
         .background(Color(.secondarySystemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-}
-
-/// Cross-domain: the animal detail screen lives in the Animals domain.
-private struct AnimalDetailPlaceholderView: View {
-    let animal: Animal
-    var body: some View {
-        VStack(spacing: 12) {
-            // TODO: cross-domain — replace with the real AnimalDetailView (Animals domain).
-            PetAsyncImage(url: animal.imageURL, species: animal.species)
-                .frame(height: 200).clipShape(RoundedRectangle(cornerRadius: 16))
-            Text(animal.title).font(.title3.weight(.bold))
-            Text(animal.subtitle).foregroundStyle(.secondary)
-        }
-        .padding()
-        .navigationTitle(animal.title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

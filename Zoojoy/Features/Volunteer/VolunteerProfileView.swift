@@ -44,7 +44,9 @@ final class VolunteerProfileViewModel: ObservableObject {
     }
 
     func toggle(_ k: MissionKind) {
-        if let idx = skills.firstIndex(of: k) { skills.remove(at: idx) } else { skills.append(k) }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            if let idx = skills.firstIndex(of: k) { skills.remove(at: idx) } else { skills.append(k) }
+        }
     }
 
     func save() async -> Bool {

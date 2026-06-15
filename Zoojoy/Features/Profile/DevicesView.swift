@@ -60,6 +60,7 @@ struct DevicesView: View {
                         row(device)
                     }
                 }
+                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.devices)
             }
         }
         .navigationTitle("Мои устройства")

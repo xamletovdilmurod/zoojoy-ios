@@ -75,6 +75,7 @@ struct ShelterSettingsView: View {
     @EnvironmentObject private var auth: AuthStore
     @State private var showEditor = false
     @State private var showAddMember = false
+    @State private var pendingRemove: ShelterMember?
 
     var body: some View {
         Group {
@@ -107,6 +108,16 @@ struct ShelterSettingsView: View {
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        .confirmationDialog("Удалить участника?", isPresented: Binding(
+            get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }
+        ), titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                if let member = pendingRemove { Task { await model.removeMember(member) } }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Участник потеряет доступ к приюту. Это действие нельзя отменить.")
+        }
     }
 
     private func content(_ profile: ShelterDashboard.Profile) -> some View {
@@ -178,7 +189,7 @@ struct ShelterSettingsView: View {
         .padding(.vertical, 4)
         .swipeActions {
             Button(role: .destructive) {
-                Task { await model.removeMember(member) }
+                pendingRemove = member
             } label: { Label("Удалить", systemImage: "trash") }
         }
     }

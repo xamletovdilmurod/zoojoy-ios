@@ -8,6 +8,7 @@ final class EditAnimalViewModel: ObservableObject {
     @Published var error: String?
     @Published var actionError: String?
     @Published var busy = false
+    @Published var savedOK = false
 
     @Published var title = ""
     @Published var description = ""
@@ -72,11 +73,15 @@ final class EditAnimalViewModel: ObservableObject {
             actionError = "Нужно хотя бы одно фото."
             return
         }
-        busy = true; defer { busy = false }
+        busy = true
         do {
             try await AnimalsAPI.deleteAnimalImage(slug: slug, imageId: imageId)
             await load()
-        } catch { actionError = zjErrorMessage(error) }
+            busy = false
+        } catch {
+            actionError = zjErrorMessage(error)
+            busy = false
+        }
     }
 }
 
@@ -103,6 +108,7 @@ struct EditAnimalView: View {
                 Color.clear
             }
         }
+        .overlay(alignment: .top) { savedToast }
         .navigationTitle("Редактировать")
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -110,6 +116,27 @@ struct EditAnimalView: View {
         .alert("Ошибка", isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
         )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+    }
+
+    @ViewBuilder
+    private var savedToast: some View {
+        if model.savedOK {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.title3)
+                Text("Изменения сохранены")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+            .padding(.top, 10)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
     }
 
     @ViewBuilder
@@ -172,13 +199,23 @@ struct EditAnimalView: View {
 
             Section {
                 Button {
-                    Task { if await model.save() { onSaved(); dismiss() } }
+                    Task {
+                        if await model.save() {
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                model.savedOK = true
+                            }
+                            try? await Task.sleep(nanoseconds: 900_000_000)
+                            onSaved()
+                            dismiss()
+                        }
+                    }
                 } label: {
                     HStack {
                         if model.busy { ProgressView() } else { Text("Сохранить").bold() }
                     }.frame(maxWidth: .infinity)
                 }
-                .disabled(model.busy)
+                .disabled(model.busy || model.savedOK)
             }
         }
         .scrollDismissesKeyboard(.interactively)

@@ -176,7 +176,7 @@ struct ShelterAnimalsView: View {
             HStack(spacing: 8) {
                 ForEach(ShelterAnimalsViewModel.StatusFilter.allCases) { f in
                     Button {
-                        model.filter = f
+                        withAnimation(.easeInOut(duration: 0.25)) { model.filter = f }
                     } label: {
                         Text(f.label)
                             .font(.caption.weight(.semibold))

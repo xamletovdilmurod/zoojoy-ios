@@ -24,7 +24,9 @@ final class ShelterStoriesViewModel: ObservableObject {
     func delete(_ story: ShelterStory) async {
         do {
             try await SheltersAPI.deleteStory(id: story.id)
-            stories.removeAll { $0.id == story.id }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                stories.removeAll { $0.id == story.id }
+            }
         } catch {
             self.error = zjErrorMessage(error)
         }
@@ -74,6 +76,12 @@ struct ShelterStoriesView: View {
         } message: {
             Text("Это действие нельзя отменить.")
         }
+        .alert("Не удалось", isPresented: Binding(
+            get: { model.error != nil && !model.stories.isEmpty },
+            set: { if !$0 { model.error = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.error ?? "") }
     }
 
     private var storiesSkeleton: some View {
@@ -183,6 +191,7 @@ struct ShelterStoryComposerView: View {
                     PhotosPicker(selection: $model.item, matching: .images) {
                         Label(model.item == nil ? "Выбрать фото" : "Фото выбрано", systemImage: "photo")
                     }
+                    .disabled(model.busy)
                 }
                 Section("Тип") {
                     Picker("Тип", selection: $model.kind) {
