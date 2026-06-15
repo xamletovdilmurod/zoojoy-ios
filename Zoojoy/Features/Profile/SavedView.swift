@@ -129,7 +129,7 @@ struct SavedView: View {
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(model.filtered) { animal in
                     NavigationLink {
-                        AnimalDetailPlaceholderView(animal: animal)
+                        AnimalDetailView(slug: animal.slug)
                     } label: {
                         SavedTile(animal: animal)
                     }

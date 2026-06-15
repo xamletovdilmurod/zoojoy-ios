@@ -18,8 +18,10 @@ final class BlockedUsersViewModel: ObservableObject {
     }
 
     func unblock(_ id: Int) async {
-        do { try await ProfileAPI.unblockUser(id: id); await load() }
-        catch { actionError = zjErrorMessage(error) }
+        let snapshot = users
+        users.removeAll { $0.id == id }   // optimistic: row vanishes instantly
+        do { try await ProfileAPI.unblockUser(id: id) }
+        catch { users = snapshot; actionError = zjErrorMessage(error) }
     }
 }
 

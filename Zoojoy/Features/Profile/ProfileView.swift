@@ -9,6 +9,21 @@ final class ProfileStore: ObservableObject {
     @Published var me: MeDetail?
     @Published var loading = false
     @Published var error: String?
+    /// Live counts for the stat tiles — fetched like RN (animals/?mine=1 and
+    /// adoption-requests/?role=all) so they reflect ALL the user's listings
+    /// (not just the serializer's active-only listings_count) and real requests.
+    @Published var listingsCountLive: Int?
+    @Published var requestsCountLive: Int?
+
+    func loadCounts() async {
+        async let listings: [Animal] = (try? await APIClient.shared.requestListCached(
+            "animals/", query: ["mine": "1"], cacheKey: "animals.mine")) ?? []
+        async let requests: [AdoptionRequest] = (try? await APIClient.shared.requestListCached(
+            "adoption-requests/", query: ["role": "all"], cacheKey: "adoption.requests.all")) ?? []
+        let l = await listings, r = await requests
+        listingsCountLive = l.count
+        requestsCountLive = r.count
+    }
 
     func load(force: Bool = false) async {
         if me != nil && !force { return }
@@ -95,8 +110,8 @@ struct ProfileView: View {
             }
         }
         .environmentObject(store)
-        .task { await store.load() }
-        .refreshable { await store.refresh() }
+        .task { await store.load(); await store.loadCounts() }
+        .refreshable { await store.refresh(); await store.loadCounts() }
         .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
             Button("Выйти", role: .destructive) { Task { await auth.logout() } }
             Button("Отмена", role: .cancel) {}
@@ -186,16 +201,16 @@ struct ProfileView: View {
     private var statTiles: some View {
         HStack(spacing: 10) {
             NavigationLink {
-                MyListingsPlaceholderView()
+                MyAnimalsView()
             } label: {
                 StatTile(icon: "square.stack.3d.up.fill",
-                         value: String(me?.listingsCount ?? 0), label: "Объявления", tint: profileCoral)
+                         value: String(store.listingsCountLive ?? me?.listingsCount ?? 0), label: "Объявления", tint: profileCoral)
             }
             NavigationLink {
-                RequestsPlaceholderView()
+                AdoptionListView()
             } label: {
                 StatTile(icon: "doc.text.fill",
-                         value: String(me?.referralsCount ?? 0), label: "Заявки", tint: profileViolet)
+                         value: String(store.requestsCountLive ?? 0), label: "Заявки", tint: profileViolet)
             }
             NavigationLink {
                 PawsView().environmentObject(store)
@@ -305,10 +320,10 @@ struct ProfileView: View {
 
     private var activitySection: some View {
         ProfileSection(title: "Активность") {
-            NavigationLink { RequestsPlaceholderView() } label: {
+            NavigationLink { AdoptionListView() } label: {
                 ProfileNavRow(icon: "doc.text.fill", tint: profileCoral, title: "Мои заявки")
             }
-            NavigationLink { MyListingsPlaceholderView() } label: {
+            NavigationLink { MyAnimalsView() } label: {
                 ProfileNavRow(icon: "list.bullet", tint: profileCoralLight, title: "Мои объявления")
             }
             NavigationLink { SavedView() } label: {
