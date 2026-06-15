@@ -236,7 +236,7 @@ final class MediaDownloadModel: NSObject, ObservableObject {
             return
         }
         if kind == .circle {
-            cacheLog.error("bind cache MISS circle key=\(ChatMediaCache.stableKey(remoteURL), privacy: .public) slot=\(ChatMediaCache.path(for: remoteURL, kind: kind).lastPathComponent, privacy: .public) autoDownload=\(self.autoDownload, privacy: .public)")
+            cacheLog.error("bind cache MISS circle key=\(ChatMediaCache.stableKey(remoteURL), privacy: .public) slot=\(ChatMediaCache.path(for: remoteURL, kind: self.kind).lastPathComponent, privacy: .public) autoDownload=\(self.autoDownload, privacy: .public)")
         }
         if autoDownload { start() }
     }
