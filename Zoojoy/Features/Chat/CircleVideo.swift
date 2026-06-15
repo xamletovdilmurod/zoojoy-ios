@@ -157,6 +157,14 @@ struct CircleVideoBubble: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+        .overlay(alignment: .topLeading) {
+            Text("u\(url != nil ? 1 : 0)l\(localURL != nil ? 1 : 0)d\(download.localURL != nil ? 1 : 0)p\(poster != nil ? 1 : 0) \(String(describing: download.phase))")
+                .font(.system(size: 9, weight: .heavy))
+                .foregroundStyle(.yellow)
+                .padding(.horizontal, 3).padding(.vertical, 1)
+                .background(.black.opacity(0.7))
+                .allowsHitTesting(false)
+        }
         .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
         .scaleEffect(expanded ? 1.04 : 1)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: expanded)
