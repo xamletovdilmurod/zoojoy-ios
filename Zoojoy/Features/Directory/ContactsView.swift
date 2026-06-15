@@ -7,7 +7,6 @@ final class ContactsViewModel: ObservableObject {
     @Published var error: String?
     @Published var query = ""
 
-    @Published var startingChat = false
     @Published var openedConversationId: Int?
     @Published var actionError: String?
 
@@ -42,15 +41,19 @@ final class ContactsViewModel: ObservableObject {
 
     func openChat(with contact: SavedContact) async {
         guard let username = contact.user.username, !username.isEmpty else { return }
-        startingChat = true
+        let snapshot = openedConversationId
         actionError = nil
         do {
             let convo = try await ChatAPI.startDirect(username: username)
-            openedConversationId = convo.id
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                openedConversationId = convo.id
+            }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                openedConversationId = snapshot
+            }
             actionError = zjErrorMessage(error)
         }
-        startingChat = false
     }
 
     func remove(_ contact: SavedContact) async {
@@ -189,12 +192,6 @@ struct ContactsView: View {
             .listStyle(.plain)
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.load() }
-            .overlay {
-                if model.startingChat {
-                    ProgressView().padding(20)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                }
-            }
         }
     }
 

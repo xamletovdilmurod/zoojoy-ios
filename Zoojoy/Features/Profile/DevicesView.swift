@@ -21,8 +21,15 @@ final class DevicesViewModel: ObservableObject {
     }
 
     func kick(_ id: Int) async {
-        do { try await ProfileAPI.kickDevice(id: id); await load() }
-        catch { actionError = zjErrorMessage(error) }
+        let snapshot = devices
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            devices.removeAll { $0.id == id }
+        }
+        do { try await ProfileAPI.kickDevice(id: id) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { devices = snapshot }
+            actionError = zjErrorMessage(error)
+        }
     }
 }
 

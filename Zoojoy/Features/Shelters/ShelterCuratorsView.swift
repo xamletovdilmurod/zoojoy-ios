@@ -4,8 +4,8 @@ import SwiftUI
 final class ShelterCuratorsViewModel: ObservableObject {
     @Published var requests: [CuratorRequest] = []
     @Published var loading = false
-    @Published var busy = false
     @Published var error: String?
+    @Published var actionError: String?
     @Published var scope: SheltersAPI.CuratorScope = .open
 
     let scopes: [(SheltersAPI.CuratorScope, String)] = [
@@ -31,24 +31,30 @@ final class ShelterCuratorsViewModel: ObservableObject {
     }
 
     func assign(_ request: CuratorRequest, meId: Int?) async {
-        busy = true
-        defer { busy = false }
+        guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
+        let snapshot = requests
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            requests.remove(at: index)
+        }
         do {
             _ = try await SheltersAPI.assignCuratorRequest(id: request.id)
-            await load(meId: meId)
         } catch {
-            self.error = zjErrorMessage(error)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { requests = snapshot }
+            actionError = zjErrorMessage(error)
         }
     }
 
     func resolve(_ request: CuratorRequest, note: String, meId: Int?) async {
-        busy = true
-        defer { busy = false }
+        guard let index = requests.firstIndex(where: { $0.id == request.id }) else { return }
+        let snapshot = requests
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            requests.remove(at: index)
+        }
         do {
             _ = try await SheltersAPI.resolveCuratorRequest(id: request.id, note: note)
-            await load(meId: meId)
         } catch {
-            self.error = zjErrorMessage(error)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { requests = snapshot }
+            actionError = zjErrorMessage(error)
         }
     }
 }
@@ -94,6 +100,9 @@ struct ShelterCuratorsView: View {
             }
             Button("Отмена", role: .cancel) { resolveNote = "" }
         }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 
     private var listContent: some View {
@@ -145,11 +154,11 @@ struct ShelterCuratorsView: View {
             HStack {
                 if request.status == .open {
                     Button("Взять себе") { Task { await model.assign(request, meId: meId) } }
-                        .buttonStyle(.bordered).disabled(model.busy)
+                        .buttonStyle(.bordered)
                 }
                 if request.status == .assigned {
                     Button("Закрыть") { resolveTarget = request }
-                        .buttonStyle(.borderedProminent).disabled(model.busy)
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }

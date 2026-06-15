@@ -67,11 +67,20 @@ final class ChannelViewModel: ObservableObject {
     }
 
     func toggleSubscribe() async {
+        guard let snapshot = channel else { return }
+        let willSubscribe = !snapshot.isSubscribed
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            channel?.isSubscribed = willSubscribe
+            channel?.subscribersCount = max(0, snapshot.subscribersCount + (willSubscribe ? 1 : -1))
+        }
         do {
             let r = try await ChannelsAPI.toggleSubscribe(slug: slug)
-            channel?.isSubscribed = r.isSubscribed
-            channel?.subscribersCount = r.subscribersCount
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                channel?.isSubscribed = r.isSubscribed
+                channel?.subscribersCount = r.subscribersCount
+            }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { channel = snapshot }
             actionError = zjErrorMessage(error)
         }
     }
@@ -100,19 +109,42 @@ final class ChannelViewModel: ObservableObject {
     }
 
     func deletePost(id: Int) async {
+        guard posts.contains(where: { $0.id == id }) else { return }
+        let snapshot = posts
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            posts.removeAll { $0.id == id }
+        }
         do {
             try await ChannelsAPI.deleteChannelPost(slug: slug, postId: id)
-            posts.removeAll { $0.id == id }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { posts = snapshot }
             actionError = zjErrorMessage(error)
         }
     }
 
     func vote(postId: Int, options: [Int]) async {
+        guard let idx = posts.firstIndex(where: { $0.id == postId }),
+              posts[idx].poll != nil else { return }
+        let snapshot = posts[idx]
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            if var poll = posts[idx].poll {
+                poll.myVotes = options
+                poll.totalVotes += 1
+                for i in poll.options.indices where options.contains(poll.options[i].index) {
+                    poll.options[i].count += 1
+                }
+                posts[idx].poll = poll
+            }
+        }
         do {
             let saved = try await ChannelsAPI.voteChannelPoll(slug: slug, postId: postId, options: options)
-            if let idx = posts.firstIndex(where: { $0.id == postId }) { posts[idx] = saved }
+            if let i = posts.firstIndex(where: { $0.id == postId }) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { posts[i] = saved }
+            }
         } catch {
+            if let i = posts.firstIndex(where: { $0.id == postId }) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { posts[i] = snapshot }
+            }
             actionError = zjErrorMessage(error)
         }
     }

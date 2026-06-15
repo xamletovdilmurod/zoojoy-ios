@@ -7,6 +7,7 @@ final class ShelterSettingsViewModel: ObservableObject {
     @Published var members: [ShelterMember] = []
     @Published var loading = false
     @Published var error: String?
+    @Published var actionError: String?
 
     func load() async {
         loading = true
@@ -29,22 +30,40 @@ final class ShelterSettingsViewModel: ObservableObject {
     }
 
     func updateMember(_ member: ShelterMember, _ patch: SheltersAPI.ShelterMemberPatch) async {
+        guard let idx = members.firstIndex(where: { $0.id == member.id }) else { return }
+        let snapshot = members[idx]
+        var optimistic = snapshot
+        if let role = patch.role { optimistic.role = ShelterMemberRole(rawValue: role) ?? snapshot.role }
+        if let v = patch.canPostStories { optimistic.canPostStories = v }
+        if let v = patch.canManageAnimals { optimistic.canManageAnimals = v }
+        if let v = patch.canManageChats { optimistic.canManageChats = v }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            members[idx] = optimistic
+        }
         do {
             let updated = try await SheltersAPI.updateShelterMember(id: member.id, patch)
-            if let idx = members.firstIndex(where: { $0.id == member.id }) {
-                members[idx] = updated
+            if let i = members.firstIndex(where: { $0.id == member.id }) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { members[i] = updated }
             }
         } catch {
-            self.error = zjErrorMessage(error)
+            if let i = members.firstIndex(where: { $0.id == member.id }) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { members[i] = snapshot }
+            }
+            self.actionError = zjErrorMessage(error)
         }
     }
 
     func removeMember(_ member: ShelterMember) async {
+        guard let idx = members.firstIndex(where: { $0.id == member.id }) else { return }
+        let snapshot = members
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            members.remove(at: idx)
+        }
         do {
             try await SheltersAPI.removeShelterMember(id: member.id)
-            members.removeAll { $0.id == member.id }
         } catch {
-            self.error = zjErrorMessage(error)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { members = snapshot }
+            self.actionError = zjErrorMessage(error)
         }
     }
 }
@@ -84,6 +103,10 @@ struct ShelterSettingsView: View {
                 Task { await model.load() }
             }
         }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil },
+            set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 
     private func content(_ profile: ShelterDashboard.Profile) -> some View {

@@ -87,7 +87,7 @@ struct SettingsView: View {
         .sheet(isPresented: $emojiPickerOpen) {
             EmojiStatusPicker(statuses: model.emojiStatuses,
                               currentId: me?.emojiStatusIcon?.id) { id in
-                Task { if let updated = await model.setEmoji(id) { store.me = updated }; emojiPickerOpen = false }
+                selectEmoji(id)
             }
         }
         .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
@@ -154,7 +154,7 @@ struct SettingsView: View {
                             }
                             .frame(width: 60)
                             .onTapGesture {
-                                Task { if let updated = await model.setRing(ring.key) { store.me = updated } }
+                                selectRing(ring.key)
                             }
                         }
                     }
@@ -199,6 +199,43 @@ struct SettingsView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private func selectRing(_ key: String) {
+        let snapshot = store.me?.profileRing
+        guard key != (snapshot ?? "none") else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            store.me?.profileRing = key
+        }
+        Task {
+            if let updated = await model.setRing(key) {
+                store.me = updated
+            } else {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    store.me?.profileRing = snapshot
+                }
+                model.error = "Не удалось изменить рамку профиля"
+            }
+        }
+    }
+
+    private func selectEmoji(_ id: Int?) {
+        let snapshot = store.me?.emojiStatusIcon
+        let picked = id.flatMap { wanted in model.emojiStatuses.first { $0.id == wanted } }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            store.me?.emojiStatusIcon = picked
+        }
+        emojiPickerOpen = false
+        Task {
+            if let updated = await model.setEmoji(id) {
+                store.me = updated
+            } else {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    store.me?.emojiStatusIcon = snapshot
+                }
+                model.error = "Не удалось изменить эмодзи-статус"
             }
         }
     }

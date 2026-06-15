@@ -59,7 +59,6 @@ final class LostPetReportViewModel: NSObject, ObservableObject, CLLocationManage
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 
     func submit() async -> Bool {
-        busy = true; defer { busy = false }
         let input = AnimalsAPI.LostPetReportInput(
             lastSeenLabel: label.trimmingCharacters(in: .whitespaces),
             lastSeenLat: coords?.latitude,
@@ -70,18 +69,35 @@ final class LostPetReportViewModel: NSObject, ObservableObject, CLLocationManage
             rewardSum: Double(reward) ?? 0,
             photo: photo
         )
+        busy = true
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            doneMessage = "Уведомляем пользователей Zoojoy в вашем городе…"
+        }
         do {
             let r = try await AnimalsAPI.reportLostPet(slug: slug, input)
-            doneMessage = "Уведомлено \(r.notifiedCount) \(pluralRu(r.notifiedCount, "человек", "человека", "человек")) в вашем городе."
+            busy = false
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                doneMessage = "Уведомлено \(r.notifiedCount) \(pluralRu(r.notifiedCount, "человек", "человека", "человек")) в вашем городе."
+            }
             return true
-        } catch { self.error = zjErrorMessage(error); return false }
+        } catch {
+            busy = false
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { doneMessage = nil }
+            self.error = zjErrorMessage(error)
+            return false
+        }
     }
 
     func resolve(_ status: String) async -> Bool {
         guard let existing else { return false }
-        busy = true; defer { busy = false }
-        do { _ = try await AnimalsAPI.resolveLostPet(reportId: existing.id, status: status); return true }
-        catch { self.error = zjErrorMessage(error); return false }
+        let snapshot = existing
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { self.existing = nil }
+        do { _ = try await AnimalsAPI.resolveLostPet(reportId: snapshot.id, status: status); return true }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { self.existing = snapshot }
+            self.error = zjErrorMessage(error)
+            return false
+        }
     }
 }
 

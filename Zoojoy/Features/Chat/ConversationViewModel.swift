@@ -23,6 +23,9 @@ final class ConversationViewModel: ObservableObject {
     /// "загрузка…" subtitle so a 1:1 chat never shows a blank status line.
     @Published var presenceFetched = false
     @Published var error: String?
+    /// Surfaced after an optimistic mutation (accept/decline request) is
+    /// rolled back on a network failure — distinct from the cold-load `error`.
+    @Published var actionError: String?
     @Published var draft: String = ""
     @Published var replyTarget: Message?
     @Published var editTarget: Message?
@@ -862,28 +865,37 @@ final class ConversationViewModel: ObservableObject {
     }
 
     func acceptRequest() {
-        guard !requestBusy else { return }
-        requestBusy = true
+        guard let c = conversation, c.isRequest else { return }
+        let snapshot = c
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            conversation?.isRequest = false
+        }
         Task {
-            defer { requestBusy = false }
             do {
                 try await ChatAPI.acceptRequest(conversationId)
                 await loadConversation()
                 await loadMessages()
-            } catch { /* the banner stays; user can retry */ }
+            } catch {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { conversation = snapshot }
+                actionError = zjErrorMessage(error)
+            }
         }
     }
 
-    /// Declines the request. On success the conversation is gone for me;
-    /// the caller pops the screen.
+    /// Declines the request. The screen pops instantly (returns true at
+    /// once) while the decline fires in the background; on a network failure
+    /// the conversation state is restored and the error surfaced.
     func declineRequest() async -> Bool {
-        guard !requestBusy else { return false }
-        requestBusy = true
-        defer { requestBusy = false }
-        do {
-            try await ChatAPI.declineRequest(conversationId)
-            return true
-        } catch { return false }
+        guard let c = conversation, c.isRequest else { return false }
+        let snapshot = c
+        Task {
+            do { try await ChatAPI.declineRequest(conversationId) }
+            catch {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { conversation = snapshot }
+                actionError = zjErrorMessage(error)
+            }
+        }
+        return true
     }
 
     // MARK: - Typing

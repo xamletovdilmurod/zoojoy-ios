@@ -29,28 +29,36 @@ final class WallpaperViewModel: ObservableObject {
             alert = .init(title: "Выберите фото", message: "Сначала выберите изображение из галереи.")
             return
         }
-        busy = true; defer { busy = false }
-        do {
-            switch mode {
-            case .personal:
-                try await ProfileAPI.setPersonalWallpaper(convoId: convoId, image: pickedData)
-                done = true
-            case .global:
+        let snapshot = done
+        switch mode {
+        case .personal:
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = true }
+            do { try await ProfileAPI.setPersonalWallpaper(convoId: convoId, image: pickedData) }
+            catch {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = snapshot }
+                alert = .init(title: "Не удалось", message: zjErrorMessage(error))
+            }
+        case .global:
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = true }
+            do {
                 try await ProfileAPI.proposeGlobalWallpaper(
                     convoId: convoId, image: pickedData,
                     caption: caption.trimmingCharacters(in: .whitespacesAndNewlines))
-                alert = .init(title: "Предложение отправлено",
-                              message: "Партнёр увидит баннер сверху чата и сможет принять или отклонить.")
+            } catch {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = snapshot }
+                alert = .init(title: "Не удалось", message: zjErrorMessage(error))
             }
-        } catch {
-            alert = .init(title: "Не удалось", message: zjErrorMessage(error))
         }
     }
 
     func clearGlobal() async {
-        busy = true; defer { busy = false }
-        do { try await ProfileAPI.clearGlobalWallpaper(convoId: convoId); done = true }
-        catch { alert = .init(title: "Не удалось", message: zjErrorMessage(error)) }
+        let snapshot = done
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = true }
+        do { try await ProfileAPI.clearGlobalWallpaper(convoId: convoId) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = snapshot }
+            alert = .init(title: "Не удалось", message: zjErrorMessage(error))
+        }
     }
 }
 

@@ -29,10 +29,14 @@ final class MyProductsViewModel: ObservableObject {
     }
 
     func delete(_ id: Int) async {
+        let snapshot = products
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            products.removeAll { $0.id == id }
+        }
         do {
             try await MarketplaceAPI.deleteMyProduct(id: id)
-            products.removeAll { $0.id == id }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { products = snapshot }
             actionError = zjErrorMessage(error)
         }
     }

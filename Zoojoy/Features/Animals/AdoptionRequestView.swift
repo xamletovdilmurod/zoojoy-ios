@@ -26,15 +26,30 @@ final class AdoptionRequestViewModel: ObservableObject {
     }
 
     func respond(_ decision: String) async {
-        busy = true; defer { busy = false }
+        guard let r = request else { return }
+        let snapshot = r
+        var optimistic = r
+        optimistic.status = decision == "approve" ? .approved : .declined
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = optimistic }
         do { request = try await AnimalsAPI.respondAdoptionRequest(id: requestId, decision: decision) }
-        catch { actionError = zjErrorMessage(error) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
+            actionError = zjErrorMessage(error)
+        }
     }
 
     func revoke() async {
-        busy = true; defer { busy = false }
+        guard let r = request else { return }
+        let snapshot = r
+        var optimistic = r
+        optimistic.status = .revoked
+        optimistic.inCoolingOff = false
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = optimistic }
         do { request = try await AnimalsAPI.revokeAdoptionRequest(id: requestId) }
-        catch { actionError = zjErrorMessage(error) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
+            actionError = zjErrorMessage(error)
+        }
     }
 
     func cancel() async -> Bool {

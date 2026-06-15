@@ -5,6 +5,7 @@ final class ShelterAnimalsViewModel: ObservableObject {
     @Published var animals: [Animal] = []
     @Published var loading = false
     @Published var error: String?
+    @Published var actionError: String?
     @Published var query = ""
     @Published var filter: StatusFilter = .all
     @Published var selection: Set<Int> = []
@@ -57,15 +58,24 @@ final class ShelterAnimalsViewModel: ObservableObject {
 
     func bulk(_ action: AnimalsAPI.BulkAction) async {
         guard !selection.isEmpty else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            _ = try await AnimalsAPI.bulkAnimalAction(ids: Array(selection), action: action)
+        let ids = Array(selection)
+        let removed = animals.enumerated()
+            .filter { selection.contains($0.element.id) }
+            .map { (index: $0.offset, animal: $0.element) }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            animals.removeAll { selection.contains($0.id) }
             selection.removeAll()
             selecting = false
-            await load()
+        }
+        do {
+            _ = try await AnimalsAPI.bulkAnimalAction(ids: ids, action: action)
         } catch {
-            self.error = zjErrorMessage(error)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                for entry in removed {
+                    animals.insert(entry.animal, at: min(entry.index, animals.count))
+                }
+            }
+            actionError = zjErrorMessage(error)
         }
     }
 }
@@ -131,6 +141,10 @@ struct ShelterAnimalsView: View {
             }
         }
         .task { if model.animals.isEmpty { await model.load() } }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil },
+            set: { if !$0 { model.actionError = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 
     private var listContent: some View {

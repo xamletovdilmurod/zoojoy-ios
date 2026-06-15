@@ -25,11 +25,30 @@ final class PetDiaryViewModel: ObservableObject {
     }
 
     func create(_ entry: AnimalsAPI.NewDiaryEntry) async -> Bool {
+        let snapshot = entries
+        let tempId = (entries.map(\.id).min().map { min($0, 0) } ?? 0) - 1
+        let optimistic = PetDiaryEntry(
+            id: tempId,
+            kind: entry.kind,
+            kindLabel: entry.kind.label,
+            title: entry.title,
+            body: entry.body,
+            happenedAt: entry.happenedAt ?? Date(),
+            nextReminderAt: entry.nextReminderAt
+        )
+        let insertAt = entries.firstIndex { $0.happenedAt < optimistic.happenedAt } ?? entries.count
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            entries.insert(optimistic, at: insertAt)
+        }
         do {
             _ = try await AnimalsAPI.createPetDiaryEntry(slug: slug, entry)
             await load()
             return true
-        } catch { actionError = zjErrorMessage(error); return false }
+        } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { entries = snapshot }
+            actionError = zjErrorMessage(error)
+            return false
+        }
     }
 
     func delete(_ id: Int) async {

@@ -5,7 +5,6 @@ final class ChannelSettingsViewModel: ObservableObject {
     let slug: String
     @Published var channel: Channel?
     @Published var loading = false
-    @Published var working = false
     @Published var error: String?
     @Published var info: String?
 
@@ -27,14 +26,23 @@ final class ChannelSettingsViewModel: ObservableObject {
     }
 
     func createDiscussionGroup() async {
-        working = true
+        guard let c = channel, c.discussionGroup == nil else { return }
+        let snapshot = c
         error = nil
-        defer { working = false }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            channel?.discussionGroup = -1
+        }
         do {
-            _ = try await ChannelsAPI.linkDiscussGroup(slug: slug)
-            channel = try await ChannelsAPI.fetchChannel(slug: slug)
+            let result = try await ChannelsAPI.linkDiscussGroup(slug: slug)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                channel?.discussionGroup = result.discussionGroupId
+            }
+            if let refreshed = try? await ChannelsAPI.fetchChannel(slug: slug) {
+                channel = refreshed
+            }
             info = "Группа обсуждения создана."
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { channel = snapshot }
             self.error = zjErrorMessage(error)
         }
     }
@@ -119,23 +127,23 @@ struct ChannelSettingsView: View {
                     }
                 }
 
-                if let groupId = channel.discussionGroup {
+                if let groupId = channel.discussionGroup, groupId > 0 {
                     NavigationLink {
                         ConversationView(conversationId: groupId)
                     } label: {
                         Label("Открыть обсуждение", systemImage: "bubble.left.and.bubble.right.fill")
                     }
+                } else if channel.discussionGroup != nil {
+                    HStack {
+                        ProgressView()
+                        Text("Создание…").foregroundStyle(.secondary)
+                    }
                 } else {
                     Button {
                         confirmCreateGroup = true
                     } label: {
-                        if model.working {
-                            HStack { ProgressView(); Text("Создание…") }
-                        } else {
-                            Label("Создать группу обсуждения", systemImage: "bubble.left.and.bubble.right")
-                        }
+                        Label("Создать группу обсуждения", systemImage: "bubble.left.and.bubble.right")
                     }
-                    .disabled(model.working)
                 }
             }
 

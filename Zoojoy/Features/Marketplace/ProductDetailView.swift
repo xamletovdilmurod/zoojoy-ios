@@ -6,7 +6,6 @@ final class ProductDetailViewModel: ObservableObject {
     @Published var detail: ProductDetail?
     @Published var loading = false
     @Published var error: String?
-    @Published var startingChat = false
     @Published var chatError: String?
     @Published var openedConversationId: Int?
 
@@ -30,14 +29,15 @@ final class ProductDetailViewModel: ObservableObject {
     }
 
     func startChat() async {
-        startingChat = true
         chatError = nil
         do {
-            openedConversationId = try await MarketplaceAPI.startProductChat(slug: slug)
+            let id = try await MarketplaceAPI.startProductChat(slug: slug)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                openedConversationId = id
+            }
         } catch {
             chatError = zjErrorMessage(error)
         }
-        startingChat = false
     }
 }
 
@@ -215,20 +215,13 @@ struct ProductDetailView: View {
             Button {
                 Task { await model.startChat() }
             } label: {
-                Group {
-                    if model.startingChat {
-                        ProgressView().tint(.white)
-                    } else {
-                        Label("Написать продавцу", systemImage: "bubble.left.fill")
-                            .font(.headline)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(Color.mktCoral, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .foregroundStyle(.white)
+                Label("Написать продавцу", systemImage: "bubble.left.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(Color.mktCoral, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .foregroundStyle(.white)
             }
-            .disabled(model.startingChat)
         } else if currentUserId == nil {
             NavigationLink {
                 LoginView()

@@ -46,23 +46,36 @@ final class SellerTeamViewModel: ObservableObject {
     func invite() async {
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        inviting = true
-        defer { inviting = false }
+        let snapshot = team
+        let optimistic = TeamMember(id: Int.random(in: Int.min ... -1),
+                                    email: trimmed,
+                                    displayName: trimmed)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            team.append(optimistic)
+        }
+        email = ""
         do {
             let member = try await MarketplaceAPI.inviteTeamMember(email: trimmed)
-            if !team.contains(where: { $0.id == member.id }) { team.append(member) }
-            email = ""
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                team.removeAll { $0.id == optimistic.id }
+                if !team.contains(where: { $0.id == member.id }) { team.append(member) }
+            }
             alert = ("Готово", "Сотрудник добавлен в команду.")
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { team = snapshot }
             alert = ("Ошибка", zjErrorMessage(error))
         }
     }
 
     func remove(_ member: TeamMember) async {
+        let snapshot = team
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            team.removeAll { $0.id == member.id }
+        }
         do {
             try await MarketplaceAPI.removeTeamMember(workerId: member.id)
-            team.removeAll { $0.id == member.id }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { team = snapshot }
             alert = ("Не удалось удалить", zjErrorMessage(error))
         }
     }

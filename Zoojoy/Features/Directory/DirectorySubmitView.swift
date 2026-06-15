@@ -14,9 +14,9 @@ final class DirectorySubmitViewModel: ObservableObject {
     @Published var channelUrl = ""
     @Published var hours = ""
 
-    @Published var submitting = false
     @Published var fieldErrors: [String: String] = [:]
     @Published var alertMessage: String?
+    @Published var actionError: String?
     @Published var didSubmit = false
 
     /// Seed from the signed-in user (no `city` on User → keep "Ташкент").
@@ -31,27 +31,44 @@ final class DirectorySubmitViewModel: ObservableObject {
     }
 
     func submit() async {
-        submitting = true
         fieldErrors = [:]
-        defer { submitting = false }
-        do {
-            _ = try await DirectoryAPI.submit(
-                category: category,
-                name: name.trimmingCharacters(in: .whitespaces),
-                city: city.trimmingCharacters(in: .whitespaces),
-                description: description.trimmingCharacters(in: .whitespaces),
-                address: address.trimmingCharacters(in: .whitespaces),
-                phone: phone.trimmingCharacters(in: .whitespaces),
-                telegram: telegram.trimmingCharacters(in: .whitespaces),
-                instagram: instagram.trimmingCharacters(in: .whitespaces),
-                website: website.trimmingCharacters(in: .whitespaces),
-                channelUrl: channelUrl.trimmingCharacters(in: .whitespaces),
-                hoursText: hours.trimmingCharacters(in: .whitespaces)
-            )
+        let payload = (
+            category: category,
+            name: name.trimmingCharacters(in: .whitespaces),
+            city: city.trimmingCharacters(in: .whitespaces),
+            description: description.trimmingCharacters(in: .whitespaces),
+            address: address.trimmingCharacters(in: .whitespaces),
+            phone: phone.trimmingCharacters(in: .whitespaces),
+            telegram: telegram.trimmingCharacters(in: .whitespaces),
+            instagram: instagram.trimmingCharacters(in: .whitespaces),
+            website: website.trimmingCharacters(in: .whitespaces),
+            channelUrl: channelUrl.trimmingCharacters(in: .whitespaces),
+            hours: hours.trimmingCharacters(in: .whitespaces)
+        )
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             alertMessage = "Запись отправлена на модерацию. Появится в каталоге после проверки."
             didSubmit = true
+        }
+        do {
+            _ = try await DirectoryAPI.submit(
+                category: payload.category,
+                name: payload.name,
+                city: payload.city,
+                description: payload.description,
+                address: payload.address,
+                phone: payload.phone,
+                telegram: payload.telegram,
+                instagram: payload.instagram,
+                website: payload.website,
+                channelUrl: payload.channelUrl,
+                hoursText: payload.hours
+            )
         } catch {
-            alertMessage = zjErrorMessage(error)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                alertMessage = nil
+                didSubmit = false
+            }
+            actionError = zjErrorMessage(error)
         }
     }
 }
@@ -88,6 +105,14 @@ struct DirectorySubmitView: View {
             Button("OK") { if model.didSubmit { dismiss() } }
         } message: {
             Text(model.alertMessage ?? "")
+        }
+        .alert("Ошибка", isPresented: Binding(
+            get: { model.actionError != nil },
+            set: { if !$0 { model.actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.actionError ?? "")
         }
     }
 
@@ -178,18 +203,14 @@ struct DirectorySubmitView: View {
                 } label: {
                     HStack {
                         Spacer()
-                        if model.submitting {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("Отправить на модерацию").font(.system(size: 15, weight: .heavy))
-                        }
+                        Text("Отправить на модерацию").font(.system(size: 15, weight: .heavy))
                         Spacer()
                     }
                     .padding(.vertical, 6)
                 }
-                .listRowBackground((model.canSubmit && !model.submitting) ? Color.dirCoral : Color.gray)
+                .listRowBackground(model.canSubmit ? Color.dirCoral : Color.gray)
                 .foregroundStyle(.white)
-                .disabled(!model.canSubmit || model.submitting)
+                .disabled(!model.canSubmit)
             }
         }
         .scrollDismissesKeyboard(.interactively)

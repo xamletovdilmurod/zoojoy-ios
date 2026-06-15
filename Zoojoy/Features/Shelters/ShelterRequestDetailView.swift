@@ -6,7 +6,6 @@ final class ShelterRequestDetailViewModel: ObservableObject {
     @Published var request: ShelterRequest?
     @Published var members: [ShelterMember] = []
     @Published var loading = false
-    @Published var busy = false
     @Published var error: String?
 
     @Published var startingChat = false
@@ -46,25 +45,67 @@ final class ShelterRequestDetailViewModel: ObservableObject {
         loading = false
     }
 
-    private func run(_ op: @escaping () async throws -> ShelterRequest) async {
-        busy = true
-        defer { busy = false }
-        do { request = try await op() }
-        catch { self.error = zjErrorMessage(error) }
+    func respond(_ decision: String) async {
+        guard let snapshot = request else { return }
+        var optimistic = snapshot
+        optimistic.status = decision == "approve" ? .approved : .declined
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            request = optimistic
+        }
+        do { request = try await SheltersAPI.respondShelterRequest(id: id, decision: decision) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
+            self.error = zjErrorMessage(error)
+        }
     }
 
-    func respond(_ decision: String) async {
-        await run { try await SheltersAPI.respondShelterRequest(id: self.id, decision: decision) }
-    }
     func setStatus(_ status: ShelterRequestStatus) async {
-        await run { try await SheltersAPI.setRequestStatus(id: self.id, status: status) }
+        guard let snapshot = request else { return }
+        var optimistic = snapshot
+        optimistic.status = status
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            request = optimistic
+        }
+        do { request = try await SheltersAPI.setRequestStatus(id: id, status: status) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
+            self.error = zjErrorMessage(error)
+        }
     }
+
     func togglePriority() async {
-        let next = (request?.isPriority ?? false) ? 0 : 1
-        await run { try await SheltersAPI.setRequestPriority(id: self.id, priority: next) }
+        guard let snapshot = request else { return }
+        let next = snapshot.isPriority ? 0 : 1
+        var optimistic = snapshot
+        optimistic.priority = next
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            request = optimistic
+        }
+        do { request = try await SheltersAPI.setRequestPriority(id: id, priority: next) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
+            self.error = zjErrorMessage(error)
+        }
     }
+
     func assign(_ userId: Int?) async {
-        await run { try await SheltersAPI.assignRequest(id: self.id, userId: userId) }
+        guard let snapshot = request else { return }
+        var optimistic = snapshot
+        if let userId, let member = members.first(where: { $0.userId == userId }) {
+            optimistic.assignedTo = ShelterRequestParty(
+                id: member.userId, username: member.username,
+                displayName: member.displayName, avatarUrl: member.avatarUrl)
+        } else {
+            optimistic.assignedTo = nil
+        }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            request = optimistic
+        }
+        do { request = try await SheltersAPI.assignRequest(id: id, userId: userId) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
+            self.error = zjErrorMessage(error)
+        }
     }
 }
 
@@ -155,19 +196,19 @@ struct ShelterRequestDetailView: View {
                 Button {
                     Task { await model.setStatus(.underReview) }
                 } label: { Label("На рассмотрение", systemImage: "eye") }
-                    .disabled(model.busy || request.status == .underReview)
+                    .disabled(request.status == .underReview)
                 Button {
                     Task { await model.setStatus(.infoRequired) }
                 } label: { Label("Запросить документы", systemImage: "paperclip") }
-                    .disabled(model.busy || request.status == .infoRequired)
+                    .disabled(request.status == .infoRequired)
                 Button {
                     Task { await model.respond("approve") }
                 } label: { Label("Одобрить", systemImage: "checkmark") }
-                    .disabled(model.busy || request.status == .approved || request.status == .signed)
+                    .disabled(request.status == .approved || request.status == .signed)
                 Button(role: .destructive) {
                     confirmDecline = true
                 } label: { Label("Отклонить", systemImage: "xmark") }
-                    .disabled(model.busy || request.status == .declined)
+                    .disabled(request.status == .declined)
             }
 
             Section {
@@ -181,7 +222,6 @@ struct ShelterRequestDetailView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .disabled(model.busy)
 
                 Button {
                     showAssign = true

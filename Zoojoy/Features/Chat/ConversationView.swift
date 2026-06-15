@@ -275,6 +275,11 @@ struct ConversationView: View {
             )
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
+            .alert("Ошибка", isPresented: .init(
+                get: { model.actionError != nil },
+                set: { if !$0 { model.actionError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(model.actionError ?? "") }
             .background(Color(.systemGroupedBackground))
             .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searchOpen { searchBar } }

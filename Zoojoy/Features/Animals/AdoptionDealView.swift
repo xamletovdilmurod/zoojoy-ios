@@ -30,30 +30,52 @@ final class AdoptionDealViewModel: ObservableObject {
     }
 
     func fileConcern(_ reason: String) async {
-        busy = true; defer { busy = false }
+        guard var d = detail else { return }
+        let snapshot = d
+        let optimistic = AdoptionConcern(id: -Int(Date().timeIntervalSince1970),
+                                         reason: reason, createdAt: Date())
+        d.concerns.append(optimistic)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detail = d }
         do {
             _ = try await AnimalsAPI.fileAdoptionConcern(dealId: dealId, reason: reason)
             await load()
-        } catch { actionError = zjErrorMessage(error) }
+        } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detail = snapshot }
+            actionError = zjErrorMessage(error)
+        }
     }
 
     func vacation(_ days: Int) async {
-        busy = true; defer { busy = false }
+        guard var d = detail else { return }
+        let snapshot = d
+        d.deal.isOnVacation = true
+        d.deal.vacationUsed = true
+        d.deal.vacationUntil = Calendar.current.date(byAdding: .day, value: days, to: Date())
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detail = d }
         do {
             _ = try await AnimalsAPI.requestAdoptionVacation(dealId: dealId, days: days)
             await load()
-        } catch { actionError = zjErrorMessage(error) }
+        } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detail = snapshot }
+            actionError = zjErrorMessage(error)
+        }
     }
 
     func complete() async {
-        busy = true; defer { busy = false }
+        guard var d = detail else { return }
+        let snapshot = d
+        d.deal.status = .completed
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detail = d }
         do {
             let result = try await AnimalsAPI.markAdoptionComplete(dealId: dealId)
             if case .awaiting = result {
                 info = "Сделка закроется, когда другой участник тоже подтвердит завершение."
             }
             await load()
-        } catch { actionError = zjErrorMessage(error) }
+        } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { detail = snapshot }
+            actionError = zjErrorMessage(error)
+        }
     }
 
     func submitVideoReport(mode: RecordingMode) async {

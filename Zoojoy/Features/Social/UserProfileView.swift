@@ -31,31 +31,32 @@ final class UserProfileViewModel: ObservableObject {
     }
 
     func toggleMute() async {
-        guard !busyMute else { return }
-        busyMute = true
-        defer { busyMute = false }
-        do {
-            let r = try await UsersAPI.toggleMute(username: username)
-            profile?.isMutedByMe = r.muted
-        } catch {
+        guard let snapshot = profile else { return }
+        let next = !(snapshot.isMutedByMe ?? false)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            profile?.isMutedByMe = next
+        }
+        do { _ = try await UsersAPI.toggleMute(username: username) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { profile = snapshot }
             self.error = zjErrorMessage(error)
         }
     }
 
     func toggleSave() async {
-        guard !busySave else { return }
-        busySave = true
-        defer { busySave = false }
+        guard let snapshot = profile else { return }
+        let willSave = !(snapshot.isSavedByMe ?? false)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            profile?.isSavedByMe = willSave
+        }
         do {
-            if profile?.isSavedByMe == true {
-                let r = try await UsersAPI.unsaveContact(username: username)
-                profile?.isSavedByMe = r.saved
+            if willSave {
+                _ = try await UsersAPI.saveContact(username: username, nickname: snapshot.displayName)
             } else {
-                let nickname = profile?.displayName ?? ""
-                let r = try await UsersAPI.saveContact(username: username, nickname: nickname)
-                profile?.isSavedByMe = r.saved
+                _ = try await UsersAPI.unsaveContact(username: username)
             }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { profile = snapshot }
             self.error = zjErrorMessage(error)
         }
     }
@@ -63,18 +64,20 @@ final class UserProfileViewModel: ObservableObject {
     /// Block / unblock via the Chat block list (`/chat/blocked/`). Updates
     /// the local flag optimistically on success.
     func toggleBlock() async {
-        guard !busyBlock, let id = profile?.id else { return }
-        busyBlock = true
-        defer { busyBlock = false }
+        guard let snapshot = profile else { return }
+        let id = snapshot.id
+        let willBlock = !(snapshot.isBlockedByMe ?? false)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            profile?.isBlockedByMe = willBlock
+        }
         do {
-            if profile?.isBlockedByMe == true {
-                try await ChatAPI.unblockUser(id)
-                profile?.isBlockedByMe = false
-            } else {
+            if willBlock {
                 try await ChatAPI.blockUser(id)
-                profile?.isBlockedByMe = true
+            } else {
+                try await ChatAPI.unblockUser(id)
             }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { profile = snapshot }
             self.error = zjErrorMessage(error)
         }
     }

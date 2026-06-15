@@ -32,27 +32,42 @@ final class CuratorRequestViewModel: ObservableObject {
         loading = false
     }
 
-    func assign() async {
-        busy = true
+    func assign(as me: CuratorParty) async {
+        guard let current = request else { return }
+        let snapshot = current
         actionError = nil
-        defer { busy = false }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            var optimistic = current
+            optimistic.status = .assigned
+            optimistic.statusLabel = CuratorStatus.assigned.label
+            optimistic.assignedTo = me
+            request = optimistic
+        }
         do {
             request = try await CuratorsAPI.assignCuratorRequest(id: requestId)
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
             actionError = zjErrorMessage(error)
         }
     }
 
-    func resolve(note: String) async -> Bool {
-        busy = true
+    func resolve(note: String) async {
+        guard let current = request else { return }
+        let snapshot = current
         actionError = nil
-        defer { busy = false }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            var optimistic = current
+            optimistic.status = .resolved
+            optimistic.statusLabel = CuratorStatus.resolved.label
+            optimistic.resolutionNote = note
+            optimistic.resolvedAt = Date()
+            request = optimistic
+        }
         do {
             request = try await CuratorsAPI.resolveCuratorRequest(id: requestId, note: note)
-            return true
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { request = snapshot }
             actionError = zjErrorMessage(error)
-            return false
         }
     }
 }
@@ -80,6 +95,12 @@ struct CuratorRequestView: View {
     private var isStaff: Bool {
         if case let .signedIn(user) = auth.phase { return user.isStaff ?? false }
         return false
+    }
+    private var meParty: CuratorParty? {
+        guard case let .signedIn(user) = auth.phase, user.id > 0 else { return nil }
+        return CuratorParty(id: user.id, username: user.username ?? "",
+                            displayName: user.displayName ?? user.fullName ?? "",
+                            avatarUrl: user.avatarUrl)
     }
 
     var body: some View {
@@ -174,15 +195,15 @@ struct CuratorRequestView: View {
             if canAssign || canResolve {
                 VStack(spacing: 8) {
                     if canAssign {
-                        Button { Task { await model.assign() } } label: {
-                            Group {
-                                if model.busy { ProgressView().tint(.white) }
-                                else { Text("Взять в работу").font(.system(size: 15, weight: .heavy)) }
-                            }
-                            .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 15)
-                            .background(volCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        Button {
+                            guard let me = meParty else { return }
+                            Task { await model.assign(as: me) }
+                        } label: {
+                            Text("Взять в работу").font(.system(size: 15, weight: .heavy))
+                                .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 15)
+                                .background(volCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        .buttonStyle(.plain).disabled(model.busy)
+                        .buttonStyle(.plain)
                     }
                     if canResolve {
                         Button { showResolve = true } label: {
@@ -302,7 +323,8 @@ struct CuratorRequestView: View {
 
     private var resolveSheet: some View {
         ResolveSheet(busy: model.busy) { note in
-            Task { if await model.resolve(note: note) { showResolve = false } }
+            showResolve = false
+            Task { await model.resolve(note: note) }
         }
     }
 }

@@ -36,41 +36,70 @@ final class MissionViewModel: ObservableObject {
     }
 
     func apply(message: String) async {
-        busy = true
+        guard let m = mission else { return }
+        let snapshot = m
         actionError = nil
-        defer { busy = false }
+        var optimistic = m
+        optimistic.hasApplied = true
+        optimistic.applicationsCount += 1
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            mission = optimistic
+            applySent = true
+        }
         do {
             _ = try await VolunteerAPI.applyToMission(missionId: missionId,
                                                       message: message.trimmingCharacters(in: .whitespaces))
-            applySent = true
             await load()
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                mission = snapshot
+                applySent = false
+            }
             actionError = zjErrorMessage(error)
         }
     }
 
     func withdraw() async {
-        busy = true
+        guard let m = mission else { return }
+        let snapshot = m
         actionError = nil
-        defer { busy = false }
+        var optimistic = m
+        optimistic.hasApplied = false
+        optimistic.applicationsCount = max(0, optimistic.applicationsCount - 1)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            mission = optimistic
+        }
         do {
             try await VolunteerAPI.withdrawApplication(missionId: missionId)
             await load()
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                mission = snapshot
+            }
             actionError = zjErrorMessage(error)
         }
     }
 
     func complete() async {
-        busy = true
+        guard let m = mission else { return }
+        let snapshot = m
         actionError = nil
-        defer { busy = false }
-        do {
-            let updated = try await VolunteerAPI.completeMission(missionId: missionId)
-            let who = updated.assignedTo?.name ?? "волонтёр"
+        var optimistic = m
+        optimistic.status = .done
+        optimistic.statusLabel = MissionStatus.done.label
+        let who = optimistic.assignedTo?.name ?? "волонтёр"
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            mission = optimistic
             completedMessage = "Миссия закрыта. Спасибо, \(who)!"
+        }
+        do {
+            _ = try await VolunteerAPI.completeMission(missionId: missionId)
             await load()
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                mission = snapshot
+                completedMessage = nil
+            }
             actionError = zjErrorMessage(error)
         }
     }

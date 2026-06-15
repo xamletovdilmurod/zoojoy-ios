@@ -147,6 +147,17 @@ final class StoryViewerViewModel: ObservableObject {
         }
     }
 
+    /// Re-insert a story removed by an optimistic delete that the server
+    /// rejected, restoring the original viewer position.
+    func reinsertStory(_ story: Story, bundleIndex: Int, storyIndex: Int) {
+        guard bundles.indices.contains(bundleIndex) else { return }
+        let clamped = min(max(0, storyIndex), bundles[bundleIndex].stories.count)
+        bundles[bundleIndex].stories.insert(story, at: clamped)
+        self.bundleIndex = bundleIndex
+        self.storyIndex = clamped
+        startStory()
+    }
+
     func teardown() { stopTimer() }
 }
 
@@ -162,8 +173,8 @@ struct StoryViewerView: View {
 
     @State private var showViewers = false
     @State private var showDeleteConfirm = false
-    @State private var deleting = false
     @State private var profileUser: StoryProfileTarget?
+    @State private var actionError: String?
 
     init(bundles: [StoryBundle], initialBundleIndex: Int, peekMode: Bool = false, onClose: @escaping () -> Void) {
         _model = StateObject(wrappedValue: StoryViewerViewModel(
@@ -228,6 +239,14 @@ struct StoryViewerView: View {
             Button("Отмена", role: .cancel) {}
         } message: {
             Text("Это действие нельзя отменить. Истории всё равно автоматически удаляются через 24 часа.")
+        }
+        .alert("Не удалось", isPresented: Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(actionError ?? "")
         }
     }
 
@@ -335,7 +354,7 @@ struct StoryViewerView: View {
             }
             Spacer()
             if isMyStory {
-                roundButton("trash", disabled: deleting) { showDeleteConfirm = true }
+                roundButton("trash") { showDeleteConfirm = true }
             }
             roundButton("xmark") { model.teardown(); onClose() }
         }
@@ -395,33 +414,80 @@ struct StoryViewerView: View {
     // MARK: Actions
 
     private func vote(optionIndex: Int) async {
-        guard let story = model.story else { return }
-        if let updated = try? await StoriesAPI.voteOnPoll(storyId: story.id, optionIndex: optionIndex) {
+        guard let story = model.story, var poll = story.poll,
+              poll.options.indices.contains(optionIndex),
+              poll.myVote != optionIndex else { return }
+        let snapshot = story
+        let previous = poll.myVote
+        if poll.options.indices.contains(previous) {
+            poll.options[previous].count = max(0, poll.options[previous].count - 1)
+        } else {
+            poll.totalVotes += 1
+        }
+        poll.options[optionIndex].count += 1
+        poll.myVote = optionIndex
+        var optimistic = story
+        optimistic.poll = poll
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            model.replaceCurrent(with: optimistic)
+        }
+        do {
+            let updated = try await StoriesAPI.voteOnPoll(storyId: story.id, optionIndex: optionIndex)
             model.replaceCurrent(with: updated)
             // Mirror RN's mergeStoryIntoCaches so the rail's cache-backed
             // read shows the fresh counts without a refetch.
             StoriesAPI.mergeIntoCache(updated)
+        } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                model.replaceCurrent(with: snapshot)
+            }
+            actionError = zjErrorMessage(error)
         }
     }
 
     private func react(emoji: String) async {
         guard let story = model.story else { return }
-        if let updated = try? await StoriesAPI.react(storyId: story.id, emoji: emoji) {
+        let snapshot = story
+        var optimistic = story
+        if let i = optimistic.reactions.firstIndex(where: { $0.emoji == emoji }) {
+            if !optimistic.reactions[i].mine {
+                optimistic.reactions[i].count += 1
+                optimistic.reactions[i].mine = true
+            }
+        } else {
+            optimistic.reactions.append(StoryReaction(emoji: emoji, count: 1, mine: true))
+        }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            model.replaceCurrent(with: optimistic)
+        }
+        do {
+            let updated = try await StoriesAPI.react(storyId: story.id, emoji: emoji)
             model.replaceCurrent(with: updated)
             StoriesAPI.mergeIntoCache(updated)
+        } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                model.replaceCurrent(with: snapshot)
+            }
+            actionError = zjErrorMessage(error)
         }
     }
 
     private func deleteCurrent() async {
         guard let story = model.story else { return }
-        deleting = true
-        defer { deleting = false }
+        let snapshot = story
+        let bundleIndex = model.bundleIndex
+        let storyIndex = model.storyIndex
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            model.removeCurrentAfterDelete()
+        }
         do {
             try await StoriesAPI.delete(storyId: story.id)
             StoriesAPI.removeFromCache(storyId: story.id)
-            model.removeCurrentAfterDelete()
         } catch {
-            // Silent — viewer stays put on failure.
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                model.reinsertStory(snapshot, bundleIndex: bundleIndex, storyIndex: storyIndex)
+            }
+            actionError = zjErrorMessage(error)
         }
     }
 }
@@ -527,4 +593,14 @@ private struct StoryViewerLoadingSkeleton: View {
 private struct StoryProfileTarget: Identifiable {
     let username: String
     var id: String { username }
+}
+
+extension StoryReaction {
+    /// Builds a reaction bucket for an optimistic local insert. The model's
+    /// custom `init(from:)` suppresses the synthesized memberwise init.
+    fileprivate init(emoji: String, count: Int, mine: Bool) {
+        self.emoji = emoji
+        self.count = count
+        self.mine = mine
+    }
 }

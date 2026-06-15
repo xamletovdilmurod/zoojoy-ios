@@ -67,10 +67,14 @@ final class ProductEditViewModel: ObservableObject {
     }
 
     func removeExisting(_ image: ProductImage) async {
+        let snapshot = existing
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            existing.removeAll { $0.id == image.id }
+        }
         do {
             try await MarketplaceAPI.deleteMyProductImage(imageId: image.id)
-            existing.removeAll { $0.id == image.id }
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { existing = snapshot }
             alertError = zjErrorMessage(error)
         }
     }

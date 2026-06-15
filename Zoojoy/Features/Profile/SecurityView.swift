@@ -34,12 +34,18 @@ final class SecurityViewModel: ObservableObject {
             alert = .init(title: "Заполните поля", message: "Новый пароль — минимум 8 символов")
             return
         }
-        cpBusy = true; defer { cpBusy = false }
-        do {
-            try await ProfileAPI.changePassword(current: currentPw, new: newPw)
+        let curSnapshot = currentPw
+        let newSnapshot = newPw
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             currentPw = ""; newPw = ""
+        }
+        do {
+            try await ProfileAPI.changePassword(current: curSnapshot, new: newSnapshot)
             alert = .init(title: "Готово", message: "Пароль обновлён")
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                currentPw = curSnapshot; newPw = newSnapshot
+            }
             alert = .init(title: "Ошибка", message: zjErrorMessage(error))
         }
     }
@@ -49,30 +55,42 @@ final class SecurityViewModel: ObservableObject {
             alert = .init(title: "Заполните оба поля", message: "Текущий и облачный пароли")
             return false
         }
-        tfBusy = true; defer { tfBusy = false }
+        let curSnapshot = tfCurrent
+        let cloudSnapshot = tfCloud
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            tfCurrent = ""; tfCloud = ""
+        }
         do {
             if enabled {
-                try await ProfileAPI.disable2FA(currentPassword: tfCurrent, cloudPassword: tfCloud)
+                try await ProfileAPI.disable2FA(currentPassword: curSnapshot, cloudPassword: cloudSnapshot)
                 alert = .init(title: "2FA отключена", message: "")
             } else {
-                try await ProfileAPI.setup2FA(currentPassword: tfCurrent, cloudPassword: tfCloud)
+                try await ProfileAPI.setup2FA(currentPassword: curSnapshot, cloudPassword: cloudSnapshot)
                 alert = .init(title: "2FA включена", message: "")
             }
-            tfCurrent = ""; tfCloud = ""
             return true
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                tfCurrent = curSnapshot; tfCloud = cloudSnapshot
+            }
             alert = .init(title: "Ошибка", message: zjErrorMessage(error))
             return false
         }
     }
 
     func saveBackupEmail() async {
-        beBusy = true; defer { beBusy = false }
-        do {
-            try await ProfileAPI.setBackupEmail(currentPassword: beCurrent, backupEmail: beEmail)
+        let emailSnapshot = beEmail
+        let curSnapshot = beCurrent
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             beCurrent = ""
+        }
+        do {
+            try await ProfileAPI.setBackupEmail(currentPassword: curSnapshot, backupEmail: emailSnapshot)
             alert = .init(title: "Готово", message: "Резервный email обновлён")
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                beCurrent = curSnapshot; beEmail = emailSnapshot
+            }
             alert = .init(title: "Ошибка", message: zjErrorMessage(error))
         }
     }

@@ -7,8 +7,10 @@ final class NewGroupViewModel: ObservableObject {
     @Published var query = ""
     @Published var contacts: [SavedContact] = []
     @Published var picked: Set<Int> = []
+    @Published var conversations: [Conversation] = []
     @Published var loading = false
     @Published var creating = false
+    @Published var created = false
     @Published var error: String?
     @Published var avatarData: Data?
 
@@ -36,15 +38,35 @@ final class NewGroupViewModel: ObservableObject {
     }
 
     func create() async -> Int? {
-        creating = true
-        defer { creating = false }
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        let memberIds = Array(picked)
+        let snapshot = conversations
+        var placeholder = Conversation(id: Int.min)
+        placeholder.isGroup = true
+        placeholder.title = trimmed
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            conversations.insert(placeholder, at: 0)
+            creating = true
+            created = true
+        }
         do {
-            let convo = try await ChatAPI.createGroup(title: title.trimmingCharacters(in: .whitespaces),
-                                                      memberIds: Array(picked),
+            let convo = try await ChatAPI.createGroup(title: trimmed,
+                                                      memberIds: memberIds,
                                                       avatarData: avatarData)
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                if let idx = conversations.firstIndex(of: placeholder) {
+                    conversations[idx] = convo
+                }
+                creating = false
+            }
             return convo.id
         } catch {
-            self.error = (error as? APIError)?.errorDescription ?? "Попробуй ещё раз."
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                conversations = snapshot
+                creating = false
+                created = false
+            }
+            self.error = zjErrorMessage(error)
             return nil
         }
     }

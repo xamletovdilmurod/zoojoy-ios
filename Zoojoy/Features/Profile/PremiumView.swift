@@ -20,14 +20,37 @@ final class PremiumViewModel: ObservableObject {
     }
 
     func submit() async {
-        submitting = true; defer { submitting = false }
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let snapshot = request
+        let reasonSnapshot = reason
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            request = (request ?? PremiumRequest()).withPending(reason: trimmed)
+            reason = ""
+        }
         do {
-            request = try await ProfileAPI.submitPremiumRequest(reason: reason.trimmingCharacters(in: .whitespacesAndNewlines))
+            request = try await ProfileAPI.submitPremiumRequest(reason: trimmed)
             alert = .init(title: "Запрос отправлен",
                           message: "Модераторы рассмотрят заявку в течение нескольких дней.")
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                request = snapshot
+                reason = reasonSnapshot
+            }
             alert = .init(title: "Не удалось отправить", message: zjErrorMessage(error))
         }
+    }
+}
+
+private extension PremiumRequest {
+    init() {}
+
+    func withPending(reason: String) -> PremiumRequest {
+        var copy = self
+        copy.status = .pending
+        copy.reason = reason
+        copy.decisionNote = nil
+        copy.reviewedAt = nil
+        return copy
     }
 }
 

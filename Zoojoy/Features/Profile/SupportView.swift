@@ -4,11 +4,11 @@ import PhotosUI
 @MainActor
 final class SupportViewModel: ObservableObject {
     @Published var messages: [SupportMessage] = []
+    @Published var localImages: [Int: Data] = [:]
     @Published var draft = ""
     @Published var pendingImageItem: PhotosPickerItem? { didSet { Task { await loadPendingImage() } } }
     @Published var pendingImageData: Data?
     @Published var loading = false
-    @Published var sending = false
     @Published var error: String?
 
     private var pollTask: Task<Void, Never>?
@@ -28,7 +28,22 @@ final class SupportViewModel: ObservableObject {
 
     func load(silent: Bool = false) async {
         if !silent { loading = true }
-        do { messages = try await ProfileAPI.getSupportMessages() }
+        do {
+            let fresh = try await ProfileAPI.getSupportMessages()
+            let confirmedText = Set(fresh.compactMap { $0.sender != nil ? $0.text : nil })
+            let cutoff = Date().addingTimeInterval(-30)
+            let pending = messages.filter { msg in
+                guard msg.id < 0 else { return false }
+                if let t = msg.text, confirmedText.contains(t) { return false }
+                if let at = msg.createdAt, at < cutoff { return false }
+                return true
+            }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                messages = fresh + pending
+            }
+            let live = Set(messages.map(\.id))
+            localImages = localImages.filter { live.contains($0.key) }
+        }
         catch { if !silent { self.error = zjErrorMessage(error) } }
         if !silent { loading = false }
     }
@@ -37,24 +52,58 @@ final class SupportViewModel: ObservableObject {
         pendingImageData = await ProfilePhotoLoader.load(pendingImageItem)
     }
 
-    func send() async {
+    func send(myId: Int?) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || pendingImageData != nil else { return }
-        sending = true
         let image = pendingImageData
-        draft = ""; pendingImageData = nil; pendingImageItem = nil
+        let savedDraft = draft
+        let savedItem = pendingImageItem
+        let optimisticId = -Int(Date().timeIntervalSince1970 * 1000)
+        let optimistic = SupportMessage(id: optimisticId,
+                                        text: text.isEmpty ? nil : text,
+                                        isFromStaff: false,
+                                        createdAt: Date(),
+                                        sender: myId.map { SupportMessage.Sender(id: $0) })
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            draft = ""; pendingImageData = nil; pendingImageItem = nil
+            if let image { localImages[optimisticId] = image }
+            messages.append(optimistic)
+        }
         do {
             if let image {
                 _ = try await ProfileAPI.sendSupportMessage(text: text, image: image)
             } else {
                 _ = try await ProfileAPI.sendSupportMessage(text: text)
             }
-            await load(silent: true)
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                messages.removeAll { $0.id == optimisticId }
+                localImages[optimisticId] = nil
+                draft = savedDraft
+                pendingImageData = image
+                pendingImageItem = savedItem
+            }
             self.error = zjErrorMessage(error)
         }
-        sending = false
     }
+}
+
+extension SupportMessage {
+    /// Local optimistic construction (the synthesized memberwise init is
+    /// suppressed by the custom decoder init). Carries a negative `id` so the
+    /// 3s poll can reconcile it against the server copy.
+    init(id: Int, text: String?, isFromStaff: Bool, createdAt: Date?, sender: Sender?) {
+        self.id = id
+        self.text = text
+        self.image = nil
+        self.isFromStaff = isFromStaff
+        self.createdAt = createdAt
+        self.sender = sender
+    }
+}
+
+extension SupportMessage.Sender {
+    init(id: Int) { self.id = id }
 }
 
 /// Support chat — direct line to the Zoojoy team. Staff bubbles are
@@ -137,7 +186,11 @@ struct SupportView: View {
                         .font(.system(size: 10, weight: .black)).tracking(0.4)
                         .foregroundStyle(profileCoral)
                 }
-                if let url = m.imageURL {
+                if let data = model.localImages[m.id], let img = UIImage(data: data) {
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: 200, height: 200)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else if let url = m.imageURL {
                     AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
                         Color(.secondarySystemFill)
                     }
@@ -206,7 +259,7 @@ struct SupportView: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color(.secondarySystemGroupedBackground), in: Capsule())
                 Button {
-                    Task { await model.send() }
+                    Task { await model.send(myId: myId) }
                 } label: {
                     Image(systemName: "pawprint.fill")
                         .foregroundStyle(.white)
@@ -215,7 +268,7 @@ struct SupportView: View {
                                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                                     in: Circle())
                 }
-                .disabled((model.draft.trimmingCharacters(in: .whitespaces).isEmpty && model.pendingImageData == nil) || model.sending)
+                .disabled(model.draft.trimmingCharacters(in: .whitespaces).isEmpty && model.pendingImageData == nil)
                 .opacity((model.draft.trimmingCharacters(in: .whitespaces).isEmpty && model.pendingImageData == nil) ? 0.5 : 1)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)

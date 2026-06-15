@@ -29,15 +29,26 @@ final class MissionApplicationsViewModel: ObservableObject {
     }
 
     /// Accept one applicant — the rest auto-flip to declined and the
-    /// mission becomes assigned. We refetch to reflect that.
+    /// mission becomes assigned. Optimistic: flip locally, then sync.
     func accept(_ appId: Int) async {
-        busy = true
+        let snapshot = apps
         actionError = nil
-        defer { busy = false }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            apps = apps.map { app in
+                var next = app
+                if app.id == appId {
+                    next.status = .accepted
+                } else if app.status == .pending {
+                    next.status = .declined
+                }
+                return next
+            }
+        }
         do {
             _ = try await VolunteerAPI.acceptApplication(missionId: missionId, appId: appId)
             await load()
         } catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { apps = snapshot }
             actionError = zjErrorMessage(error)
         }
     }
