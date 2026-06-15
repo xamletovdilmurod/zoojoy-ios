@@ -43,19 +43,30 @@ final class UserProfileViewModel: ObservableObject {
         }
     }
 
-    func toggleSave() async {
+    /// Save (or rename) the contact under a chosen nickname. Empty input
+    /// falls back to the display name. Optimistic: the flag flips instantly
+    /// and reverts on failure.
+    func saveContact(name: String) async {
         guard let snapshot = profile else { return }
-        let willSave = !(snapshot.isSavedByMe ?? false)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nickname = trimmed.isEmpty ? snapshot.displayName : trimmed
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            profile?.isSavedByMe = willSave
+            profile?.isSavedByMe = true
         }
-        do {
-            if willSave {
-                _ = try await UsersAPI.saveContact(username: username, nickname: snapshot.displayName)
-            } else {
-                _ = try await UsersAPI.unsaveContact(username: username)
-            }
-        } catch {
+        do { _ = try await UsersAPI.saveContact(username: username, nickname: nickname) }
+        catch {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { profile = snapshot }
+            self.error = zjErrorMessage(error)
+        }
+    }
+
+    func removeContact() async {
+        guard let snapshot = profile else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            profile?.isSavedByMe = false
+        }
+        do { _ = try await UsersAPI.unsaveContact(username: username) }
+        catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { profile = snapshot }
             self.error = zjErrorMessage(error)
         }
@@ -113,6 +124,8 @@ struct UserProfileView: View {
     @State private var reportURL: URL?
     @State private var storyBundles: StoryBundlesBox?
     @State private var avatarPhoto: ImageViewerItem?
+    @State private var showContactPrompt = false
+    @State private var contactName = ""
 
     init(username: String) {
         _model = StateObject(wrappedValue: UserProfileViewModel(username: username))
@@ -191,8 +204,13 @@ struct UserProfileView: View {
         }
         .background(SocPalette.pageBG.ignoresSafeArea())
         .confirmationDialog("", isPresented: $showMore, titleVisibility: .hidden) {
-            Button(p.isSavedByMe == true ? "Удалить из контактов" : "Добавить в контакты") {
-                Task { await model.toggleSave() }
+            if p.isSavedByMe == true {
+                Button("Изменить имя") { contactName = p.displayName; showContactPrompt = true }
+                Button("Удалить из контактов", role: .destructive) {
+                    Task { await model.removeContact() }
+                }
+            } else {
+                Button("Добавить в контакты") { contactName = p.displayName; showContactPrompt = true }
             }
             if let url = p.shareURL {
                 ShareLink(item: url) { Text("Скопировать ссылку") }
@@ -204,6 +222,14 @@ struct UserProfileView: View {
                 Task { await model.toggleBlock() }
             }
             Button("Отмена", role: .cancel) {}
+        }
+        .alert(p.isSavedByMe == true ? "Изменить имя контакта" : "Добавить в контакты",
+               isPresented: $showContactPrompt) {
+            TextField("Имя", text: $contactName)
+            Button("Сохранить") { Task { await model.saveContact(name: contactName) } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Под каким именем сохранить этот контакт?")
         }
     }
 
@@ -246,56 +272,56 @@ struct UserProfileView: View {
     // MARK: Hero
 
     private func hero(_ p: PublicProfile) -> some View {
-        ZStack(alignment: .top) {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 56)
+            Button {
+                openAvatar(p)
+            } label: {
+                SocRingedAvatar(url: p.avatarURL, initials: p.initials,
+                                size: 148, ring: p.profileRing)
+            }
+            .buttonStyle(.plain)
+            .disabled(p.avatarURL == nil)
+            .padding(.top, 8)
+
+            HStack(spacing: 8) {
+                Text(p.displayName.isEmpty ? p.username : p.displayName)
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .shadow(color: .black.opacity(0.28), radius: 4, y: 1)
+                if p.verifiedTier.hasTick {
+                    SocVerifiedTick(tier: p.verifiedTier, size: 22)
+                }
+                if let icon = p.emojiStatusIcon?.imageURL {
+                    AnimatedImage(url: icon, contentMode: .fit)
+                        .frame(width: 22, height: 22)
+                } else if !p.emojiStatus.isEmpty {
+                    Text(p.emojiStatus).font(.system(size: 18))
+                }
+            }
+            .padding(.top, 18)
+            .padding(.horizontal, 16)
+
+            HStack(spacing: 6) {
+                if p.isOnline {
+                    Circle().fill(Color(red: 0.06, green: 0.72, blue: 0.51))
+                        .frame(width: 7, height: 7)
+                }
+                Text(lastSeenText(p))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .shadow(color: .black.opacity(0.28), radius: 3, y: 1)
+            }
+            .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 30)
+        .background(
             ProfileHeroBackground(colorHex: p.profileBackgroundColor,
                                   iconSlug: p.profileBackgroundText)
-                .frame(height: 320)
-                .clipped()
-
-            VStack(spacing: 0) {
-                Color.clear.frame(height: 56)
-                Button {
-                    openAvatar(p)
-                } label: {
-                    SocRingedAvatar(url: p.avatarURL, initials: p.initials,
-                                    size: 148, ring: p.profileRing)
-                }
-                .buttonStyle(.plain)
-                .disabled(p.avatarURL == nil)
-                .padding(.top, 8)
-
-                HStack(spacing: 8) {
-                    Text(p.displayName.isEmpty ? p.username : p.displayName)
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .shadow(color: .black.opacity(0.28), radius: 4, y: 1)
-                    if p.verifiedTier.hasTick {
-                        SocVerifiedTick(tier: p.verifiedTier, size: 22)
-                    }
-                    if let icon = p.emojiStatusIcon?.imageURL {
-                        AnimatedImage(url: icon, contentMode: .fit)
-                            .frame(width: 22, height: 22)
-                    } else if !p.emojiStatus.isEmpty {
-                        Text(p.emojiStatus).font(.system(size: 18))
-                    }
-                }
-                .padding(.top, 18)
-                .padding(.horizontal, 16)
-
-                HStack(spacing: 6) {
-                    if p.isOnline {
-                        Circle().fill(Color(red: 0.06, green: 0.72, blue: 0.51))
-                            .frame(width: 7, height: 7)
-                    }
-                    Text(lastSeenText(p))
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .shadow(color: .black.opacity(0.28), radius: 3, y: 1)
-                }
-                .padding(.top, 6)
-            }
-        }
+                .ignoresSafeArea(edges: .top)
+        )
     }
 
     private func lastSeenText(_ p: PublicProfile) -> String {
@@ -346,7 +372,8 @@ struct UserProfileView: View {
                       label: saved ? "В контактах" : "Добавить",
                       tint: saved ? Color(red: 0.06, green: 0.72, blue: 0.51) : SocPalette.link,
                       busy: model.busySave) {
-                Task { await model.toggleSave() }
+                contactName = p.displayName
+                showContactPrompt = true
             }
             actionBtn(symbol: "ellipsis", label: "Ещё", tint: SocPalette.link) {
                 showMore = true
