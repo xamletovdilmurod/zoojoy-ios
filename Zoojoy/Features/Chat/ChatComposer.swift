@@ -186,9 +186,7 @@ struct ChatComposer: View {
 
     private var circleButton: some View {
         Button { onOpenCircle() } label: {
-            Image(systemName: "video.circle")
-                .font(.system(size: 28))
-                .foregroundStyle(.pink)
+            CircleRecordGlyph(size: 26, color: .pink)
                 .frame(width: 40, height: 40)
         }
         .buttonStyle(.plain)

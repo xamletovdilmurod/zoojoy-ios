@@ -1,4 +1,9 @@
 import Foundation
+import os
+
+/// Subsystem-scoped logger so `circleVideoUrl` re-fetch decode is greppable
+/// in `idevicesyslog` (subsystem com.zoojoy.circle, category decode).
+private let circleDecodeLog = Logger(subsystem: "com.zoojoy.circle", category: "decode")
 
 /// Chat domain models. Field names mirror the Django REST API
 /// (`api.serializers.ChatMessageSerializer` / `ConversationSerializer`)
@@ -337,6 +342,7 @@ struct Message: Codable, Identifiable, Equatable {
         voiceUrl         = ChatDecode.string(c, .voiceUrl)
         voiceDuration    = ChatDecode.int(c, .voiceDuration)
         circleVideoUrl   = ChatDecode.string(c, .circleVideoUrl)
+        circleDecodeLog.info("decode circleVideoUrl present=\(circleVideoUrl != nil, privacy: .public) len=\(circleVideoUrl?.count ?? 0, privacy: .public)")
         circleDuration   = ChatDecode.int(c, .circleDuration)
         isGif            = ChatDecode.bool(c, .isGif)
         sticker          = try? c.decodeIfPresent(Sticker.self, forKey: .sticker)

@@ -1,21 +1,30 @@
 import SwiftUI
 import AVKit
 import AVFoundation
+import os
+
+private let log = Logger(subsystem: "com.zoojoy.circle", category: "bubble")
 
 // MARK: - Circle playback bubble
 
-/// Round video-message bubble, Telegram-style. Mirrors
-/// `components/chat/CircleVideoBubble.tsx`:
-///   • Not downloaded — first frame is dark; a `DownloadRing` fills as
-///     the clip auto-downloads on appear (Telegram-style), so a re-entered
-///     circle fetches and shows its real first frame without a tap.
-///   • Idle (downloaded) — soft dim + central play dot, duration pill
-///     (and an "unwatched" dot for incoming).
-///   • Inline play — tap plays once in place; a circular ring traces the
-///     frame and the round springs slightly larger.
-///   • Tap (downloaded, not playing) — blooms open into the full-screen
-///     `ExpandedCircleVideoPlayer`, mirroring Telegram's tap-to-expand.
-/// Audio plays (the clip carries its merged mic track).
+/// Round video-message bubble, Telegram-style. Robust by construction: the
+/// round ALWAYS renders one of three affordances and can never settle into a
+/// black/blank circle with no control.
+///
+///   (1) NOT downloaded / failed → dark 56pt centre dot holding a DOWNLOAD
+///       arrow (`arrow.down`); tapping it (re)starts the fetch. A failed or
+///       cancelled download returns here, so there is always a retry.
+///   (2) DOWNLOADING → the same dot carries an `xmark` (cancel) and a real
+///       circular PROGRESS ARC traces the bubble edge as bytes arrive (60s
+///       request timeout + one silent retry on failure).
+///   (3) READY → the on-disk first frame, NO persistent play glyph; tap
+///       blooms the round open in a chrome-less full-screen overlay (a spring
+///       grow), auto-collapsing on play-to-end. Inline tap plays in place
+///       with a thin progress ring; own/just-sent clips auto-play muted.
+///
+/// While READY but before the inline preview player has its first frame, a
+/// brief spinner shows — never a dead black round. Audio plays from the merged
+/// mic track in the expanded player.
 struct CircleVideoBubble: View {
     let url: URL?
     let duration: Int
@@ -33,10 +42,20 @@ struct CircleVideoBubble: View {
     @State private var playing = false
     @State private var progress: Double = 0
     @State private var expanded = false
+    /// True once we've spent our one silent retry on a failed download, so
+    /// the next failure surfaces the tappable retry arrow instead of looping.
+    @State private var retried = false
+    /// Becomes true when an auto/started download dropped back to `.initial`
+    /// (a failure or cancel) — flips the centre arrow into an explicit retry.
+    @State private var failed = false
+    /// Set the instant the user taps the ✕ on a downloading round. A user
+    /// cancel must NOT be treated as a failure (no silent retry) — it returns
+    /// to the plain download arrow so the cancel actually sticks.
+    @State private var userCancelled = false
     @State private var timeObserver: Any?
     @State private var endObserver: NSObjectProtocol?
 
-    private let size: CGFloat = 200
+    private let size: CGFloat = 220
     private let ring: CGFloat = 3
 
     private var ready: Bool { download.phase == .ready }
@@ -45,34 +64,31 @@ struct CircleVideoBubble: View {
     var body: some View {
         ZStack {
             videoLayer
-            if uploading {
-                // My own send: the local first frame shows under a filling
-                // upload ring (no idle play dot / download arc while bytes fly).
-                UploadRing(progress: uploadProgress, size: 52)
-            } else if ready {
-                if !playing { idleOverlay }
-                if playing { progressRing }
-                durationPill
-            } else {
-                DownloadRing(phase: download.phase, progress: download.progress, size: 52)
-            }
+            stateOverlay
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
-        .scaleEffect(playing ? 1.06 : 1)
+        .scaleEffect(playing ? 1.04 : 1)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: playing)
         .padding(6)
         .contentShape(Circle())
         .onTapGesture { handleTap() }
-        .onAppear { download.bind(localURL: localURL, remoteURL: url) }
+        .onAppear {
+            log.info("bubble onAppear url=\(url != nil, privacy: .public) local=\(localURL != nil, privacy: .public) phase=\(String(describing: download.phase), privacy: .public)")
+            download.bind(localURL: localURL, remoteURL: url)
+        }
         .onChange(of: url) { _, new in download.bind(localURL: localURL, remoteURL: new) }
-        // Build the inline preview player from the LOCAL downloaded file
-        // the moment it's ready, so the round shows the real first frame
-        // (Telegram-style) instead of a black dot — and so an inline tap
-        // can play it in place. Never points at the remote URL.
+        // Build the inline preview player from the LOCAL downloaded file the
+        // moment it's ready, so the round shows the real first frame
+        // (Telegram-style) instead of a black dot — and so an inline tap can
+        // play it in place. Never points at the remote URL.
         .task(id: download.localURL) { preparePreview(download.localURL ?? localURL) }
+        // Watch the download phase: a started fetch that drops back to
+        // `.initial` is a failure/cancel — spend one silent retry, then show
+        // the retry arrow rather than a dead black round.
+        .onChange(of: download.phase) { old, new in onPhaseChange(from: old, to: new) }
         .onDisappear { teardown() }
         .fullScreenCover(isPresented: $expanded) {
             if let playableURL {
@@ -85,6 +101,36 @@ struct CircleVideoBubble: View {
     }
 
     // MARK: Layers
+
+    /// The robust state machine. Exactly one affordance is always visible:
+    /// upload ring, download/retry arrow, loading arc, loading spinner, or the
+    /// ready frame's progress ring + duration pill.
+    @ViewBuilder
+    private var stateOverlay: some View {
+        if uploading {
+            // My own send: the local first frame shows under a filling upload
+            // ring (no idle dot / download arc while bytes leave the device).
+            UploadRing(progress: uploadProgress, size: 56)
+        } else if download.phase == .loading {
+            // Downloading — dark dot with cancel ✕ + the bytes-arriving arc.
+            DownloadRing(phase: .loading, progress: download.progress, size: 56)
+        } else if !ready {
+            // Not downloaded, or a failed/cancelled fetch — a TAPPABLE arrow,
+            // never a dead black round.
+            downloadDot
+        } else if player == nil {
+            // Bytes are on disk but the first frame isn't decoded yet — a
+            // transient spinner, never blank black.
+            ZStack {
+                Color.black.opacity(0.25)
+                ProgressView().tint(.white)
+            }
+        } else {
+            // Ready: clean frame, thin progress ring while playing, pill.
+            if playing { progressRing }
+            durationPill
+        }
+    }
 
     @ViewBuilder
     private var videoLayer: some View {
@@ -101,14 +147,18 @@ struct CircleVideoBubble: View {
         }
     }
 
-    private var idleOverlay: some View {
+    /// Dark 56pt centre dot holding a download (or retry) arrow. Always
+    /// tappable — this is the never-black fallback.
+    private var downloadDot: some View {
         ZStack {
-            Circle().fill(Color.black.opacity(player == nil ? 0.0 : 0.18))
-            Image(systemName: "play.fill")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
-                .background(.black.opacity(0.5), in: Circle())
+            Color.black.opacity(0.25)
+            ZStack {
+                Circle().fill(Color.black.opacity(0.55))
+                Image(systemName: failed ? "arrow.clockwise" : "arrow.down")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 56, height: 56)
         }
     }
 
@@ -140,12 +190,33 @@ struct CircleVideoBubble: View {
 
     // MARK: Interaction
 
-    /// Not downloaded → start/cancel the download. Downloaded + idle →
-    /// bloom open the full-screen player. Downloaded + playing inline →
-    /// pause back to idle.
+    /// Tap routing:
+    ///   • uploading → ignore (bytes in flight).
+    ///   • downloading → cancel the fetch.
+    ///   • not-downloaded / failed → (re)start the fetch.
+    ///   • ready + playing inline → pause back to idle.
+    ///   • ready + idle → bloom open the full-screen player.
     private func handleTap() {
+        log.info("bubble tap phase=\(String(describing: download.phase), privacy: .public) ready=\(ready, privacy: .public) playing=\(playing, privacy: .public)")
         if uploading { return }
-        guard ready else { download.onTap(); return }
+        guard ready else {
+            switch download.phase {
+            case .initial:
+                // Tapping the download/retry arrow → start fresh, reset budgets.
+                failed = false
+                retried = false
+                userCancelled = false
+                log.info("download start (tap) url=\(url?.absoluteString ?? "nil", privacy: .private)")
+            case .loading:
+                // Tapping the ✕ → an explicit cancel, not a failure to retry.
+                userCancelled = true
+                log.info("download cancel (tap)")
+            case .ready:
+                break
+            }
+            download.onTap()
+            return
+        }
         if playing {
             player?.pause()
             playing = false
@@ -154,22 +225,61 @@ struct CircleVideoBubble: View {
         expanded = true
     }
 
+    /// React to the download model's phase. A `.loading → .initial` drop means
+    /// the fetch failed or was cancelled: spend one silent retry, then flip the
+    /// arrow to a retry affordance so the round is never a dead black circle.
+    private func onPhaseChange(from old: MediaDownloadModel.Phase,
+                               to new: MediaDownloadModel.Phase) {
+        switch new {
+        case .loading:
+            failed = false
+            log.info("download start url=\(url?.absoluteString ?? "nil", privacy: .private)")
+        case .ready:
+            failed = false
+            retried = false
+            userCancelled = false
+            log.info("download finish OK local=\(download.localURL?.path ?? "nil", privacy: .public)")
+        case .initial:
+            guard old == .loading else { return }
+            // A user-tapped cancel returns to the plain download arrow and
+            // sticks — it is NOT a failure, so no silent retry.
+            if userCancelled {
+                userCancelled = false
+                failed = false
+                log.info("download cancelled by user — download arrow")
+                return
+            }
+            // A started download dropped back to initial on its own → it
+            // failed. Spend one silent retry, then surface the retry arrow.
+            if !retried {
+                retried = true
+                log.error("download failed — one silent retry")
+                download.start()
+            } else {
+                failed = true
+                log.error("download failed after retry — showing retry arrow")
+            }
+        }
+    }
+
     /// Build a muted, paused inline preview player from the on-disk file so
-    /// the round shows its real first frame. Constructed from an
-    /// `AVURLAsset` (not `AVPlayer(url:)`) so the container type is inferred
-    /// from the bytes — a cache file whose extension drifted from the real
-    /// codec still loads instead of failing to a play.slash. The inline
-    /// preview never plays (tap expands to the full-screen player), so it
-    /// needs no time/end observers — it's a paused first-frame view.
-    private func preparePreview(_ url: URL?) {
+    /// the round shows its real first frame. Constructed from an `AVURLAsset`
+    /// (not `AVPlayer(url:)`) so the container type is inferred from the bytes
+    /// — a cache file whose extension drifted from the real codec still loads
+    /// instead of failing to a play.slash. Own/just-sent clips auto-play muted
+    /// inline; the inline preview otherwise stays paused on its first frame
+    /// (tap expands to the full-screen player), so it needs no time/end
+    /// observers.
+    private func preparePreview(_ fileURL: URL?) {
         teardown()
         player = nil
-        guard let url, url.isFileURL || download.phase == .ready else { return }
-        let asset = AVURLAsset(url: url)
+        guard let fileURL, fileURL.isFileURL || download.phase == .ready else { return }
+        let asset = AVURLAsset(url: fileURL)
         let item = AVPlayerItem(asset: asset)
         let p = AVPlayer(playerItem: item)
         p.isMuted = true
         player = p
+        log.info("player built file=\(fileURL.path, privacy: .public)")
     }
 
     private func teardown() {
