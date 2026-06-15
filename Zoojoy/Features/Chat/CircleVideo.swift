@@ -629,7 +629,7 @@ struct CircleRecorderView: View {
             // The preview round shows the FIRST segment's footage. If the
             // whole capture failed (no segments), bail out.
             recordedURL = segments.first
-            if segments.isEmpty { onRecorded(nil, 0); dismiss() }
+            if segments.isEmpty { dismiss() }
         }
     }
 
