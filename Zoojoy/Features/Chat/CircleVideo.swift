@@ -190,14 +190,6 @@ struct CircleVideoBubble: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
-        .overlay(alignment: .topLeading) {
-            Text("u\(url != nil ? 1 : 0)l\(localURL != nil ? 1 : 0)d\(download.localURL != nil ? 1 : 0)p\(poster != nil ? 1 : 0) \(String(describing: download.phase))")
-                .font(.system(size: 9, weight: .heavy))
-                .foregroundStyle(.yellow)
-                .padding(.horizontal, 3).padding(.vertical, 1)
-                .background(.black.opacity(0.7))
-                .allowsHitTesting(false)
-        }
         .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
         .scaleEffect(expanded ? 1.04 : 1)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: expanded)
@@ -893,6 +885,17 @@ struct CircleRecorderView: View {
     @State private var timer: Timer?
     @State private var recordedURL: URL?
     @State private var halo = false
+    /// Zoom factor displayed in the indicator pill, kept in sync with the
+    /// controller's live `videoZoomFactor` as the pinch changes it.
+    @State private var zoomDisplay: CGFloat = 1.0
+    /// The committed zoom captured at the start of a pinch, so the live
+    /// magnification multiplies from there (Telegram-style accumulation)
+    /// instead of snapping back to 1× each gesture.
+    @State private var zoomAtGestureStart: CGFloat = 1.0
+    /// True for the duration of one pinch. The baseline is seeded from the
+    /// controller's clamped `camera.zoom` on the FIRST `onChanged` so the
+    /// committed value never drifts past a lens's real max zoom.
+    @State private var zoomPinching = false
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
 
@@ -986,7 +989,33 @@ struct CircleRecorderView: View {
                 }
                 .frame(width: 300, height: 300)
             }
+
+            // Zoom indicator pill near the top of the preview — appears while
+            // zoomed (>1×) and fades out at 1×, Telegram-style.
+            if camera.available {
+                VStack {
+                    Text(String(format: "%.1f×", zoomDisplay))
+                        .font(.caption.monospacedDigit().weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .padding(.top, camera.isRecording ? 46 : 16)
+                        .opacity(zoomDisplay > 1.01 ? 1 : 0)
+                        .animation(.easeOut(duration: 0.18), value: zoomDisplay > 1.01)
+                    Spacer()
+                }
+                .frame(width: 300, height: 300)
+                .allowsHitTesting(false)
+            }
         }
+        // Telegram-style pinch-to-zoom on the round preview. Multiplies the
+        // live device zoom from the value captured at gesture start and drives
+        // the capture device's `videoZoomFactor` immediately — so it feels live
+        // BEFORE and DURING recording (the writer just records what the device
+        // outputs). The displayed factor mirrors the controller's clamped value.
+        .contentShape(Circle())
+        .gesture(zoomGesture)
+        .onChange(of: camera.zoom) { _, z in zoomDisplay = z }
         // Thin translucent white ring border on the preview itself; turns a
         // solid red while recording.
         .overlay(
@@ -998,6 +1027,35 @@ struct CircleRecorderView: View {
         .animation(camera.isRecording ? .easeInOut(duration: 0.95).repeatForever(autoreverses: true) : .spring(response: 0.4, dampingFraction: 0.82),
                    value: halo)
         .onChange(of: camera.isRecording) { _, rec in halo = rec }
+    }
+
+    /// Pinch-to-zoom on the round preview. At gesture start the current
+    /// committed device zoom (`camera.zoom`, the controller's clamped truth) is
+    /// captured as the baseline, then each magnification value multiplies from
+    /// it and is pushed live to the capture device via `setZoom` (which clamps
+    /// to `[1, min(maxZoomFactor, 8)]`). The displayed pill tracks the requested
+    /// value optimistically and the controller's `camera.zoom` change reconciles
+    /// it to the clamped truth. Seeding the baseline from `camera.zoom` (not the
+    /// locally clamped request) keeps accumulation exact even on a lens whose
+    /// real max zoom is below 8×, so the next pinch can't start from an
+    /// out-of-range value.
+    private var zoomGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                if !zoomPinching {
+                    zoomPinching = true
+                    zoomAtGestureStart = camera.zoom
+                }
+                let target = zoomAtGestureStart * value
+                zoomDisplay = max(1.0, min(target, 8.0))
+                camera.setZoom(target)
+            }
+            .onEnded { value in
+                let target = zoomAtGestureStart * value
+                camera.setZoom(target)
+                zoomDisplay = max(1.0, min(target, 8.0))
+                zoomPinching = false
+            }
     }
 
     // MARK: Controls
@@ -1098,6 +1156,11 @@ struct CircleRecorderView: View {
     /// no segment). Flip while idle just swaps the lens.
     private func flipAction() {
         camera.flip()
+        // Front/back lenses have different zoom ranges — reset the indicator
+        // and the pinch baseline to 1× to match the controller's reset.
+        zoomAtGestureStart = 1.0
+        zoomDisplay = 1.0
+        zoomPinching = false
     }
 
     private func stopRecording() {
@@ -1168,6 +1231,12 @@ final class CircleCameraController: NSObject, ObservableObject {
     nonisolated let sampleQueue = DispatchQueue(label: "circle.camera.samples")
 
     private var videoInput: AVCaptureDeviceInput?
+
+    /// Live capture-device zoom factor, kept so a pinch can accumulate from
+    /// the current value and so `flip()` can reset it (front/back lenses have
+    /// different zoom ranges). Always reflects what the ACTIVE device is set
+    /// to; never below 1.0.
+    @Published private(set) var zoom: CGFloat = 1.0
 
     // Writer state — touched ONLY on `sampleQueue` (manual serialization), so
     // it's deliberately isolated off the main actor. Every read/write lives
@@ -1242,6 +1311,16 @@ final class CircleCameraController: NSObject, ObservableObject {
         }
         applyVideoConnectionGeometry()
         session.commitConfiguration()
+        // Reset zoom to 1.0 on the new lens — front/back have different zoom
+        // ranges, so a value carried over could be out of range or read wrong.
+        // Setting it on the now-active device keeps the published `zoom` (and
+        // the recorder's indicator) honest.
+        zoom = 1.0
+        if let device = videoInput?.device,
+           (try? device.lockForConfiguration()) != nil {
+            device.videoZoomFactor = 1.0
+            device.unlockForConfiguration()
+        }
         // Re-sync the torch to the new lens: the back LED follows `torchOn`;
         // the front lens has no LED so the view's screen-flash overlay takes
         // over (it keys off `torchOn` + `torchIsScreenFlash`).
@@ -1292,6 +1371,28 @@ final class CircleCameraController: NSObject, ObservableObject {
         guard (try? device.lockForConfiguration()) != nil else { return }
         device.torchMode = want
         device.unlockForConfiguration()
+    }
+
+    /// Set the LIVE capture-device zoom (Telegram-style pinch-to-zoom). Clamps
+    /// the requested factor to `[1.0, min(activeFormat.videoMaxZoomFactor, 8.0)]`
+    /// — never below 1.0, capped at ~8x — and assigns `videoZoomFactor` directly
+    /// (NOT a ramp) so a pinch feels instantly live. The active device is locked
+    /// for configuration on the session's serial queue so the main thread is
+    /// never blocked, and the committed value is mirrored back to `zoom` on the
+    /// main actor so the next pinch accumulates from it and the indicator updates.
+    /// Works before AND during recording: it only changes the live capture
+    /// device, and the `AVAssetWriter` simply records whatever the device emits.
+    func setZoom(_ factor: CGFloat) {
+        guard available, let device = videoInput?.device else { return }
+        sampleQueue.async { [weak self] in
+            guard let self else { return }
+            let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 8.0)
+            let clamped = max(1.0, min(factor, maxZoom))
+            guard (try? device.lockForConfiguration()) != nil else { return }
+            device.videoZoomFactor = clamped
+            device.unlockForConfiguration()
+            DispatchQueue.main.async { self.zoom = clamped }
+        }
     }
 
     /// Begin a fresh recording into ONE file. The writer is created lazily on
