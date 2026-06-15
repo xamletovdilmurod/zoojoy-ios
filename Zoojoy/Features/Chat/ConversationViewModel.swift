@@ -1,5 +1,12 @@
 import SwiftUI
 import CoreLocation
+import os
+
+/// Cache-slot instrumentation for the circle send→re-enter path (subsystem
+/// com.zoojoy.circle, category cache): records the persistent copy on send
+/// and the pre-cache write on confirm, paired with `MediaDownload`'s bind
+/// hit/miss so a re-entry that re-downloads is greppable in `idevicesyslog`.
+private let circleCacheLog = Logger(subsystem: "com.zoojoy.circle", category: "cache")
 
 /// Drives a single conversation: loads + polls messages, merges the
 /// realtime socket stream, runs optimistic sends, and handles
@@ -621,10 +628,17 @@ final class ConversationViewModel: ObservableObject {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
+        // The recorder hands us a clip in a VOLATILE temp dir
+        // (NSTemporaryDirectory) that the OS can reap before `confirm()`
+        // runs `preCacheLocal`. Copy it ONCE into a persistent app-cache
+        // location keyed by the clientId so it survives until the server
+        // echo lands, and drive the optimistic bubble off that copy. If the
+        // copy fails we fall back to the temp url (still better than nothing).
+        let persistent = persistCircleClip(from: localURL, clientId: cid) ?? localURL
         var opt = optimisticBase(clientId: cid)
-        opt.circleVideoUrl = localURL.absoluteString
+        opt.circleVideoUrl = persistent.absoluteString
         opt.circleDuration = duration
-        opt.localMediaURL = localURL
+        opt.localMediaURL = persistent
         opt.replyTo = reply
         opt.uploadProgress = 0
         // The local file IS the whole clip now (Option A: one continuous
@@ -636,15 +650,52 @@ final class ConversationViewModel: ObservableObject {
         Task {
             do {
                 // Read off the main actor so the UI stays smooth while the
-                // multi-MB clip loads.
+                // multi-MB clip loads. Read from the PERSISTENT copy so the
+                // upload bytes match exactly what we'll pre-cache.
                 let data = try await Task.detached(priority: .userInitiated) {
-                    try Data(contentsOf: localURL)
+                    try Data(contentsOf: persistent)
                 }.value
                 let real = try await ChatAPI.sendCircleVideo(
                     convoId, videoData: data, duration: duration, replyTo: reply,
                     onProgress: { f in sink(f) })
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
+        }
+    }
+
+    /// Persistent staging dir for just-recorded circle clips — a child of
+    /// Caches (NOT NSTemporaryDirectory, which the OS can reap mid-flight),
+    /// so the optimistic file is guaranteed to still exist when `confirm()`
+    /// copies it into the deterministic media slot. Created lazily.
+    private static let circleSendStage: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let d = base.appendingPathComponent("zoojoy-circle-outbox", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
+    /// Copy a freshly-recorded circle clip into the persistent outbox under a
+    /// clientId-keyed name. Returns the persistent URL (or nil if the source
+    /// is missing / the copy fails). Idempotent — overwrites a prior copy for
+    /// the same clientId (a retry re-sends the same row).
+    private func persistCircleClip(from src: URL, clientId: String) -> URL? {
+        guard src.isFileURL,
+              FileManager.default.fileExists(atPath: src.path) else {
+            circleCacheLog.error("persist MISS-SOURCE cid=\(clientId, privacy: .public) src=\(src.path, privacy: .public)")
+            return nil
+        }
+        let ext = src.pathExtension.isEmpty ? "mp4" : src.pathExtension
+        let dest = Self.circleSendStage.appendingPathComponent("\(clientId).\(ext)")
+        try? FileManager.default.removeItem(at: dest)
+        do {
+            try FileManager.default.copyItem(at: src, to: dest)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path)
+            let size = (attrs?[.size] as? Int) ?? -1
+            circleCacheLog.info("persist WROTE cid=\(clientId, privacy: .public) dest=\(dest.lastPathComponent, privacy: .public) bytes=\(size, privacy: .public)")
+            return dest
+        } catch {
+            circleCacheLog.error("persist COPY-FAIL cid=\(clientId, privacy: .public) err=\(String(describing: error), privacy: .public)")
+            return nil
         }
     }
 
@@ -681,7 +732,13 @@ final class ConversationViewModel: ObservableObject {
         // disappears on re-enter" fix. Only when the local file is the
         // COMPLETE clip (see `fullLocalClientIds`).
         if fullLocalClientIds.contains(clientId) {
-            preCacheSentMedia(local: messages[i].localMediaURL, server: real)
+            // Repoint the row's local file at the deterministic cache slot
+            // (which now holds the same bytes) so the current session keeps a
+            // VALID local file even after the outbox copy is reaped — and so
+            // it's the identical slot `bind()` reads on re-entry.
+            if let slot = preCacheSentMedia(local: messages[i].localMediaURL, server: real) {
+                real.localMediaURL = slot
+            }
         }
         fullLocalClientIds.remove(clientId)
         real.sendState = .sent
@@ -693,29 +750,53 @@ final class ConversationViewModel: ObservableObject {
     /// Copy a freshly-sent local file into the disk cache under the server
     /// url the echo carries, so re-entering the chat re-mounts the bubble
     /// straight into `.ready` instead of re-downloading (or, for a circle,
-    /// flashing a black download ring where the round used to be).
-    private func preCacheSentMedia(local: URL?, server: Message) {
-        guard let local, local.isFileURL else { return }
+    /// flashing a black download ring where the round used to be). Returns
+    /// the verified cache-slot URL (so `confirm()` can repoint the live row
+    /// at it) or nil when nothing was cached.
+    @discardableResult
+    private func preCacheSentMedia(local: URL?, server: Message) -> URL? {
+        guard let local, local.isFileURL else { return nil }
         switch server.kind {
         case .circle:
-            if let u = server.circleVideoURL {
-                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .circle)
+            guard let u = server.circleVideoURL else { return nil }
+            // Write the persistent copy into the deterministic media slot and
+            // VERIFY it landed in EXACTLY the slot `bind()` reads on re-entry
+            // via `cached(for:)` — same `path(for:kind:)` → `stableKey` for
+            // both, so a hit here is a guaranteed hit there regardless of the
+            // rotating signed token. If the slot is empty afterward the
+            // re-enter would re-download (the bug), so we log loudly rather
+            // than silently relying on it.
+            let wrote = ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .circle)
+            let expected = ChatMediaCache.path(for: u, kind: .circle)
+            let hit = ChatMediaCache.cached(for: u, kind: .circle)
+            let verified = (hit?.path == expected.path && wrote?.path == expected.path)
+            if verified {
+                circleCacheLog.info("preCache VERIFIED circle slot=\(expected.lastPathComponent, privacy: .public) key=\(ChatMediaCache.stableKey(u), privacy: .public)")
+            } else {
+                circleCacheLog.error("preCache UNVERIFIED circle wrote=\(wrote?.lastPathComponent ?? "nil", privacy: .public) expected=\(expected.lastPathComponent, privacy: .public) cached=\(hit?.lastPathComponent ?? "nil", privacy: .public) key=\(ChatMediaCache.stableKey(u), privacy: .public)")
             }
+            // The outbox copy has served its purpose (the bytes are now in
+            // the read slot); drop it so the staging dir doesn't grow.
+            if verified, local.path.hasPrefix(Self.circleSendStage.path) {
+                try? FileManager.default.removeItem(at: local)
+            }
+            return verified ? expected : nil
         case .voice:
             if let u = server.voiceURL {
-                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .voice)
+                return ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .voice)
             }
         case .image:
             if let u = server.displayImageURL {
-                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .photo)
+                return ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .photo)
             }
         case .video, .file:
             if let u = server.attachmentURL {
-                ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .file)
+                return ChatMediaCache.preCacheLocal(localFile: local, serverURL: u, kind: .file)
             }
         default:
             break
         }
+        return nil
     }
 
     private func markFailed(clientId: String) {

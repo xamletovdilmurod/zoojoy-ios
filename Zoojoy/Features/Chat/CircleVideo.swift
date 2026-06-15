@@ -71,15 +71,25 @@ struct CircleVideoBubble: View {
         .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
         .scaleEffect(playing ? 1.04 : 1)
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: playing)
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: playing)
         .padding(6)
         .contentShape(Circle())
         .onTapGesture { handleTap() }
         .onAppear {
             log.info("bubble onAppear url=\(url != nil, privacy: .public) local=\(localURL != nil, privacy: .public) phase=\(String(describing: download.phase), privacy: .public)")
+            // If the just-recorded clip is on disk and we already know the
+            // server URL, pre-seed the deterministic cache slot NOW so the
+            // very first remote bind is an instant hit (no re-download on
+            // re-entry — the "circle disappears on re-enter" fix).
+            preCacheLocalIfPossible()
+            logCacheState(prefix: "onAppear")
             download.bind(localURL: localURL, remoteURL: url)
         }
-        .onChange(of: url) { _, new in download.bind(localURL: localURL, remoteURL: new) }
+        .onChange(of: url) { _, new in
+            preCacheLocalIfPossible(remote: new)
+            logCacheState(prefix: "url-change")
+            download.bind(localURL: localURL, remoteURL: new)
+        }
         // Build the inline preview player from the LOCAL downloaded file the
         // moment it's ready, so the round shows the real first frame
         // (Telegram-style) instead of a black dot — and so an inline tap can
@@ -222,6 +232,8 @@ struct CircleVideoBubble: View {
             playing = false
             return
         }
+        // Crisp haptic in lockstep with the spring bloom (Telegram-fast feel).
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         expanded = true
     }
 
@@ -290,6 +302,44 @@ struct CircleVideoBubble: View {
         player?.pause()
         playing = false
     }
+
+    // MARK: Cache pre-seed + instrumentation
+
+    /// Copy the just-recorded local clip into the deterministic cache slot
+    /// keyed by the SERVER url, BEFORE the remote bind runs. Without this the
+    /// optimistic temp file can vanish before re-entry, forcing an unreliable
+    /// re-download (the confirmed "circle disappears on re-enter" bug). With
+    /// it, the next `bind` finds the bytes already cached and lands straight
+    /// in `.ready` — an instant cache hit, no server round-trip.
+    private func preCacheLocalIfPossible(remote: URL? = nil) {
+        let serverURL = remote ?? url
+        guard let serverURL, !serverURL.isFileURL,
+              let local = localURL, local.isFileURL,
+              FileManager.default.fileExists(atPath: local.path) else { return }
+        if ChatMediaCache.cached(for: serverURL, kind: .circle) != nil {
+            log.info("preCache skip — already cached for server url")
+            return
+        }
+        if let dest = ChatMediaCache.preCacheLocal(localFile: local, serverURL: serverURL, kind: .circle) {
+            log.info("preCache OK dest=\(dest.path, privacy: .public)")
+        } else {
+            log.error("preCache FAILED local=\(local.path, privacy: .public)")
+        }
+    }
+
+    /// Log whether the server url resolves to an on-disk cache HIT or MISS, so
+    /// re-entry behaviour (instant frame vs re-download) is traceable on-device.
+    private func logCacheState(prefix: String) {
+        guard let serverURL = url, !serverURL.isFileURL else {
+            log.info("\(prefix, privacy: .public) cache n/a — local-only clip")
+            return
+        }
+        if ChatMediaCache.cached(for: serverURL, kind: .circle) != nil {
+            log.info("\(prefix, privacy: .public) cache HIT — instant ready, no download")
+        } else {
+            log.info("\(prefix, privacy: .public) cache MISS — will fetch")
+        }
+    }
 }
 
 // MARK: - Bare AVPlayerLayer view
@@ -325,9 +375,11 @@ struct CirclePlayerLayerView: UIViewRepresentable {
 // MARK: - Expanded full-screen circle player
 
 /// Telegram's tap-to-expand circle player: the round video blooms from a
-/// small scale to ~80% screen width over a soft dim, with a progress arc
-/// tracing the circumference, a speed toggle, and swipe-down / tap-out to
-/// dismiss (shrinking back). Mirrors `ExpandedCircleVideoPlayer.tsx`.
+/// small scale to ~82% screen width, sitting in the lower-middle over a soft
+/// DARK-BLURRED backdrop (the chat shows faintly through — not opaque black),
+/// with a progress arc tracing the circumference, pinch-to-zoom + drag-to-pan
+/// on the video, a speed toggle, and swipe-down / tap-out to dismiss (shrinking
+/// back). Mirrors `ExpandedCircleVideoPlayer.tsx`.
 struct ExpandedCircleVideoPlayer: View {
     let url: URL
     var senderName: String?
@@ -346,35 +398,50 @@ struct ExpandedCircleVideoPlayer: View {
     @State private var timeObserver: Any?
     @State private var endObserver: NSObjectProtocol?
 
+    // Pinch-to-zoom + drag-to-pan on the video itself. `scale`/`pan` are the
+    // committed (settled) transform; `gestureScale`/`gesturePan` are the live
+    // in-flight deltas, composed on top during the gesture. When zoomed in
+    // (>1) the drag pans the video; at rest (==1) the drag is the swipe-down
+    // dismiss instead — so the two gestures never fight.
+    @State private var scale: CGFloat = 1
+    @State private var gestureScale: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var gesturePan: CGSize = .zero
+
     private let speeds: [Float] = [1, 1.5, 2]
     private let ring: CGFloat = 4
 
+    /// True whenever the video is magnified — routes drags to pan, not dismiss.
+    private var zoomed: Bool { scale * gestureScale > 1.01 }
+
     var body: some View {
         GeometryReader { geo in
-            let dim = min(geo.size.width * 0.8, 360)
+            let dim = min(geo.size.width * 0.82, 360)
             ZStack {
-                Color.black.opacity(max(0.35, 0.85 - dragY / 500) * (bloom ? 1 : 0))
+                // Telegram-style translucent backdrop: a DARK BLUR (chat shows
+                // faintly through) rather than an opaque black sheet. The blur
+                // fades + the dim deepens as the circle blooms, and lightens as
+                // the user drags down to dismiss.
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                    .overlay(Color.black.opacity(max(0.32, 0.62 - dragY / 600)))
+                    .opacity(bloom ? 1 : 0)
                     .ignoresSafeArea()
+                    .contentShape(Rectangle())
                     .onTapGesture { animateClose() }
 
+                // Lower-middle placement (Telegram drops the expanded circle
+                // toward the keyboard area, not dead-centre).
                 VStack(spacing: 16) {
+                    Spacer()
                     circle(dim)
                     timeRow(dim)
+                    Spacer().frame(height: geo.size.height * 0.14)
                 }
-                .scaleEffect(0.3 + 0.7 * (bloom ? 1 : 0))
+                .scaleEffect(0.4 + 0.6 * (bloom ? 1 : 0))
                 .opacity(bloom ? 1 : 0)
                 .offset(y: dragY)
-                .gesture(
-                    DragGesture()
-                        .onChanged { v in if v.translation.height > 0 { dragY = v.translation.height } }
-                        .onEnded { v in
-                            if v.translation.height > 120 || v.velocity.height > 800 {
-                                animateClose()
-                            } else {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragY = 0 }
-                            }
-                        }
-                )
 
                 topBar
             }
@@ -383,7 +450,7 @@ struct ExpandedCircleVideoPlayer: View {
         .background(BackdropClearColor())
         .onAppear {
             setup()
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { bloom = true }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { bloom = true }
         }
         .onDisappear { teardown() }
     }
@@ -393,6 +460,9 @@ struct ExpandedCircleVideoPlayer: View {
             if let player {
                 CirclePlayerLayerView(player: player)
                     .frame(width: dim, height: dim)
+                    .scaleEffect(scale * gestureScale)
+                    .offset(x: pan.width + gesturePan.width,
+                            y: pan.height + gesturePan.height)
                     .clipShape(Circle())
             } else {
                 Circle().fill(.black).frame(width: dim, height: dim)
@@ -412,7 +482,64 @@ struct ExpandedCircleVideoPlayer: View {
         }
         .frame(width: dim, height: dim)
         .contentShape(Circle())
+        .gesture(zoomGesture)
+        .simultaneousGesture(dragGesture)
         .onTapGesture { toggle() }
+    }
+
+    /// Pinch-to-zoom on the video, clamped 1…4. On release it commits the live
+    /// delta into `scale`; if that settles at/below 1 the whole transform
+    /// (zoom + pan) springs back to identity (Telegram resets on pinch-out).
+    private var zoomGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                gestureScale = value
+                let combined = scale * gestureScale
+                if combined < 1 { gestureScale = 1 / scale }
+                if combined > 4 { gestureScale = 4 / scale }
+            }
+            .onEnded { _ in
+                let combined = min(4, max(1, scale * gestureScale))
+                gestureScale = 1
+                if combined <= 1 {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                        scale = 1
+                        pan = .zero
+                    }
+                } else {
+                    scale = combined
+                }
+            }
+    }
+
+    /// One drag gesture, two behaviours so the two never fight a recognizer:
+    ///   • ZOOMED IN → drag PANS the video (clamped so it can't be dragged
+    ///     entirely out of the round).
+    ///   • AT REST → a downward drag is the swipe-down DISMISS (pulls the stack
+    ///     down + lightens the backdrop, springing closed past the threshold).
+    private var dragGesture: some Gesture {
+        DragGesture()
+            .onChanged { v in
+                if zoomed {
+                    gesturePan = v.translation
+                } else if v.translation.height > 0 {
+                    dragY = v.translation.height
+                }
+            }
+            .onEnded { v in
+                if zoomed {
+                    gesturePan = .zero
+                    let limit = 120 * (scale - 1)
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+                        pan.width = min(limit, max(-limit, pan.width + v.translation.width))
+                        pan.height = min(limit, max(-limit, pan.height + v.translation.height))
+                    }
+                } else if v.translation.height > 120 || v.velocity.height > 800 {
+                    animateClose()
+                } else {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { dragY = 0 }
+                }
+            }
     }
 
     private func timeRow(_ dim: CGFloat) -> some View {
@@ -496,7 +623,10 @@ struct ExpandedCircleVideoPlayer: View {
         }
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { _ in
-            playing = false
+            // Smoothly settle to a paused-on-last-frame state at the end; a tap
+            // seeks back to zero and replays. (Dismiss stays user-driven so a
+            // pinch-zoomed inspection isn't yanked closed mid-look.)
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { playing = false }
         }
         player = p
         p.play()
@@ -519,8 +649,17 @@ struct ExpandedCircleVideoPlayer: View {
     }
 
     private func animateClose() {
-        withAnimation(.easeIn(duration: 0.18)) { bloom = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { onClose() }
+        // Smooth spring collapse back toward the bubble, matching the open
+        // bloom's curve. Reset any zoom/pan so the shrink reads cleanly.
+        player?.pause(); playing = false
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
+            bloom = false
+            scale = 1
+            gestureScale = 1
+            pan = .zero
+            gesturePan = .zero
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) { onClose() }
     }
 
     private func teardown() {
@@ -627,6 +766,19 @@ struct CircleRecorderView: View {
 
     private var cameraCircle: some View {
         ZStack {
+            // Soft pulsing halo while recording — a translucent red ring that
+            // breathes outward behind the preview (Telegram's recording glow).
+            // Sits OUTSIDE the clipped preview so it reads as a halo, not a
+            // border.
+            if camera.isRecording {
+                Circle()
+                    .stroke(Color.red.opacity(0.45), lineWidth: 10)
+                    .frame(width: 300, height: 300)
+                    .scaleEffect(halo ? 1.08 : 1.0)
+                    .opacity(halo ? 0.25 : 0.7)
+                    .blur(radius: 3)
+            }
+
             if camera.available {
                 CircleCameraPreview(controller: camera)
                     .frame(width: 300, height: 300)
@@ -656,12 +808,15 @@ struct CircleRecorderView: View {
                 .frame(width: 300, height: 300)
             }
         }
+        // Thin translucent white ring border on the preview itself; turns a
+        // solid red while recording.
         .overlay(
             Circle().stroke(camera.isRecording ? Color.red : Color.white.opacity(0.55),
                             lineWidth: camera.isRecording ? 4 : 2)
+                .frame(width: 300, height: 300)
         )
-        .scaleEffect(halo ? 1.03 : 1)
-        .animation(camera.isRecording ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : .default,
+        .scaleEffect(camera.isRecording && halo ? 1.02 : 1)
+        .animation(camera.isRecording ? .easeInOut(duration: 0.95).repeatForever(autoreverses: true) : .spring(response: 0.4, dampingFraction: 0.82),
                    value: halo)
         .onChange(of: camera.isRecording) { _, rec in halo = rec }
     }

@@ -1,5 +1,12 @@
 import SwiftUI
 import Foundation
+import os
+
+/// Cache-slot instrumentation: pre-cache writes + circle bind hit/miss land
+/// here (subsystem com.zoojoy.circle, category cache) so a re-entry that
+/// re-downloads instead of hitting the disk slot is greppable in
+/// `idevicesyslog`.
+private let cacheLog = Logger(subsystem: "com.zoojoy.circle", category: "cache")
 
 /// Real-time, Telegram-style media download for chat bubbles. The Swift
 /// port of the RN `useMediaDownload` + `mediaCache` pair:
@@ -138,13 +145,26 @@ enum ChatMediaCache {
     @discardableResult
     static func preCacheLocal(localFile: URL, serverURL: URL, kind: Kind) -> URL? {
         guard localFile.isFileURL,
-              FileManager.default.fileExists(atPath: localFile.path) else { return nil }
+              FileManager.default.fileExists(atPath: localFile.path) else {
+            cacheLog.error("preCache MISS-SOURCE kind=\(kind.rawValue, privacy: .public) local-missing=\(localFile.path, privacy: .public)")
+            return nil
+        }
+        // The dest slot is keyed by the SERVER url through the exact same
+        // `path(for:kind:)` → `stableKey` that `cached(for:)` reads on
+        // re-entry, so a successful write here is a guaranteed cache HIT
+        // later (the slot can't drift with the rotating signed token).
         let dest = path(for: serverURL, kind: kind)
-        if FileManager.default.fileExists(atPath: dest.path) { return dest }
+        // Overwrite any pre-existing bytes so a stale slot (e.g. a half
+        // download from a prior failed re-fetch) can't shadow the real clip.
+        try? FileManager.default.removeItem(at: dest)
         do {
             try FileManager.default.copyItem(at: localFile, to: dest)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path)
+            let size = (attrs?[.size] as? Int) ?? -1
+            cacheLog.info("preCache WROTE slot kind=\(kind.rawValue, privacy: .public) key=\(stableKey(serverURL), privacy: .public) slot=\(dest.lastPathComponent, privacy: .public) bytes=\(size, privacy: .public)")
             return dest
         } catch {
+            cacheLog.error("preCache COPY-FAIL kind=\(kind.rawValue, privacy: .public) slot=\(dest.lastPathComponent, privacy: .public) err=\(String(describing: error), privacy: .public)")
             return nil
         }
     }
@@ -207,10 +227,16 @@ final class MediaDownloadModel: NSObject, ObservableObject {
         if remote == remoteURL, phase == .loading { return }
         remote = remoteURL
         if let cached = ChatMediaCache.cached(for: remoteURL, kind: kind) {
+            if kind == .circle {
+                cacheLog.info("bind cache HIT circle key=\(ChatMediaCache.stableKey(remoteURL), privacy: .public) slot=\(cached.lastPathComponent, privacy: .public)")
+            }
             self.localURL = cached
             phase = .ready
             progress = 1
             return
+        }
+        if kind == .circle {
+            cacheLog.error("bind cache MISS circle key=\(ChatMediaCache.stableKey(remoteURL), privacy: .public) slot=\(ChatMediaCache.path(for: remoteURL, kind: kind).lastPathComponent, privacy: .public) autoDownload=\(self.autoDownload, privacy: .public)")
         }
         if autoDownload { start() }
     }
