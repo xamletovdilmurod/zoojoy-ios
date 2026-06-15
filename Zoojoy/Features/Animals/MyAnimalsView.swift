@@ -20,7 +20,7 @@ final class MyAnimalsViewModel: ObservableObject {
             // network read — no separate encoder whose date/key format
             // could drift from `APIClient.decoder` and silently drop
             // every row on the cached paint.
-            let fetched = try await APIClient.shared.requestListCached(
+            let fetched: [Animal] = try await APIClient.shared.requestListCached(
                 "animals/", query: ["mine": "1"], cacheKey: cacheKey)
             withAnimation(.easeInOut(duration: 0.25)) { animals = fetched }
         } catch { if animals.isEmpty { withAnimation(.easeInOut(duration: 0.25)) { self.error = zjErrorMessage(error) } } }
