@@ -343,7 +343,7 @@ struct Message: Codable, Identifiable, Equatable {
         voiceDuration    = ChatDecode.int(c, .voiceDuration)
         circleVideoUrl   = ChatDecode.string(c, .circleVideoUrl)
         let _cvu = circleVideoUrl
-        circleDecodeLog.info("decode circleVideoUrl present=\(_cvu != nil, privacy: .public) len=\(_cvu?.count ?? 0, privacy: .public)")
+        circleDecodeLog.notice("decode circleVideoUrl present=\(_cvu != nil, privacy: .public) len=\(_cvu?.count ?? 0, privacy: .public)")
         circleDuration   = ChatDecode.int(c, .circleDuration)
         isGif            = ChatDecode.bool(c, .isGif)
         sticker          = try? c.decodeIfPresent(Sticker.self, forKey: .sticker)

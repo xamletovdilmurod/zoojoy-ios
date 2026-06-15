@@ -76,7 +76,7 @@ struct CircleVideoBubble: View {
         .contentShape(Circle())
         .onTapGesture { handleTap() }
         .onAppear {
-            log.info("bubble onAppear url=\(url != nil, privacy: .public) local=\(localURL != nil, privacy: .public) phase=\(String(describing: download.phase), privacy: .public)")
+            log.notice("bubble onAppear url=\(url != nil, privacy: .public) local=\(localURL != nil, privacy: .public) phase=\(String(describing: download.phase), privacy: .public)")
             // If the just-recorded clip is on disk and we already know the
             // server URL, pre-seed the deterministic cache slot NOW so the
             // very first remote bind is an instant hit (no re-download on
@@ -207,7 +207,7 @@ struct CircleVideoBubble: View {
     ///   • ready + playing inline → pause back to idle.
     ///   • ready + idle → bloom open the full-screen player.
     private func handleTap() {
-        log.info("bubble tap phase=\(String(describing: download.phase), privacy: .public) ready=\(ready, privacy: .public) playing=\(playing, privacy: .public)")
+        log.notice("bubble tap phase=\(String(describing: download.phase), privacy: .public) ready=\(ready, privacy: .public) playing=\(playing, privacy: .public)")
         if uploading { return }
         guard ready else {
             switch download.phase {
@@ -216,11 +216,11 @@ struct CircleVideoBubble: View {
                 failed = false
                 retried = false
                 userCancelled = false
-                log.info("download start (tap) url=\(url?.absoluteString ?? "nil", privacy: .private)")
+                log.notice("download start (tap) url=\(url?.absoluteString ?? "nil", privacy: .private)")
             case .loading:
                 // Tapping the ✕ → an explicit cancel, not a failure to retry.
                 userCancelled = true
-                log.info("download cancel (tap)")
+                log.notice("download cancel (tap)")
             case .ready:
                 break
             }
@@ -245,12 +245,12 @@ struct CircleVideoBubble: View {
         switch new {
         case .loading:
             failed = false
-            log.info("download start url=\(url?.absoluteString ?? "nil", privacy: .private)")
+            log.notice("download start url=\(url?.absoluteString ?? "nil", privacy: .private)")
         case .ready:
             failed = false
             retried = false
             userCancelled = false
-            log.info("download finish OK local=\(download.localURL?.path ?? "nil", privacy: .public)")
+            log.notice("download finish OK local=\(download.localURL?.path ?? "nil", privacy: .public)")
         case .initial:
             guard old == .loading else { return }
             // A user-tapped cancel returns to the plain download arrow and
@@ -258,7 +258,7 @@ struct CircleVideoBubble: View {
             if userCancelled {
                 userCancelled = false
                 failed = false
-                log.info("download cancelled by user — download arrow")
+                log.notice("download cancelled by user — download arrow")
                 return
             }
             // A started download dropped back to initial on its own → it
@@ -291,7 +291,7 @@ struct CircleVideoBubble: View {
         let p = AVPlayer(playerItem: item)
         p.isMuted = true
         player = p
-        log.info("player built file=\(fileURL.path, privacy: .public)")
+        log.notice("player built file=\(fileURL.path, privacy: .public)")
     }
 
     private func teardown() {
@@ -317,11 +317,11 @@ struct CircleVideoBubble: View {
               let local = localURL, local.isFileURL,
               FileManager.default.fileExists(atPath: local.path) else { return }
         if ChatMediaCache.cached(for: serverURL, kind: .circle) != nil {
-            log.info("preCache skip — already cached for server url")
+            log.notice("preCache skip — already cached for server url")
             return
         }
         if let dest = ChatMediaCache.preCacheLocal(localFile: local, serverURL: serverURL, kind: .circle) {
-            log.info("preCache OK dest=\(dest.path, privacy: .public)")
+            log.notice("preCache OK dest=\(dest.path, privacy: .public)")
         } else {
             log.error("preCache FAILED local=\(local.path, privacy: .public)")
         }
@@ -331,13 +331,13 @@ struct CircleVideoBubble: View {
     /// re-entry behaviour (instant frame vs re-download) is traceable on-device.
     private func logCacheState(prefix: String) {
         guard let serverURL = url, !serverURL.isFileURL else {
-            log.info("\(prefix, privacy: .public) cache n/a — local-only clip")
+            log.notice("\(prefix, privacy: .public) cache n/a — local-only clip")
             return
         }
         if ChatMediaCache.cached(for: serverURL, kind: .circle) != nil {
-            log.info("\(prefix, privacy: .public) cache HIT — instant ready, no download")
+            log.notice("\(prefix, privacy: .public) cache HIT — instant ready, no download")
         } else {
-            log.info("\(prefix, privacy: .public) cache MISS — will fetch")
+            log.notice("\(prefix, privacy: .public) cache MISS — will fetch")
         }
     }
 }

@@ -161,7 +161,7 @@ enum ChatMediaCache {
             try FileManager.default.copyItem(at: localFile, to: dest)
             let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path)
             let size = (attrs?[.size] as? Int) ?? -1
-            cacheLog.info("preCache WROTE slot kind=\(kind.rawValue, privacy: .public) key=\(stableKey(serverURL), privacy: .public) slot=\(dest.lastPathComponent, privacy: .public) bytes=\(size, privacy: .public)")
+            cacheLog.notice("preCache WROTE slot kind=\(kind.rawValue, privacy: .public) key=\(stableKey(serverURL), privacy: .public) slot=\(dest.lastPathComponent, privacy: .public) bytes=\(size, privacy: .public)")
             return dest
         } catch {
             cacheLog.error("preCache COPY-FAIL kind=\(kind.rawValue, privacy: .public) slot=\(dest.lastPathComponent, privacy: .public) err=\(String(describing: error), privacy: .public)")
@@ -228,7 +228,7 @@ final class MediaDownloadModel: NSObject, ObservableObject {
         remote = remoteURL
         if let cached = ChatMediaCache.cached(for: remoteURL, kind: kind) {
             if kind == .circle {
-                cacheLog.info("bind cache HIT circle key=\(ChatMediaCache.stableKey(remoteURL), privacy: .public) slot=\(cached.lastPathComponent, privacy: .public)")
+                cacheLog.notice("bind cache HIT circle key=\(ChatMediaCache.stableKey(remoteURL), privacy: .public) slot=\(cached.lastPathComponent, privacy: .public)")
             }
             self.localURL = cached
             phase = .ready
