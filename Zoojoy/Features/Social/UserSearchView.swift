@@ -127,6 +127,7 @@ final class UserSearchViewModel: ObservableObject {
 struct UserSearchView: View {
     @StateObject private var model = UserSearchViewModel()
     @State private var tab: Tab = .people
+    @Namespace private var heroNS
 
     enum Tab: String, CaseIterable, Identifiable {
         case people, channels, groups
@@ -231,8 +232,9 @@ struct UserSearchView: View {
                     ForEach(model.people) { user in
                         NavigationLink {
                             UserProfileView(username: user.username)
+                                .zoomTarget(id: user.id, in: heroNS)
                         } label: {
-                            UserSearchRow(user: user)
+                            UserSearchRow(user: user, heroID: user.id, heroNS: heroNS)
                         }
                     }
                 }
@@ -257,8 +259,9 @@ struct UserSearchView: View {
                     ForEach(list) { channel in
                         NavigationLink {
                             ChannelView(slug: channel.slug)
+                                .zoomTarget(id: channel.id, in: heroNS)
                         } label: {
-                            ChannelSearchRow(channel: channel)
+                            ChannelSearchRow(channel: channel, heroID: channel.id, heroNS: heroNS)
                         }
                         .buttonStyle(.plain)
                     }
@@ -300,11 +303,14 @@ struct UserSearchView: View {
 /// @username · custom title.
 private struct UserSearchRow: View {
     let user: PublicProfile
+    let heroID: PublicProfile.ID
+    let heroNS: Namespace.ID
 
     var body: some View {
         HStack(spacing: 12) {
             SocRingedAvatar(url: user.avatarURL, initials: user.initials,
                             size: 50, ring: user.profileRing)
+                .zoomSource(id: heroID, in: heroNS)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(user.displayName.isEmpty ? user.username : user.displayName)
@@ -334,6 +340,8 @@ private struct UserSearchRow: View {
 /// count (· вы подписаны when subscribed). Mirrors RN `ChannelsResults`.
 private struct ChannelSearchRow: View {
     let channel: Channel
+    let heroID: Channel.ID
+    let heroNS: Namespace.ID
 
     var body: some View {
         HStack(spacing: 12) {
@@ -349,6 +357,7 @@ private struct ChannelSearchRow: View {
             }
             .frame(width: 48, height: 48)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .zoomSource(id: heroID, in: heroNS)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {

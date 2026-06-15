@@ -32,6 +32,7 @@ final class LostPetsViewModel: ObservableObject {
 /// Public entry point — active lost-pet reports, filterable by city.
 struct LostAnimalsView: View {
     @StateObject private var model = LostPetsViewModel()
+    @Namespace private var heroNS
 
     var body: some View {
         NavigationStack {
@@ -47,9 +48,11 @@ struct LostAnimalsView: View {
                     List(model.reports) { report in
                         NavigationLink {
                             AnimalDetailView(slug: report.animal.slug)
+                                .zoomTarget(id: report.animal.id, in: heroNS)
                         } label: {
                             LostRow(report: report)
                         }
+                        .zoomSource(id: report.animal.id, in: heroNS)
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }

@@ -43,6 +43,7 @@ final class SellerDashboardViewModel: ObservableObject {
 struct SellerDashboardView: View {
     @StateObject private var model = SellerDashboardViewModel()
     @State private var showStoryComposer = false
+    @Namespace private var heroNS
 
     var body: some View {
         Group {
@@ -284,6 +285,7 @@ struct SellerDashboardView: View {
                 ForEach(products) { p in
                     NavigationLink {
                         ProductDetailView(slug: p.slug)
+                            .zoomTarget(id: p.id, in: heroNS)
                     } label: {
                         HStack(spacing: 12) {
                             MktProductThumb(url: p.imageURL)
@@ -310,6 +312,7 @@ struct SellerDashboardView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .zoomSource(id: p.id, in: heroNS)
                 }
             }
         }

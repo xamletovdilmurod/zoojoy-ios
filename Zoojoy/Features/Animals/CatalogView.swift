@@ -66,6 +66,7 @@ final class CatalogViewModel: ObservableObject {
 struct CatalogView: View {
     @StateObject private var model = CatalogViewModel()
     @State private var filterSheet = false
+    @Namespace private var heroNS
 
     var body: some View {
         NavigationStack {
@@ -92,9 +93,11 @@ struct CatalogView: View {
                         List(model.animals) { animal in
                             NavigationLink {
                                 AnimalDetailView(slug: animal.slug)
+                                    .zoomTarget(id: animal.id, in: heroNS)
                             } label: {
                                 AnimalRow(animal: animal)
                             }
+                            .zoomSource(id: animal.id, in: heroNS)
                         }
                         .listStyle(.plain)
                         .refreshable { await model.load() }

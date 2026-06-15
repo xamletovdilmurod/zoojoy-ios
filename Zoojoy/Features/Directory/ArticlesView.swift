@@ -59,6 +59,7 @@ final class ArticlesViewModel: ObservableObject {
 /// point for the Articles domain.
 struct ArticlesView: View {
     @StateObject private var model = ArticlesViewModel()
+    @Namespace private var heroNS
 
     var body: some View {
         NavigationStack {
@@ -70,6 +71,7 @@ struct ArticlesView: View {
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: String.self) { slug in
                 ArticleView(slug: slug)
+                    .zoomTarget(id: slug, in: heroNS)
             }
         }
         .task { if model.items.isEmpty { await model.load() } }
@@ -130,6 +132,7 @@ struct ArticlesView: View {
                             ArticleCardCell(item: item)
                         }
                         .buttonStyle(.plain)
+                        .zoomSource(id: item.slug, in: heroNS)
                     }
                 }
                 .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 32)

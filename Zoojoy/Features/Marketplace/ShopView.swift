@@ -47,6 +47,7 @@ final class ShopViewModel: ObservableObject {
 /// Магазин — products list with animal-type chip filter (2-column grid).
 struct ShopView: View {
     @StateObject private var model = ShopViewModel()
+    @Namespace private var heroNS
 
     private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
@@ -121,10 +122,12 @@ struct ShopView: View {
                     ForEach(model.products) { product in
                         NavigationLink {
                             ProductDetailView(slug: product.slug)
+                                .zoomTarget(id: product.id, in: heroNS)
                         } label: {
                             ProductGridCard(product: product)
                         }
                         .buttonStyle(.plain)
+                        .zoomSource(id: product.id, in: heroNS)
                     }
                 }
                 .padding(12)

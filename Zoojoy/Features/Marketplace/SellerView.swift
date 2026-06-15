@@ -36,6 +36,7 @@ final class SellerViewModel: ObservableObject {
 struct SellerView: View {
     @StateObject private var model: SellerViewModel
     @Environment(\.openURL) private var openURL
+    @Namespace private var heroNS
 
     init(slug: String) {
         _model = StateObject(wrappedValue: SellerViewModel(slug: slug))
@@ -100,10 +101,12 @@ struct SellerView: View {
                         ForEach(model.products) { product in
                             NavigationLink {
                                 ProductDetailView(slug: product.slug)
+                                    .zoomTarget(id: product.id, in: heroNS)
                             } label: {
                                 ProductGridCard(product: product)
                             }
                             .buttonStyle(.plain)
+                            .zoomSource(id: product.id, in: heroNS)
                         }
                     }
                     .padding(.horizontal, 12)

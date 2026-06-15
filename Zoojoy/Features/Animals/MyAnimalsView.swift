@@ -32,6 +32,7 @@ final class MyAnimalsViewModel: ObservableObject {
 struct MyAnimalsView: View {
     @StateObject private var model = MyAnimalsViewModel()
     @State private var showNew = false
+    @Namespace private var heroNS
 
     var body: some View {
         NavigationStack {
@@ -56,9 +57,11 @@ struct MyAnimalsView: View {
                     List(model.animals) { animal in
                         NavigationLink {
                             AnimalDetailView(slug: animal.slug)
+                                .zoomTarget(id: animal.id, in: heroNS)
                         } label: {
                             AnimalRow(animal: animal)
                         }
+                        .zoomSource(id: animal.id, in: heroNS)
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }

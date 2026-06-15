@@ -50,6 +50,7 @@ final class DirectoryCategoryViewModel: ObservableObject {
 /// Public entry point: `DirectoryCategoryView(category:)`.
 struct DirectoryCategoryView: View {
     @StateObject private var model: DirectoryCategoryViewModel
+    @Namespace private var heroNS
 
     init(category: String) {
         _model = StateObject(wrappedValue: DirectoryCategoryViewModel(category: category))
@@ -130,10 +131,12 @@ struct DirectoryCategoryView: View {
                     ForEach(model.entries) { card in
                         NavigationLink {
                             DirectoryEntryView(slug: card.slug)
+                                .zoomTarget(id: card.id, in: heroNS)
                         } label: {
                             DirectoryCardRow(card: card)
                         }
                         .buttonStyle(.plain)
+                        .zoomSource(id: card.id, in: heroNS)
                     }
                 }
                 .padding(16)

@@ -54,6 +54,7 @@ struct StoriesBarView: View {
 
     @State private var openSelection: StoryRailSelection?
     @State private var showComposer = false
+    @Namespace private var heroNS
 
     private var myId: Int? {
         if case let .signedIn(user) = auth.phase { return user.id }
@@ -84,6 +85,7 @@ struct StoriesBarView: View {
                                 action: { openSelection = StoryRailSelection(index: index, peek: false) },
                                 onLongPress: { openSelection = StoryRailSelection(index: index, peek: true) }
                             )
+                            .zoomSource(id: bundle.author.id, in: heroNS)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -97,6 +99,7 @@ struct StoriesBarView: View {
                 openSelection = nil
                 Task { await model.load(myId: myId) }
             }
+            .zoomTarget(id: model.bundles.indices.contains(selection.index) ? model.bundles[selection.index].author.id : -1, in: heroNS)
         }
         .fullScreenCover(isPresented: $showComposer) {
             StoryComposerView(anchorAnimalId: anchorAnimalId) {

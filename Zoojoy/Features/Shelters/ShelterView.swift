@@ -45,6 +45,7 @@ struct ShelterView: View {
     @StateObject private var model: ShelterViewModel
     @State private var tab: Tab = .animals
     @State private var donateOpen = false
+    @Namespace private var heroNS
 
     enum Tab: Hashable { case animals, stories, about }
 
@@ -191,6 +192,7 @@ struct ShelterView: View {
                     ForEach(animals) { animal in
                         NavigationLink {
                             AnimalDetailView(slug: animal.slug)
+                                .zoomTarget(id: animal.id, in: heroNS)
                         } label: {
                             ZStack(alignment: .bottomLeading) {
                                 PetAsyncImage(url: animal.imageURL)
@@ -208,6 +210,7 @@ struct ShelterView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .zoomSource(id: animal.id, in: heroNS)
                     }
                 }
                 .padding(.horizontal)

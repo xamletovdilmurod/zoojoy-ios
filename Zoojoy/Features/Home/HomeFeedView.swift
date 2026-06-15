@@ -90,6 +90,7 @@ struct HomeFeedView: View {
     @State private var route: HomeRoute?
     @State private var showThanks = false
     @State private var isCreating = false
+    @Namespace private var heroNS
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -191,7 +192,7 @@ struct HomeFeedView: View {
     @ViewBuilder
     private var content: some View {
         if !model.heroAnimals.isEmpty {
-            HomeHeroCarousel(animals: model.heroAnimals)
+            HomeHeroCarousel(animals: model.heroAnimals, heroNS: heroNS)
                 .padding(.top, 8)
 
             HomeShortcutRow { route = HomeRoute($0) }
@@ -221,10 +222,12 @@ struct HomeFeedView: View {
                         ForEach(model.freshAnimals) { animal in
                             NavigationLink {
                                 AnimalDetailView(slug: animal.slug)
+                                    .zoomTarget(id: animal.id, in: heroNS)
                             } label: {
                                 HomeAnimalChip(animal: animal)
                             }
                             .buttonStyle(.plain)
+                            .zoomSource(id: animal.id, in: heroNS)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -355,6 +358,7 @@ private struct HomeHeader: View {
 
 private struct HomeHeroCarousel: View {
     let animals: [Animal]
+    let heroNS: Namespace.ID
     @State private var index = 0
 
     private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
@@ -365,10 +369,12 @@ private struct HomeHeroCarousel: View {
                 ForEach(Array(animals.enumerated()), id: \.element.id) { i, animal in
                     NavigationLink {
                         AnimalDetailView(slug: animal.slug)
+                            .zoomTarget(id: animal.id, in: heroNS)
                     } label: {
                         HomeHeroCard(animal: animal)
                     }
                     .buttonStyle(.plain)
+                    .zoomSource(id: animal.id, in: heroNS)
                     .tag(i)
                     .padding(.horizontal, 16)
                 }

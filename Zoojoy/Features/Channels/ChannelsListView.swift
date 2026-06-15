@@ -27,6 +27,7 @@ final class ChannelsListViewModel: ObservableObject {
 struct ChannelsListView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var model = ChannelsListViewModel()
+    @Namespace private var heroNS
 
     private var isStaff: Bool {
         if case let .signedIn(user) = auth.phase { return user.isStaff ?? false }
@@ -107,9 +108,11 @@ struct ChannelsListView: View {
                                 ForEach(model.channels) { channel in
                                     NavigationLink {
                                         ChannelView(slug: channel.slug)
+                                            .zoomTarget(id: channel.id, in: heroNS)
                                     } label: {
                                         ChannelRow(channel: channel)
                                     }
+                                    .zoomSource(id: channel.id, in: heroNS)
                                 }
                             }
                         }

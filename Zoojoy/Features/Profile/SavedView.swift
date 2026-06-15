@@ -51,6 +51,7 @@ final class SavedViewModel: ObservableObject {
 /// `AnimalsAPI.fetchSaved()`. Mirrors RN `app/(app)/saved.tsx`.
 struct SavedView: View {
     @StateObject private var model = SavedViewModel()
+    @Namespace private var heroNS
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
@@ -132,10 +133,12 @@ struct SavedView: View {
                 ForEach(model.filtered) { animal in
                     NavigationLink {
                         AnimalDetailView(slug: animal.slug)
+                            .zoomTarget(id: animal.id, in: heroNS)
                     } label: {
                         SavedTile(animal: animal)
                     }
                     .buttonStyle(.plain)
+                    .zoomSource(id: animal.id, in: heroNS)
                 }
             }
         }

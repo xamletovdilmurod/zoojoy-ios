@@ -30,6 +30,7 @@ final class ChannelSubscribersViewModel: ObservableObject {
 struct ChannelSubscribersView: View {
     let slug: String
     @StateObject private var model: ChannelSubscribersViewModel
+    @Namespace private var heroNS
 
     init(slug: String) {
         self.slug = slug
@@ -50,8 +51,9 @@ struct ChannelSubscribersView: View {
                 List(model.subscribers) { sub in
                     NavigationLink {
                         UserProfileView(username: sub.username)
+                            .zoomTarget(id: sub.id, in: heroNS)
                     } label: {
-                        SubscriberRow(subscriber: sub)
+                        SubscriberRow(subscriber: sub, heroNS: heroNS)
                     }
                 }
                 .listStyle(.plain)
@@ -73,6 +75,7 @@ struct ChannelSubscribersView: View {
 
 struct SubscriberRow: View {
     let subscriber: ChannelSubscriber
+    var heroNS: Namespace.ID
 
     var body: some View {
         HStack(spacing: 12) {
@@ -80,6 +83,7 @@ struct SubscriberRow: View {
                             initials: String(subscriber.name.prefix(1)).uppercased(),
                             size: 46,
                             ring: subscriber.profileRing ?? "none")
+                .zoomSource(id: subscriber.id, in: heroNS)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
