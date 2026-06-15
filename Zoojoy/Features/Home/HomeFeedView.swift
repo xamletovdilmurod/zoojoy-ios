@@ -91,6 +91,7 @@ struct HomeFeedView: View {
     @State private var showThanks = false
     @State private var isCreating = false
     @Namespace private var heroNS
+    @Namespace private var carouselNS
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -192,7 +193,7 @@ struct HomeFeedView: View {
     @ViewBuilder
     private var content: some View {
         if !model.heroAnimals.isEmpty {
-            HomeHeroCarousel(animals: model.heroAnimals, heroNS: heroNS)
+            HomeHeroCarousel(animals: model.heroAnimals, heroNS: carouselNS)
                 .padding(.top, 8)
 
             HomeShortcutRow { route = HomeRoute($0) }
