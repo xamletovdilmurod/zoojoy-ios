@@ -149,6 +149,12 @@ final class ConversationViewModel: ObservableObject {
     private var messagesCacheKey: String { "chat.messages.\(conversationId)" }
     private var conversationCacheKey: String { "chat.conversation.\(conversationId)" }
 
+    /// Per-conversation composer draft key (Telegram-style unsent text). The
+    /// draft survives leaving + re-opening the chat; it's cleared on a
+    /// successful send or when the field becomes empty. Never written while
+    /// editing an existing message.
+    private var draftKey: String { "chat.draft.\(conversationId)" }
+
     init(conversationId: Int) {
         self.conversationId = conversationId
     }
@@ -172,6 +178,14 @@ final class ConversationViewModel: ObservableObject {
         if messages.isEmpty,
            let cached: [Message] = ResponseCache.shared.list(for: messagesCacheKey) {
             merge(serverMessages: cached)
+        }
+        // Restore the per-chat composer draft (Telegram-style). Skipped when
+        // a draft is already in hand (e.g. the field was just typed into
+        // before `start` ran) so we never clobber freshly-entered text.
+        if draft.isEmpty, editTarget == nil {
+            if let saved = UserDefaults.standard.string(forKey: draftKey), !saved.isEmpty {
+                draft = saved
+            }
         }
         Task {
             await loadConversation()
@@ -447,6 +461,7 @@ final class ConversationViewModel: ObservableObject {
 
         let reply = replyTarget?.id
         draft = ""
+        clearDraft()
         replyTarget = nil
 
         let cid = mintClientId()
@@ -858,6 +873,35 @@ final class ConversationViewModel: ObservableObject {
         sendText()
     }
 
+    // MARK: - Forward
+
+    /// Re-send an existing message into another conversation (Telegram
+    /// «Переслать»). Reuses the EXISTING send endpoints — no new backend.
+    ///
+    /// • text / contact / location-as-text → the message text is re-sent as
+    ///   plain text (a forward into a DIFFERENT thread, so there's no
+    ///   optimistic bubble in THIS view to manage).
+    /// • image / video / file / voice / circle → the caption text is
+    ///   forwarded as plain text. The send endpoints only accept freshly
+    ///   uploaded bytes (no "re-send an existing remote URL" path), so the
+    ///   media itself is NOT re-uploaded — only its caption travels.
+    ///   When a media message carries no caption, a short kind label
+    ///   (the same one the chat list shows) is forwarded instead so the
+    ///   forward is never silently empty.
+    func forward(message: Message, toConversationId targetId: Int) {
+        let body: String
+        let trimmedText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch message.kind {
+        case .text:
+            body = trimmedText
+        case .image, .video, .file, .voice, .circle, .location, .sticker, .system, .adoption:
+            body = trimmedText.isEmpty ? message.previewText : trimmedText
+        }
+        let payload = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !payload.isEmpty else { return }
+        Task { _ = try? await ChatAPI.sendMessage(targetId, text: payload) }
+    }
+
     // MARK: - Reactions
 
     func toggleReaction(_ msg: Message, emoji: String) {
@@ -986,6 +1030,27 @@ final class ConversationViewModel: ObservableObject {
         guard now.timeIntervalSince(lastTypingSent) > 1.5 else { return }
         lastTypingSent = now
         Task { await ChatAPI.postTyping(conversationId) }
+    }
+
+    // MARK: - Composer draft (per-chat, Telegram-style)
+
+    /// Persist (or clear) the composer's unsent text for this conversation.
+    /// Called on every text change. NEVER saves while editing an existing
+    /// message (an edit's text isn't a draft), and clears the stored draft
+    /// once the field becomes empty so a sent/cancelled chat reopens clean.
+    func noteDraftChanged() {
+        guard editTarget == nil else { return }
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            clearDraft()
+        } else {
+            UserDefaults.standard.set(draft, forKey: draftKey)
+        }
+    }
+
+    /// Drop the stored draft (on a successful send or when the field empties).
+    private func clearDraft() {
+        UserDefaults.standard.removeObject(forKey: draftKey)
     }
 
     // MARK: - Header helpers

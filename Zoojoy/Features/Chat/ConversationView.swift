@@ -17,6 +17,9 @@ struct ConversationView: View {
 
     @State private var showCircleRecorder = false
     @State private var deleteCandidate: Message?
+    /// The message awaiting a forward target — drives the conversation-picker
+    /// sheet (Telegram «Переслать»).
+    @State private var forwardCandidate: Message?
     @State private var profileLink: ProfileLink?
     @State private var showGroupMembers = false
     @State private var showFileImporter = false
@@ -141,6 +144,16 @@ struct ConversationView: View {
         // «Контакт» — system contact picker → contact card message.
         .sheet(isPresented: $showContactPicker) {
             ContactPicker { card in model.sendContact(card: card) }
+        }
+        // «Переслать» — pick a target conversation, then re-send via the
+        // existing send path.
+        .sheet(item: $forwardCandidate) { message in
+            ForwardPickerView(currentConversationId: model.conversationId) { targetId in
+                model.forward(message: message, toConversationId: targetId)
+                forwardCandidate = nil
+            } onCancel: {
+                forwardCandidate = nil
+            }
         }
         .navigationDestination(item: $profileLink) { link in
             UserProfileView(username: link.username)
@@ -346,6 +359,7 @@ struct ConversationView: View {
             reactionBumped: model.reactionBumpId == msg.id && msg.id > 0,
             onReact: { emoji in model.toggleReaction(msg, emoji: emoji) },
             onReply: { model.replyTarget = msg },
+            onForward: { forwardCandidate = msg },
             onEdit: { model.beginEdit(msg) },
             onDelete: { deleteCandidate = msg },
             onRetry: { model.retry(msg) },
@@ -637,6 +651,7 @@ struct ConversationView: View {
                 editing: model.editTarget != nil,
                 onSendText: { model.sendText() },
                 onTyping: { model.noteTyping() },
+                onDraftChange: { model.noteDraftChanged() },
                 onSendVoice: { data, url, secs in
                     model.sendVoice(data: data, localURL: url, duration: secs)
                 },
@@ -746,5 +761,85 @@ private struct MessageSkeletonList: View {
         .padding(.top, 16)
         .shimmering()
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Forward picker
+
+/// Telegram «Переслать» target picker: lists the user's conversations (the
+/// SAME source as the chat list — `ChatAPI.listConversations`) so a long-
+/// pressed message can be forwarded into another chat. Selecting a row
+/// hands its conversation id back to the caller, which re-sends via the
+/// existing send path. The current chat is excluded so a message isn't
+/// "forwarded" to where it already lives.
+private struct ForwardPickerView: View {
+    let currentConversationId: Int
+    let onSelect: (Int) -> Void
+    let onCancel: () -> Void
+
+    @State private var conversations: [Conversation] = []
+    @State private var loading = true
+    @State private var query = ""
+
+    private var targets: [Conversation] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return conversations
+            .filter { $0.id != currentConversationId }
+            .filter { q.isEmpty || $0.displayTitle.lowercased().contains(q) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading && conversations.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if targets.isEmpty {
+                    ContentUnavailableView {
+                        Label(t("chat.forwardNoChats", "Нет чатов"), systemImage: "paperplane")
+                    } description: {
+                        Text(t("chat.forwardPickTarget", "Выберите чат, чтобы переслать сообщение"))
+                    }
+                } else {
+                    List(targets) { convo in
+                        Button { onSelect(convo.id) } label: {
+                            HStack(spacing: 12) {
+                                ChatAvatar(url: convo.avatarURL,
+                                           fallback: convo.displayTitle,
+                                           isGroup: convo.isGroup,
+                                           isSavedMessages: convo.isSavedMessages,
+                                           size: 44)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(convo.displayTitle)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(convo.subtitle)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listStyle(.plain)
+                    .searchable(text: $query, prompt: t("chat.forwardSearch", "Поиск чата"))
+                }
+            }
+            .navigationTitle(t("chat.forward", "Переслать"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(t("common.cancel", "Отмена")) { onCancel() }
+                }
+            }
+        }
+        .task {
+            if let list = try? await ChatAPI.listConversations() {
+                conversations = list
+            }
+            loading = false
+        }
     }
 }

@@ -18,6 +18,7 @@ struct MessageBubble: View {
     var reactionBumped: Bool = false
     let onReact: (String) -> Void
     let onReply: () -> Void
+    let onForward: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onRetry: () -> Void
@@ -31,7 +32,15 @@ struct MessageBubble: View {
     @State private var showLocation = false
     @StateObject private var fileDownload = MediaDownloadModel(kind: .file, autoDownload: false)
 
+    /// Telegram swipe-to-reply: horizontal drag offset of the bubble, and a
+    /// latch so the reply only fires ONCE per swipe (past the threshold).
+    @State private var swipeOffset: CGFloat = 0
+    @State private var swipeReplyFired = false
+
     private static let quickReactions = ["❤️", "👍", "😂", "😮", "😢", "🔥"]
+
+    /// Drag distance (points) past which the swipe triggers a reply.
+    private static let replySwipeThreshold: CGFloat = 56
 
     var body: some View {
         Group {
@@ -75,6 +84,58 @@ struct MessageBubble: View {
         .background(bubbleBackground)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu { menu }
+        .offset(x: swipeOffset)
+        .overlay(alignment: .trailing) { swipeReplyArrow }
+        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: swipeOffset)
+        // A plain gesture (not highPriority) so the parent ScrollView keeps
+        // vertical panning; a clearly-horizontal drag wins for reply.
+        .gesture(replySwipeGesture)
+    }
+
+    /// The reply arrow Telegram reveals as the bubble is dragged. It fades +
+    /// scales in with the drag and rides just inside the gap the bubble
+    /// vacates as it slides left, so it stays on-screen for both my own
+    /// (right-aligned) and the peer's (left-aligned) bubbles.
+    @ViewBuilder
+    private var swipeReplyArrow: some View {
+        let progress = min(1, abs(swipeOffset) / Self.replySwipeThreshold)
+        Image(systemName: "arrowshape.turn.up.left.fill")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.pink)
+            .padding(7)
+            .background(Color(.tertiarySystemFill), in: Circle())
+            .scaleEffect(0.6 + 0.4 * progress)
+            .opacity(Double(progress))
+            // Sits at the bubble's trailing edge and follows the slide, so it
+            // surfaces in the vacated gap (never pushed off the screen edge).
+            .offset(x: 6 - swipeOffset)
+            .allowsHitTesting(false)
+    }
+
+    /// Telegram swipe-to-reply: a leftward horizontal drag slides the bubble
+    /// and, once it passes the threshold, fires `onReply` once (with a light
+    /// haptic). The bubble springs back on release. A small minimum distance
+    /// + a horizontal-dominance check keeps it from fighting vertical
+    /// scrolling or the long-press context menu.
+    private var replySwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .local)
+            .onChanged { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                // Only the leftward direction triggers reply; clamp the
+                // rightward pull to a tiny rubber-band so it feels alive
+                // without revealing the arrow on the wrong side.
+                let dx = value.translation.width
+                swipeOffset = dx < 0 ? max(dx, -90) : min(dx, 12)
+                if !swipeReplyFired && dx <= -Self.replySwipeThreshold {
+                    swipeReplyFired = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onReply()
+                }
+            }
+            .onEnded { _ in
+                swipeReplyFired = false
+                swipeOffset = 0
+            }
     }
 
     private var bubblePadding: EdgeInsets {
@@ -101,8 +162,8 @@ struct MessageBubble: View {
         switch message.kind {
         case .image:
             VStack(alignment: .leading, spacing: 6) {
-                imageContent
                 if !message.text.isEmpty { textLine }
+                imageContent
             }
 
         case .voice:
@@ -125,17 +186,17 @@ struct MessageBubble: View {
 
         case .video:
             VStack(alignment: .leading, spacing: 6) {
+                if !message.text.isEmpty { textLine }
                 InlineVideoBubble(remoteURL: message.attachmentURL,
                                   localURL: message.localMediaURL,
                                   uploading: isUploading,
                                   uploadProgress: message.uploadProgress ?? 0)
-                if !message.text.isEmpty { textLine }
             }
 
         case .file:
             VStack(alignment: .leading, spacing: 6) {
-                fileRow
                 if !message.text.isEmpty { textLine }
+                fileRow
             }
 
         case .location:
@@ -417,6 +478,7 @@ struct MessageBubble: View {
         }
         .controlGroupStyle(.compactMenu)
         Button { onReply() } label: { Label(t("common.reply", "Ответить"), systemImage: "arrowshape.turn.up.left") }
+        Button { onForward() } label: { Label(t("chat.forward", "Переслать"), systemImage: "arrowshape.turn.up.right") }
         if !message.text.isEmpty {
             Button {
                 UIPasteboard.general.string = message.text

@@ -21,6 +21,10 @@ struct ChatComposer: View {
     let editing: Bool
     let onSendText: () -> Void
     let onTyping: () -> Void
+    /// Fired on every draft text change so the owner can persist the
+    /// per-chat draft (Telegram-style). Distinct from `onTyping` (a
+    /// throttled presence heartbeat) — this never throttles.
+    let onDraftChange: () -> Void
     let onSendVoice: (_ data: Data, _ localURL: URL, _ duration: Int) -> Void
     let onOpenCircle: () -> Void
     /// Open the Telegram-style attachment panel (paperclip tap).
@@ -124,7 +128,7 @@ struct ChatComposer: View {
                 .lineLimit(1...6)
                 .font(.body)
                 .padding(.vertical, 9)
-                .onChange(of: draft) { _, _ in onTyping() }
+                .onChange(of: draft) { _, _ in onTyping(); onDraftChange() }
             attachButton
         }
         .padding(.horizontal, 4)
