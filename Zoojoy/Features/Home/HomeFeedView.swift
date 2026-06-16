@@ -267,7 +267,7 @@ struct HomeFeedView: View {
             )
             .shadow(color: homeCoral.opacity(0.4), radius: 12, y: 6)
         }
-        .buttonStyle(.plain)
+        .pressable(scale: 0.93)
         .disabled(isCreating)
         .opacity(isCreating ? 0.55 : 1)
         .animation(.easeInOut(duration: 0.2), value: isCreating)

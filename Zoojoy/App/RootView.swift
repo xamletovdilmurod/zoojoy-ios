@@ -7,6 +7,7 @@ struct RootView: View {
     /// Once the safety timer fires we stop showing the splash even if the
     /// store is still `.loading`, so the app can never hang on launch.
     @State private var bootTimedOut = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -53,9 +54,11 @@ struct RootView: View {
 
     /// Crossfade + a touch of scale so the launch sequence dissolves into the
     /// app rather than snapping. The splash shrinks slightly as it leaves; the
-    /// app eases up from a hair below full size.
+    /// app eases up from a hair below full size. Under Reduce Motion we drop
+    /// the scale and hand off with a plain crossfade.
     private var launchHandoff: AnyTransition {
-        .asymmetric(
+        if reduceMotion { return .opacity }
+        return .asymmetric(
             insertion: .opacity.combined(with: .scale(scale: 1.02)),
             removal: .opacity.combined(with: .scale(scale: 0.98))
         )
@@ -95,25 +98,37 @@ struct SignedInView: View {
     /// Without this, opening Settings/Support from the menu crashed with
     /// "No ObservableObject of type ProfileStore found".
     @StateObject private var profileStore = ProfileStore()
+    /// Bound tab selection so we can give a subtle, gentle confirmation when
+    /// the user switches tabs. The binding does not change the per-tab
+    /// NavigationStacks — each tab still owns its own stack as before.
+    @State private var tab = 0
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             HomeFeedView()
+                .tag(0)
                 .tabItem { Label(t("tabs.home", "Главная"), systemImage: "house.fill") }
 
             CatalogView()
+                .tag(1)
                 .tabItem { Label(t("tabs.catalog", "Каталог"), systemImage: "pawprint.fill") }
 
             ChatListView()
+                .tag(2)
                 .tabItem { Label(t("tabs.chats", "Чаты"), systemImage: "bubble.left.and.bubble.right.fill") }
 
             MoreMenuView(isStaff: user.isStaff == true)
+                .tag(3)
                 .tabItem { Label(t("publicProfile.more", "Ещё"), systemImage: "square.grid.2x2.fill") }
 
             ProfileView()
+                .tag(4)
                 .tabItem { Label(t("tabs.profile", "Профиль"), systemImage: "person.crop.circle.fill") }
         }
         .glassTabBar()
+        // A light tap each time the active tab changes — gentle tactile
+        // confirmation, no visual motion that could fight the NavigationStacks.
+        .sensoryFeedback(.selection, trigger: tab)
         .environmentObject(profileStore)
         .dismissKeyboardOnTap()
     }

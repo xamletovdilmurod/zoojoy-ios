@@ -210,9 +210,8 @@ struct AnimalDetailView: View {
             }
             if !isOwner && !d.isClosed {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await model.toggleSave() } } label: {
-                        Image(systemName: d.isSaved ? "heart.fill" : "heart")
-                            .foregroundStyle(d.isSaved ? .pink : .secondary)
+                    HeartBurstButton(isSaved: d.isSaved) {
+                        Task { await model.toggleSave() }
                     }
                 }
             }
