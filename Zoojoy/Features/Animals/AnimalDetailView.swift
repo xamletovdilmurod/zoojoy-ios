@@ -68,6 +68,8 @@ private extension AnimalDetail {
         AnimalDetail(id: id, slug: slug, title: title, species: species, breed: breed,
                      ageMonths: ageMonths, gender: gender, listingType: listingType, price: price,
                      status: status, city: city, isVaccinated: isVaccinated, isSterilized: isSterilized,
+                     goodWithKids: goodWithKids, goodWithPets: goodWithPets, hypoallergenic: hypoallergenic,
+                     energyLevel: energyLevel, microchip: microchip,
                      viewsCount: viewsCount, primaryImage: primaryImage, isSaved: saved, owner: owner,
                      createdAt: createdAt, description: description, specialNeeds: specialNeeds,
                      images: images, updatedAt: updatedAt, shelter: shelter,
@@ -78,6 +80,8 @@ private extension AnimalDetail {
         AnimalDetail(id: id, slug: slug, title: title, species: species, breed: breed,
                      ageMonths: ageMonths, gender: gender, listingType: listingType, price: price,
                      status: newStatus, city: city, isVaccinated: isVaccinated, isSterilized: isSterilized,
+                     goodWithKids: goodWithKids, goodWithPets: goodWithPets, hypoallergenic: hypoallergenic,
+                     energyLevel: energyLevel, microchip: microchip,
                      viewsCount: viewsCount, primaryImage: primaryImage, isSaved: isSaved, owner: owner,
                      createdAt: createdAt, description: description, specialNeeds: specialNeeds,
                      images: images, updatedAt: updatedAt, shelter: shelter,
@@ -233,14 +237,32 @@ struct AnimalDetailView: View {
 
     @ViewBuilder
     private func factChips(_ d: AnimalDetail) -> some View {
-        HStack(spacing: 8) {
+        FlowLayout(spacing: 8) {
             if d.isVaccinated { Chip(text: t("animalDetail.chipVaccinated", "✓ Привит"), color: .green) }
             if d.isSterilized { Chip(text: t("animalDetail.chipSterilized", "✓ Стерилизован"), color: .blue) }
+            if d.goodWithKids { Chip(text: t("animalDetail.chipGoodWithKids", "👶 Ладит с детьми"), color: .pink) }
+            if d.goodWithPets { Chip(text: t("animalDetail.chipGoodWithPets", "🐾 Ладит с животными"), color: .purple) }
+            if d.hypoallergenic { Chip(text: t("animalDetail.chipHypoallergenic", "🌿 Гипоаллергенный"), color: .teal) }
+            energyLevelChip(d.energyLevel)
+            if let chip = d.microchip, !chip.isEmpty {
+                Chip(text: "🔖 \(t("animalDetail.chipMicrochip", "Чип"))", color: .indigo)
+                    .accessibilityLabel(Text("\(t("animalDetail.chipMicrochip", "Чип")): \(chip)"))
+            }
             if d.listingType == .sale, let price = d.price {
                 Chip(text: "\(rubFormat(price)) \(t("animalDetail.currencySum", "сум"))", color: .orange)
             } else if d.listingType == .free {
                 Chip(text: t("catalog.free", "Бесплатно"), color: .green)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func energyLevelChip(_ level: String?) -> some View {
+        switch level {
+        case "low": Chip(text: t("animalDetail.chipEnergyLow", "🔋 Энергия: низкая"), color: .gray)
+        case "medium": Chip(text: t("animalDetail.chipEnergyMedium", "🔋 Энергия: средняя"), color: .blue)
+        case "high": Chip(text: t("animalDetail.chipEnergyHigh", "⚡️ Энергия: высокая"), color: .orange)
+        default: EmptyView()
         }
     }
 

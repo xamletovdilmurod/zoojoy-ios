@@ -23,6 +23,11 @@ struct AnimalDetail: Codable, Identifiable, Equatable {
     var city: String = ""
     var isVaccinated: Bool = false
     var isSterilized: Bool = false
+    var goodWithKids: Bool = false
+    var goodWithPets: Bool = false
+    var hypoallergenic: Bool = false
+    var energyLevel: String? = nil
+    var microchip: String? = nil
     var viewsCount: Int = 0
     var primaryImage: String? = nil
     var isSaved: Bool = false

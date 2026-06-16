@@ -16,6 +16,11 @@ final class EditAnimalViewModel: ObservableObject {
     @Published var city = ""
     @Published var price = ""
     @Published var specialNeeds = ""
+    @Published var goodWithKids = false
+    @Published var goodWithPets = false
+    @Published var hypoallergenic = false
+    @Published var energyLevel: String?
+    @Published var microchip = ""
 
     @Published var pickerItems: [PhotosPickerItem] = []
 
@@ -33,6 +38,11 @@ final class EditAnimalViewModel: ObservableObject {
             city = d.city
             price = d.price.map { String(Int($0)) } ?? ""
             specialNeeds = d.specialNeeds
+            goodWithKids = d.goodWithKids
+            goodWithPets = d.goodWithPets
+            hypoallergenic = d.hypoallergenic
+            energyLevel = d.energyLevel
+            microchip = d.microchip ?? ""
         } catch { self.error = zjErrorMessage(error) }
         loading = false
     }
@@ -46,7 +56,12 @@ final class EditAnimalViewModel: ObservableObject {
             breed: breed.trimmingCharacters(in: .whitespaces),
             city: city.trimmingCharacters(in: .whitespaces).isEmpty
                 ? "Ташкент" : city.trimmingCharacters(in: .whitespaces),
-            specialNeeds: specialNeeds.trimmingCharacters(in: .whitespaces)
+            specialNeeds: specialNeeds.trimmingCharacters(in: .whitespaces),
+            goodWithKids: goodWithKids,
+            goodWithPets: goodWithPets,
+            hypoallergenic: hypoallergenic,
+            energyLevel: energyLevel,
+            microchip: microchip.trimmingCharacters(in: .whitespaces)
         )
         do { detail = try await AnimalsAPI.patchAnimal(slug: slug, patch); return true }
         catch { actionError = zjErrorMessage(error); return false }
@@ -201,6 +216,21 @@ struct EditAnimalView: View {
             Section(t("create.specialNeeds", "Особые потребности")) {
                 TextField(t("create.specialNeeds", "Особые потребности"), text: $model.specialNeeds, axis: .vertical)
                     .lineLimit(2...5)
+            }
+
+            Section(t("create.health", "Здоровье")) {
+                Toggle(t("create.hypoallergenic", "Гипоаллергенный"), isOn: $model.hypoallergenic)
+                TextField(t("create.microchip", "Микрочип (номер)"), text: $model.microchip)
+            }
+            Section(t("create.temperament", "Характер и совместимость")) {
+                Toggle(t("create.goodWithKids", "Ладит с детьми"), isOn: $model.goodWithKids)
+                Toggle(t("create.goodWithPets", "Ладит с другими животными"), isOn: $model.goodWithPets)
+                Picker(t("create.energyLevel", "Уровень энергии"), selection: $model.energyLevel) {
+                    Text(t("create.energyNone", "—")).tag(String?.none)
+                    Text(t("create.energyLow", "Низкий")).tag(String?.some("low"))
+                    Text(t("create.energyMedium", "Средний")).tag(String?.some("medium"))
+                    Text(t("create.energyHigh", "Высокий")).tag(String?.some("high"))
+                }.pickerStyle(.segmented)
             }
 
             Section {

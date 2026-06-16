@@ -89,6 +89,11 @@ enum AnimalsAPI {
         var isVaccinated: Bool
         var isSterilized: Bool
         var specialNeeds: String?
+        var goodWithKids: Bool
+        var goodWithPets: Bool
+        var hypoallergenic: Bool
+        var energyLevel: String?      // low | medium | high
+        var microchip: String?
         var images: [UploadImage]
     }
 
@@ -108,6 +113,9 @@ enum AnimalsAPI {
             "listing_type": p.listingType,
             "is_vaccinated": p.isVaccinated ? "true" : "false",
             "is_sterilized": p.isSterilized ? "true" : "false",
+            "good_with_kids": p.goodWithKids ? "true" : "false",
+            "good_with_pets": p.goodWithPets ? "true" : "false",
+            "hypoallergenic": p.hypoallergenic ? "true" : "false",
         ]
         if let v = p.breed, !v.isEmpty { fields["breed"] = v }
         if let v = p.ageMonths { fields["age_months"] = String(v) }
@@ -116,6 +124,8 @@ enum AnimalsAPI {
         if let v = p.price { fields["price"] = String(v) }
         if let v = p.city, !v.isEmpty { fields["city"] = v }
         if let v = p.specialNeeds, !v.isEmpty { fields["special_needs"] = v }
+        if let v = p.energyLevel, !v.isEmpty { fields["energy_level"] = v }
+        if let v = p.microchip, !v.isEmpty { fields["microchip"] = v }
 
         let files = p.images.prefix(5).enumerated().map { idx, img in
             APIClient.MultipartFile(
@@ -159,6 +169,11 @@ enum AnimalsAPI {
         var isVaccinated: Bool?
         var isSterilized: Bool?
         var specialNeeds: String?
+        var goodWithKids: Bool?
+        var goodWithPets: Bool?
+        var hypoallergenic: Bool?
+        var energyLevel: String?
+        var microchip: String?
     }
 
     @discardableResult

@@ -14,6 +14,11 @@ final class NewAnimalViewModel: ObservableObject {
     @Published var specialNeeds = ""
     @Published var isVaccinated = false
     @Published var isSterilized = false
+    @Published var goodWithKids = false
+    @Published var goodWithPets = false
+    @Published var hypoallergenic = false
+    @Published var energyLevel: String?        // low | medium | high
+    @Published var microchip = ""
     @Published var listingType = "free"        // adoption | free | sale | lost
     @Published var price = ""
     @Published var city = "Ташкент"
@@ -67,6 +72,11 @@ final class NewAnimalViewModel: ObservableObject {
             isVaccinated: isVaccinated,
             isSterilized: isSterilized,
             specialNeeds: specialNeeds.trimmingCharacters(in: .whitespaces).nilIfEmpty,
+            goodWithKids: goodWithKids,
+            goodWithPets: goodWithPets,
+            hypoallergenic: hypoallergenic,
+            energyLevel: energyLevel,
+            microchip: microchip.trimmingCharacters(in: .whitespaces).nilIfEmpty,
             images: images
         )
         do { return try await AnimalsAPI.createAnimal(payload) }
@@ -186,6 +196,18 @@ struct NewAnimalView: View {
             Section(t("create.health", "Здоровье")) {
                 Toggle(t("create.vaccinatedPlain", "Привит(а)"), isOn: $model.isVaccinated)
                 Toggle(t("create.sterilizedPlain", "Стерилизован(а)"), isOn: $model.isSterilized)
+                Toggle(t("create.hypoallergenic", "Гипоаллергенный"), isOn: $model.hypoallergenic)
+                TextField(t("create.microchip", "Микрочип (номер)"), text: $model.microchip)
+            }
+            Section(t("create.temperament", "Характер и совместимость")) {
+                Toggle(t("create.goodWithKids", "Ладит с детьми"), isOn: $model.goodWithKids)
+                Toggle(t("create.goodWithPets", "Ладит с другими животными"), isOn: $model.goodWithPets)
+                Picker(t("create.energyLevel", "Уровень энергии"), selection: $model.energyLevel) {
+                    Text(t("create.energyNone", "—")).tag(String?.none)
+                    Text(t("create.energyLow", "Низкий")).tag(String?.some("low"))
+                    Text(t("create.energyMedium", "Средний")).tag(String?.some("medium"))
+                    Text(t("create.energyHigh", "Высокий")).tag(String?.some("high"))
+                }.pickerStyle(.segmented)
             }
         }
     }
