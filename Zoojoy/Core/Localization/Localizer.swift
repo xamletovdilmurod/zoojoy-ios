@@ -1,25 +1,14 @@
 import SwiftUI
 
-/// App localization (RU + UZ). Loads the bundled `ru.json` / `uz.json`
-/// flat dot-key dictionaries (ported from the React Native app's locales)
-/// and resolves a key for the current language, falling back to Russian
-/// then the key itself.
-///
-/// Reactivity: `ZoojoyApp` keys its root content on `LocStore.lang`, so a
-/// language switch rebuilds the view tree and every `t(...)` re-evaluates —
-/// no per-view wiring needed.
-@MainActor
-final class LocStore: ObservableObject {
-    static let shared = LocStore()
-
-    @Published var lang: String {
-        didSet {
-            guard lang != oldValue else { return }
-            UserDefaults.standard.set(lang, forKey: "pref.lang")
-        }
-    }
-
+/// Nonisolated translation store: holds the loaded RU/UZ dictionaries and
+/// the current language so the global `t(...)` can be called from ANY
+/// context (view bodies, static lets, models). The language string is set
+/// on the main actor (rarely — only when the user switches) and read
+/// elsewhere; for a single read-mostly String this is benign.
+private final class LocData: @unchecked Sendable {
+    static let shared = LocData()
     private var tables: [String: [String: String]] = [:]
+    var lang: String
 
     private init() {
         lang = UserDefaults.standard.string(forKey: "pref.lang") ?? "ru"
@@ -43,10 +32,27 @@ final class LocStore: ObservableObject {
 }
 
 /// Global translation accessor used throughout the UI: `t("settings.title")`.
-/// Returns the current-language string, else the optional `fallback`, else
-/// the key. Cheap (dictionary lookup); reactivity comes from the root
-/// `.id(LocStore.lang)` rebuild on language change.
-@MainActor
+/// Returns the current-language (RU/UZ) string, else `fallback`, else the
+/// key. Nonisolated so it works in static initializers / models too.
+/// Reactivity comes from the root `.id(LocStore.lang)` rebuild on switch.
 func t(_ key: String, _ fallback: String? = nil) -> String {
-    LocStore.shared.string(key) ?? fallback ?? key
+    LocData.shared.string(key) ?? fallback ?? key
+}
+
+/// Observable language selection for SwiftUI. The picker binds to `lang`;
+/// `ZoojoyApp` keys its root on it so a switch rebuilds the tree and every
+/// `t(...)` re-resolves.
+@MainActor
+final class LocStore: ObservableObject {
+    static let shared = LocStore()
+
+    @Published var lang: String {
+        didSet {
+            guard lang != oldValue else { return }
+            LocData.shared.lang = lang
+            UserDefaults.standard.set(lang, forKey: "pref.lang")
+        }
+    }
+
+    private init() { lang = LocData.shared.lang }
 }
