@@ -89,11 +89,11 @@ enum AnimalsAPI {
         var isVaccinated: Bool
         var isSterilized: Bool
         var specialNeeds: String?
-        var goodWithKids: Bool
-        var goodWithPets: Bool
-        var hypoallergenic: Bool
-        var energyLevel: String?      // low | medium | high
-        var microchip: String?
+        var goodWithKids: Bool = false
+        var goodWithPets: Bool = false
+        var hypoallergenic: Bool = false
+        var energyLevel: String? = nil    // low | medium | high
+        var microchip: String? = nil
         var images: [UploadImage]
     }
 
