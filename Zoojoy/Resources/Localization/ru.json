@@ -2140,5 +2140,7 @@
 "create.energyMedium": "Средний",
 "create.energyHigh": "Высокий",
 "chat.pin": "Закрепить",
-"chat.unpin": "Открепить"
+"chat.unpin": "Открепить",
+"stories.upload.loading": "Загрузка…",
+"stories.upload.failed": "Ошибка"
 }

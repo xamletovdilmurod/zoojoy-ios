@@ -45,6 +45,7 @@ final class StoriesBarViewModel: ObservableObject {
 struct StoriesBarView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var model = StoriesBarViewModel()
+    @ObservedObject private var uploadStore = StoryUploadStore.shared
 
     /// Hide the leading "+ Создать" cell (e.g. on a read-only surface).
     var hideCreate = false
@@ -78,6 +79,11 @@ struct StoriesBarView: View {
                         if !hideCreate {
                             StoryCreateCell { showComposer = true }
                         }
+                        ForEach(uploadStore.uploads) { up in
+                            StoryUploadingCell(upload: up,
+                                               onRetry: { uploadStore.retry(up.id) },
+                                               onCancel: { uploadStore.cancel(up.id) })
+                        }
                         ForEach(Array(model.bundles.enumerated()), id: \.element.id) { index, bundle in
                             StoryRingCell(
                                 bundle: bundle,
@@ -94,6 +100,7 @@ struct StoriesBarView: View {
             }
         }
         .task { if model.bundles.isEmpty { await model.load(myId: myId) } }
+        .onChange(of: uploadStore.completedTick) { _, _ in Task { await model.load(myId: myId) } }
         .fullScreenCover(item: $openSelection) { selection in
             StoryViewerView(bundles: model.bundles, initialBundleIndex: selection.index, peekMode: selection.peek) {
                 openSelection = nil
@@ -208,6 +215,73 @@ private struct StoryCreateCell: View {
             .frame(width: 64)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Optimistic "uploading" cell shown on the rail while a story's multipart
+/// POST streams. A green progress ring fills with the bytes-sent fraction
+/// and a travelling green dot sweeps to signal the upload is alive. On
+/// failure the cell dims, shows a retry glyph, and a tap re-fires the POST.
+private struct StoryUploadingCell: View {
+    let upload: StoryUploadStore.Upload
+    let onRetry: () -> Void
+    let onCancel: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spin = false
+
+    // Telegram "adoption-green" ring — reuse the adoption gradient.
+    private var green: [Color] { storyRingGradient(.adoption) }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.18), lineWidth: 3)
+                    .frame(width: 64, height: 64)
+                Circle()
+                    .trim(from: 0, to: max(0.04, upload.progress))
+                    .stroke(LinearGradient(colors: green, startPoint: .topLeading, endPoint: .bottomTrailing),
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .frame(width: 64, height: 64)
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeInOut(duration: 0.25), value: upload.progress)
+                // The travelling green dot ("yashil dot aylanadi") — a
+                // continuous sweep that signals the upload is alive.
+                if !reduceMotion && !upload.failed {
+                    Circle().fill(green.last ?? storyCoral)
+                        .frame(width: 7, height: 7)
+                        .offset(y: -32)
+                        .rotationEffect(.degrees(spin ? 360 : 0))
+                        .animation(.linear(duration: 1.0).repeatForever(autoreverses: false), value: spin)
+                }
+                StoryAvatar(url: upload.author.avatarURL, initial: upload.author.initial, size: 54)
+                    .opacity(upload.failed ? 0.5 : 0.92)
+                if upload.failed {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                    // Dismiss a stuck failed upload (tap the ✕ badge) so it
+                    // never pins an undismissable cell on the rail.
+                    Button(action: onCancel) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.white, .red)
+                            .background(Circle().fill(Color(.systemBackground)).padding(2))
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: 22, y: -22)
+                }
+            }
+            .frame(width: 64, height: 64)
+            .contentShape(Circle())
+            .onTapGesture { if upload.failed { onRetry() } }
+            Text(upload.failed ? t("stories.upload.failed", "Ошибка") : t("stories.upload.loading", "Загрузка…"))
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: 60)
+        }
+        .frame(width: 64)
+        .onAppear { spin = true }
     }
 }
 

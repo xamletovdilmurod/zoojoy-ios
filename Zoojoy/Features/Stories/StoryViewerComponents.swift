@@ -11,6 +11,10 @@ struct StoryMedia: View {
     let paused: Bool
     let onDurationKnown: (Double) -> Void
     let onProgress: (Double, Double) -> Void
+    /// Fired once the current frame's media is actually on screen. The
+    /// video branch reports readiness via the first onProgress callback,
+    /// so only the photo branches wire this up.
+    var onLoaded: (() -> Void)? = nil
 
     var body: some View {
         if story.isVideo, let url = story.videoURL {
@@ -19,24 +23,37 @@ struct StoryMedia: View {
         } else {
             let frames = story.frameURLs
             if frames.count > 1 {
-                StoryPhotoCarousel(frames: frames, paused: paused)
+                StoryPhotoCarousel(frames: frames, paused: paused, onFirstFrameLoaded: onLoaded)
             } else if let url = frames.first {
-                StoryContainImage(url: url)
+                StoryContainImage(url: url, onLoaded: onLoaded)
             } else {
-                Color(white: 0.1)
+                // No media at all — proceed so the story doesn't hang.
+                Color(white: 0.1).onAppear { onLoaded?() }
             }
         }
     }
 }
 
-/// AsyncImage that fits (contain) on a black canvas.
+/// AsyncImage that fits (contain) on a black canvas. Reports `onLoaded`
+/// the moment the decoded image (or a failure fallback) is on screen so
+/// the viewer's progress timer only starts on a real frame.
 struct StoryContainImage: View {
     let url: URL
+    var onLoaded: (() -> Void)? = nil
     var body: some View {
-        AsyncImage(url: url) { image in
-            image.resizable().scaledToFit()
-        } placeholder: {
-            ProgressView().tint(.white)
+        AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().scaledToFit()
+                    .onAppear { onLoaded?() }
+            case .failure:
+                // Don't hang the story on a broken image — let it proceed.
+                Color(white: 0.1).onAppear { onLoaded?() }
+            case .empty:
+                ProgressView().tint(.white)
+            @unknown default:
+                ProgressView().tint(.white)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
@@ -50,14 +67,24 @@ struct StoryContainImage: View {
 struct StoryPhotoCarousel: View {
     let frames: [URL]
     let paused: Bool
+    /// Fired once when the first frame is on screen — the viewer starts
+    /// its progress timer off this, not the moment the carousel mounts.
+    var onFirstFrameLoaded: (() -> Void)? = nil
 
     @State private var index = 0
     @State private var timer: AnyCancellable?
+    /// True once frame 0 has actually loaded; gates frame rotation.
+    @State private var firstLoaded = false
 
     var body: some View {
         ZStack {
             ForEach(Array(frames.enumerated()), id: \.offset) { i, url in
-                StoryContainImage(url: url)
+                StoryContainImage(url: url, onLoaded: i == 0 ? {
+                    guard !firstLoaded else { return }
+                    firstLoaded = true
+                    onFirstFrameLoaded?()
+                    restartTimer()
+                } : nil)
                     .opacity(i == index ? 1 : 0)
                     .animation(.easeInOut(duration: 0.25), value: index)
             }
@@ -75,13 +102,13 @@ struct StoryPhotoCarousel: View {
             .allowsHitTesting(false)
         }
         .onAppear { index = 0; restartTimer() }
-        .onChange(of: paused) { _ in restartTimer() }
+        .onChange(of: paused) { restartTimer() }
         .onDisappear { timer?.cancel() }
     }
 
     private func restartTimer() {
         timer?.cancel()
-        guard !paused, frames.count > 1 else { return }
+        guard firstLoaded, !paused, frames.count > 1 else { return }
         // 7 s total split evenly across frames, min 0.8 s each.
         let perFrame = max(0.8, 7.0 / Double(frames.count))
         timer = Timer.publish(every: perFrame, on: .main, in: .common)

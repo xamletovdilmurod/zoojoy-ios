@@ -2140,5 +2140,7 @@
 "create.energyMedium": "O'rta",
 "create.energyHigh": "Yuqori",
 "chat.pin": "Mahkamlash",
-"chat.unpin": "Mahkamlashni bekor qilish"
+"chat.unpin": "Mahkamlashni bekor qilish",
+"stories.upload.loading": "Yuklanmoqda…",
+"stories.upload.failed": "Xatolik"
 }

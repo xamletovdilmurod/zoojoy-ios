@@ -131,9 +131,12 @@ enum StoriesAPI {
 
     /// `POST /stories/` (multipart). Mirrors RN `postStory`. The primary
     /// file is sent as `image` or `video`; extra carousel frames go in
-    /// repeated `image_extra` fields.
+    /// repeated `image_extra` fields. `onProgress` forwards the bytes-sent
+    /// fraction (0…1) so the rail's optimistic uploading cell can fill its
+    /// ring while the body streams.
     @discardableResult
-    static func postStory(_ s: NewStory) async throws -> Story {
+    static func postStory(_ s: NewStory,
+                          onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Story {
         var fields: [String: String] = ["kind": s.kind.rawValue]
         if let caption = s.caption, !caption.isEmpty { fields["caption"] = caption }
         if let animalId = s.animalId { fields["animal_id"] = String(animalId) }
@@ -164,7 +167,8 @@ enum StoriesAPI {
             }
         }
         return try await api.upload("stories/", fields: fields, files: files,
-                                    method: .post, useUploadHost: false)
+                                    method: .post, useUploadHost: false,
+                                    onProgress: onProgress)
     }
 
     // MARK: - Actions

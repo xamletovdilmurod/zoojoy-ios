@@ -9,6 +9,9 @@ final class StoryViewerViewModel: ObservableObject {
     /// 0…1 fill of the live progress bar.
     @Published var progress: Double = 0
     @Published var paused = false
+    /// True once the current frame's media has loaded and is on screen.
+    /// Gates the photo timer so the bar never runs over a blank frame.
+    @Published var mediaReady = false
     /// Mutable copy of the bundles so poll votes / reactions re-render.
     @Published var bundles: [StoryBundle]
 
@@ -18,6 +21,9 @@ final class StoryViewerViewModel: ObservableObject {
 
     private var seenIds = Set<Int>()
     private var ticker: Timer?
+    /// Monotonic token guarding the per-frame load-timeout fallback so a
+    /// stale grace-period Task from a previous frame can't fire on this one.
+    private var loadGuard = 0
     private let photoDuration: Double = 7
     /// Effective on-screen seconds for the current story. Photos: fixed.
     /// Videos: real clip length once known (capped), fallback meanwhile.
@@ -41,10 +47,35 @@ final class StoryViewerViewModel: ObservableObject {
 
     func startStory() {
         progress = 0
+        mediaReady = false
         guard let story else { onFinished?(); return }
         effectiveDuration = story.isVideo ? effectiveDuration : photoDuration
         markSeen(story)
-        if !story.isVideo { startTimer() }
+        // The timer is intentionally NOT started here — it begins only once
+        // the media has actually loaded (mediaDidBecomeReady), so the bar
+        // never runs over a still-downloading frame.
+        //
+        // Safety net for photos: if AsyncImage never reaches .success or
+        // .failure (a connection that hangs without erroring), don't sit on
+        // the spinner forever — begin after a grace period. The token makes
+        // sure a stale fallback can't fire on a later frame.
+        if !story.isVideo {
+            loadGuard &+= 1
+            let token = loadGuard
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if token == self.loadGuard, !self.mediaReady { self.mediaDidBecomeReady() }
+            }
+        }
+    }
+
+    /// Called when the current frame's media has loaded and is on screen.
+    /// Starts the photo timer (videos drive their own progress from the
+    /// player). Idempotent — only the first call per story takes effect.
+    func mediaDidBecomeReady() {
+        guard !mediaReady else { return }
+        mediaReady = true
+        if let story, !story.isVideo, !paused { startTimer() }
     }
 
     func advance() {
@@ -82,7 +113,7 @@ final class StoryViewerViewModel: ObservableObject {
     func setPaused(_ value: Bool) {
         paused = value
         if value { stopTimer() }
-        else if let story, !story.isVideo { startTimer() }
+        else if let story, !story.isVideo, mediaReady { startTimer() }
     }
 
     // MARK: Photo timer (videos drive progress via the player)
@@ -112,6 +143,9 @@ final class StoryViewerViewModel: ObservableObject {
     /// Drives the bar from the actual playback head for video stories.
     func videoProgress(current: Double, duration: Double) {
         guard duration > 0 else { return }
+        // First real callback means the video is playing/visible — clear
+        // the loading spinner.
+        if !mediaReady { mediaReady = true }
         let v = min(1, current / duration)
         progress = v
         if v >= 0.995 { advance() }
@@ -206,9 +240,14 @@ struct StoryViewerView: View {
             if let story = model.story, let bundle = model.bundle {
                 StoryMedia(story: story, paused: model.paused,
                            onDurationKnown: { model.videoDurationKnown($0) },
-                           onProgress: { model.videoProgress(current: $0, duration: $1) })
+                           onProgress: { model.videoProgress(current: $0, duration: $1) },
+                           onLoaded: { model.mediaDidBecomeReady() })
                     .id(story.id)
                     .ignoresSafeArea()
+
+                if !model.mediaReady {
+                    ProgressView().tint(.white).scaleEffect(1.2)
+                }
 
                 tapZones
                 chrome(story: story, bundle: bundle)

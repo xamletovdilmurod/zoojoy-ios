@@ -24,8 +24,8 @@ final class StoryComposerViewModel: ObservableObject {
     @Published var error: String?
     @Published var loadingMedia = false
 
-    /// The signed-in author, injected on appear so the optimistic temp
-    /// story renders on the rail with the right avatar / "Вы" label.
+    /// The signed-in author, injected on appear so the optimistic uploading
+    /// cell renders on the rail with the right avatar / "Вы" label.
     var author = StoryAuthor()
 
     var hasMedia: Bool { video != nil || !images.isEmpty }
@@ -82,17 +82,12 @@ final class StoryComposerViewModel: ObservableObject {
         previews = loaded.compactMap { UIImage(data: $0.data) }
     }
 
-    /// Temporary id stamped on the optimistic story before the upload
-    /// resolves. Negative so it never collides with a real server id and
-    /// is trivial to splice back out on success / failure.
-    private static let tempStoryId = -1
-
-    /// Optimistic publish: build a temp story from the form, splice it into
-    /// the feed cache + flip `posted` IMMEDIATELY so the UI dismisses with
-    /// the story already on the rail, then fire the multipart upload in the
-    /// background. On failure the temp row is pulled back out and the error
-    /// surfaces. Returns true as soon as the optimistic state is applied —
-    /// the large file upload no longer blocks the button.
+    /// Hand the built payload to the shared upload store + flip `posted`
+    /// IMMEDIATELY so the view dismisses while the multipart POST streams in
+    /// the background. The store owns the in-flight upload, paints the
+    /// animated "uploading" ring on the rail, and bumps `completedTick` on
+    /// success so the rail refetches the real story. Returns true as soon as
+    /// the upload is enqueued — the large file upload never blocks the button.
     func submit() async -> Bool {
         guard hasMedia else { return false }
         error = nil
@@ -122,74 +117,16 @@ final class StoryComposerViewModel: ObservableObject {
             durationHours: durationHours
         )
 
-        if var temp = Self.blankStory() {
-            temp.id = Self.tempStoryId
-            temp.author = author
-            temp.kind = kind
-            temp.caption = trimmedCaption
-            temp.createdAt = Date()
-            temp.expiresAt = Date().addingTimeInterval(TimeInterval(durationHours) * 3600)
-            temp.secondsLeft = durationHours * 3600
-            temp.seenByMe = false
-            Self.insertIntoCache(temp)
-        }
+        // First preview frame stands in for the avatar's ring fill; nil for
+        // a video story, which is fine — the cell falls back to the avatar.
+        let preview = previews.first
+        StoryUploadStore.shared.enqueue(payload: payload, author: author, preview: preview)
+
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             posted = true
         }
-
-        // Fire-and-forget so the upload outlives this view's dismissal.
-        // The temp row is always swept out afterwards: on success it is
-        // replaced by the server row the next feed refresh pulls in; on
-        // failure it is simply removed.
-        Task.detached {
-            do {
-                _ = try await StoriesAPI.postStory(payload)
-            } catch {
-                let message = zjErrorMessage(error)
-                await MainActor.run { self.error = message }
-            }
-            await MainActor.run {
-                StoriesAPI.removeFromCache(storyId: Self.tempStoryId)
-            }
-        }
         return true
     }
-
-    /// A fully-defaulted `Story` to stamp the optimistic fields onto. `Story`
-    /// declares only `init(from:)`, so it has no callable no-arg initializer;
-    /// decoding an empty object through its tolerant decoder yields the same
-    /// all-defaults instance without touching the model file.
-    private static func blankStory() -> Story? {
-        try? JSONDecoder().decode(Story.self, from: Data("{}".utf8))
-    }
-
-    /// Splice the optimistic temp story to the FRONT of the cached feed in
-    /// the SAME wire shape the cache decoder reads (snake_case keys +
-    /// ISO8601-with-fractional-seconds dates) — mirroring `StoriesAPI`'s
-    /// own cache encoder so the round-trip stays lossless. No-op when the
-    /// cache is cold; the next live fetch fills it anyway.
-    private static func insertIntoCache(_ story: Story) {
-        guard var rows = StoriesAPI.cachedStories() else { return }
-        rows.removeAll { $0.id == story.id }
-        rows.insert(story, at: 0)
-        guard let data = try? cacheEncoder.encode(rows) else { return }
-        ResponseCache.shared.store(data, for: StoriesAPI.feedCacheKey)
-    }
-
-    /// Matches `StoriesAPI.cacheEncoder` exactly: a plain encoder would emit
-    /// camelCase keys + numeric dates, which the shared decoder collapses to
-    /// .distantPast and corrupts the rail's recency sort.
-    private static let cacheEncoder: JSONEncoder = {
-        let e = JSONEncoder()
-        e.keyEncodingStrategy = .convertToSnakeCase
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        e.dateEncodingStrategy = .custom { date, encoder in
-            var c = encoder.singleValueContainer()
-            try c.encode(iso.string(from: date))
-        }
-        return e
-    }()
 
     var anchorAnimalId: Int?
 }
