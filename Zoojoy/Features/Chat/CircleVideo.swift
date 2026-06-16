@@ -742,9 +742,9 @@ struct ExpandedCircleVideoPlayer: View {
                         .frame(width: 32, height: 32)
                 }
                 VStack(spacing: 1) {
-                    Text(senderName ?? "Видеосообщение")
+                    Text(senderName ?? t("circle.videoMessage", "Видеосообщение"))
                         .font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
-                    Text("Видеосообщение")
+                    Text(t("circle.videoMessage", "Видеосообщение"))
                         .font(.caption2).foregroundStyle(.white.opacity(0.55))
                 }
                 .frame(maxWidth: .infinity)
@@ -968,7 +968,7 @@ struct CircleRecorderView: View {
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "video.slash").font(.system(size: 44)).foregroundStyle(.white)
-                    Text("Камера недоступна").foregroundStyle(.white)
+                    Text(t("circle.cameraUnavailable", "Камера недоступна")).foregroundStyle(.white)
                 }
                 .frame(width: 300, height: 300)
                 .background(Color(white: 0.1), in: Circle())

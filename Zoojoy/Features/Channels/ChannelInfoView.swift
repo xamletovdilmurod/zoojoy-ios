@@ -46,7 +46,7 @@ struct ChannelInfoView: View {
                 content(channel: channel)
             }
         }
-        .navigationTitle("Информация")
+        .navigationTitle(t("channels.info.title", "Информация"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let channel = model.channel, channel.canPost {
@@ -54,7 +54,7 @@ struct ChannelInfoView: View {
                     NavigationLink {
                         EditChannelView(slug: slug)
                     } label: {
-                        Label("Изменить", systemImage: "pencil")
+                        Label(t("publicProfile.edit", "Изменить"), systemImage: "pencil")
                     }
                 }
             }
@@ -86,7 +86,7 @@ struct ChannelInfoView: View {
             }
             .listRowBackground(Color.clear)
 
-            Section("Поделиться") {
+            Section(t("publicProfile.share", "Поделиться")) {
                 ShareLink(item: channel.shareURL,
                           message: Text("\(channel.title) — Zoojoy")) {
                     HStack {
@@ -100,7 +100,7 @@ struct ChannelInfoView: View {
             }
 
             if !channel.description.isEmpty {
-                Section("Описание") {
+                Section(t("volunteer.descLabel", "Описание")) {
                     Text(channel.description)
                         .font(.body)
                         .textSelection(.enabled)
@@ -113,7 +113,7 @@ struct ChannelInfoView: View {
                 } label: {
                     Label {
                         HStack {
-                            Text("Подписчики")
+                            Text(t("channels.info.subscribers", "Подписчики"))
                             Spacer()
                             Text("\(channel.subscribersCount)").foregroundStyle(.secondary)
                         }
@@ -126,7 +126,7 @@ struct ChannelInfoView: View {
                     NavigationLink {
                         ConversationView(conversationId: groupId)
                     } label: {
-                        Label("Открыть обсуждение", systemImage: "bubble.left.and.bubble.right.fill")
+                        Label(t("channels.info.openDiscussion", "Открыть обсуждение"), systemImage: "bubble.left.and.bubble.right.fill")
                     }
                 }
 
@@ -134,7 +134,7 @@ struct ChannelInfoView: View {
                     NavigationLink {
                         ChannelSettingsView(slug: slug)
                     } label: {
-                        Label("Настройки канала", systemImage: "gearshape.fill")
+                        Label(t("channels.info.settings", "Настройки канала"), systemImage: "gearshape.fill")
                     }
                 }
             }

@@ -108,8 +108,14 @@ struct AdmEmpty: View {
 /// The shared ban-duration grid used in the reports and users screens.
 /// `(hours, label)` pairs matching the RN buttons.
 enum AdmBan {
-    static let options: [(hours: Int, label: String)] = [
-        (1, "1ч"), (6, "6ч"), (24, "сутки"),
-        (72, "3 дня"), (168, "неделя"), (720, "месяц"),
-    ]
+    @MainActor static var options: [(hours: Int, label: String)] {
+        [
+            (1, t("admin.ban.duration.1h", "1ч")),
+            (6, t("admin.ban.duration.6h", "6ч")),
+            (24, t("admin.ban.duration.day", "сутки")),
+            (72, t("admin.ban.duration.3days", "3 дня")),
+            (168, t("admin.ban.duration.week", "неделя")),
+            (720, t("admin.ban.duration.month", "месяц")),
+        ]
+    }
 }

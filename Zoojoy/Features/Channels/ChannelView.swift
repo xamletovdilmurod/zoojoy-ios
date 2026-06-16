@@ -33,7 +33,7 @@ final class ChannelViewModel: ObservableObject {
         let ps = try? await postsTask
         if let ch { channel = ch }
         if let ps { posts = ps }
-        if channel == nil { error = "Не удалось загрузить канал." }
+        if channel == nil { error = t("channels.loadFailed", "Не удалось загрузить канал.") }
         loading = false
     }
 
@@ -176,7 +176,7 @@ struct ChannelView: View {
 
     private var authorName: String {
         if case let .signedIn(user) = auth.phase { return user.name }
-        return model.channel?.title ?? "Канал"
+        return model.channel?.title ?? t("channels.fallbackTitle", "Канал")
     }
 
     var body: some View {
@@ -196,7 +196,7 @@ struct ChannelView: View {
                 feed(channel: channel)
             }
         }
-        .navigationTitle(model.channel?.title ?? "Канал")
+        .navigationTitle(model.channel?.title ?? t("channels.fallbackTitle", "Канал"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let channel = model.channel {
@@ -224,23 +224,23 @@ struct ChannelView: View {
                 }
             } onCancel: { editingPost = nil }
         }
-        .alert("Удалить пост?", isPresented: Binding(
+        .alert(t("channels.deletePost.title", "Удалить пост?"), isPresented: Binding(
             get: { pendingDelete != nil },
             set: { if !$0 { pendingDelete = nil } }
         )) {
-            Button("Отмена", role: .cancel) { pendingDelete = nil }
-            Button("Удалить", role: .destructive) {
+            Button(t("common.cancel", "Отмена"), role: .cancel) { pendingDelete = nil }
+            Button(t("common.delete", "Удалить"), role: .destructive) {
                 if let post = pendingDelete { Task { await model.deletePost(id: post.id) } }
                 pendingDelete = nil
             }
         } message: {
-            Text("Действие нельзя отменить.")
+            Text(t("channels.deletePost.message", "Действие нельзя отменить."))
         }
-        .alert("Не удалось", isPresented: Binding(
+        .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
         )) {
-            Button("ОК", role: .cancel) { model.actionError = nil }
+            Button(t("common.ok", "ОК"), role: .cancel) { model.actionError = nil }
         } message: {
             Text(model.actionError ?? "")
         }
@@ -252,7 +252,7 @@ struct ChannelView: View {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     if model.orderedPosts.isEmpty {
-                        ContentUnavailableView("Пока нет постов",
+                        ContentUnavailableView(t("channels.empty", "Пока нет постов"),
                                                systemImage: "doc.text",
                                                description: nil)
                             .padding(.top, 60)
@@ -292,7 +292,7 @@ struct ChannelView: View {
                 Button {
                     Task { await model.toggleSubscribe() }
                 } label: {
-                    Text(channel.isSubscribed ? "Открыть уведомления" : "ПОДПИСАТЬСЯ")
+                    Text(channel.isSubscribed ? t("channels.openNotifications", "Открыть уведомления") : t("channels.subscribe", "ПОДПИСАТЬСЯ"))
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -303,7 +303,7 @@ struct ChannelView: View {
                 NavigationLink {
                     LoginView()
                 } label: {
-                    Text("Войти, чтобы подписаться")
+                    Text(t("channels.loginToSubscribe", "Войти, чтобы подписаться"))
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -373,8 +373,8 @@ struct ChannelPostCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu {
             if canManage {
-                Button { onEdit() } label: { Label("Редактировать", systemImage: "pencil") }
-                Button(role: .destructive) { onDelete() } label: { Label("Удалить", systemImage: "trash") }
+                Button { onEdit() } label: { Label(t("common.edit", "Редактировать"), systemImage: "pencil") }
+                Button(role: .destructive) { onDelete() } label: { Label(t("common.delete", "Удалить"), systemImage: "trash") }
             }
         }
     }
@@ -382,9 +382,9 @@ struct ChannelPostCard: View {
     @ViewBuilder
     private var mediaBadges: some View {
         HStack(spacing: 8) {
-            if post.videoURL != nil { mediaBadge("video.fill", "Видео") }
-            if post.circleVideoURL != nil { mediaBadge("circle.circle.fill", "Кружок") }
-            if post.audioURL != nil { mediaBadge("waveform", "Голосовое") }
+            if post.videoURL != nil { mediaBadge("video.fill", t("attachment.video", "Видео")) }
+            if post.circleVideoURL != nil { mediaBadge("circle.circle.fill", t("channels.badge.circle", "Кружок")) }
+            if post.audioURL != nil { mediaBadge("waveform", t("channels.badge.voice", "Голосовое")) }
         }
     }
 
@@ -439,7 +439,10 @@ struct ChannelPollView: View {
                 .disabled(poll.hasVoted)
             }
 
-            Text("\(poll.totalVotes) " + pluralRu(poll.totalVotes, "голос", "голоса", "голосов"))
+            Text("\(poll.totalVotes) " + pluralRu(poll.totalVotes,
+                                                  t("channels.votes.one", "голос"),
+                                                  t("channels.votes.few", "голоса"),
+                                                  t("channels.votes.many", "голосов")))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -487,21 +490,21 @@ struct EditPostSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Текст поста") {
-                    TextField("Текст", text: $text, axis: .vertical)
+                Section(t("channels.editPost.section", "Текст поста")) {
+                    TextField(t("channels.editPost.placeholder", "Текст"), text: $text, axis: .vertical)
                         .lineLimit(4...12)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Редактировать пост")
+            .navigationTitle(t("channels.editPost.title", "Редактировать пост"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена", action: onCancel)
+                    Button(t("common.cancel", "Отмена"), action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") { onSave(text) }
+                    Button(t("common.save", "Сохранить")) { onSave(text) }
                 }
             }
         }

@@ -82,7 +82,7 @@ struct VolunteerView: View {
                     .padding(.bottom, 24)
                 }
             }
-            .navigationTitle("Помочь")
+            .navigationTitle(t("tabs.volunteer", "Помочь"))
             .navigationBarTitleDisplayMode(.inline)
         }
         .task { if model.missions.isEmpty { await model.load() } }
@@ -99,15 +99,15 @@ struct VolunteerView: View {
                     .frame(width: 52, height: 52)
                     .background(Color.white.opacity(0.20), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("ВОЛОНТЁРСТВО")
+                    Text(t("volunteer.heroKicker", "ВОЛОНТЁРСТВО"))
                         .font(.system(size: 11, weight: .black)).kerning(1.4)
                         .foregroundStyle(.white.opacity(0.85))
-                    Text("Помоги питомцам")
+                    Text(t("volunteer.heroTitle", "Помоги питомцам"))
                         .font(.system(size: 22, weight: .black))
                         .foregroundStyle(.white)
                 }
             }
-            Text("Передержка, транспорт, ветпомощь и контент — задачи ждут человека прямо сейчас.")
+            Text(t("volunteer.heroSubtitle", "Передержка, транспорт, ветпомощь и контент — задачи ждут человека прямо сейчас."))
                 .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.95))
 
@@ -115,7 +115,7 @@ struct VolunteerView: View {
                 NavigationLink {
                     VolunteerProfileView()
                 } label: {
-                    Label("Я хочу помогать", systemImage: "person.badge.plus")
+                    Label(t("volunteer.ctaIWant", "Я хочу помогать"), systemImage: "person.badge.plus")
                         .font(.system(size: 13, weight: .black))
                         .foregroundStyle(volCoral)
                         .frame(maxWidth: .infinity)
@@ -125,7 +125,7 @@ struct VolunteerView: View {
                 NavigationLink {
                     MyApplicationsView()
                 } label: {
-                    Label("Мои отклики", systemImage: "list.clipboard")
+                    Label(t("volunteer.ctaMyApplications", "Мои отклики"), systemImage: "list.clipboard")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -149,7 +149,7 @@ struct VolunteerView: View {
     private var kindChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                VolChip(label: "Все", systemImage: "square.grid.2x2", tint: volCoral, active: model.kind == nil) {
+                VolChip(label: t("catalog.all", "Все"), systemImage: "square.grid.2x2", tint: volCoral, active: model.kind == nil) {
                     Task { await model.select(nil) }
                 }
                 ForEach([MissionKind.foster, .transport, .vetCare, .content, .marketing, .other]) { k in
@@ -183,13 +183,13 @@ struct VolunteerView: View {
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 if !model.hot.isEmpty {
-                    sectionHeader(icon: "bolt.fill", tint: volCoral, label: "Срочно",
-                                  sub: "\(model.hot.count) " + pluralRu(model.hot.count, "миссия", "миссии", "миссий"))
+                    sectionHeader(icon: "bolt.fill", tint: volCoral, label: t("volunteer.urgency.high", "Срочно"),
+                                  sub: "\(model.hot.count) " + pluralRu(model.hot.count, t("volunteer.pl.missionOne", "миссия"), t("volunteer.pl.missionFew", "миссии"), t("volunteer.pl.missionMany", "миссий")))
                     ForEach(model.hot) { m in missionLink(m, hot: true) }
                 }
                 if !model.rest.isEmpty {
-                    sectionHeader(icon: "list.bullet", tint: Color(red: 0.49, green: 0.36, blue: 0.99), label: "Все миссии",
-                                  sub: "\(model.missions.count) " + pluralRu(model.missions.count, "открыта", "открыты", "открыто"))
+                    sectionHeader(icon: "list.bullet", tint: Color(red: 0.49, green: 0.36, blue: 0.99), label: t("volunteer.sectionAll", "Все миссии"),
+                                  sub: "\(model.missions.count) " + pluralRu(model.missions.count, t("volunteer.pl.openOne", "открыта"), t("volunteer.pl.openFew", "открыты"), t("volunteer.pl.openMany", "открыто")))
                         .padding(.top, 4)
                     ForEach(model.rest) { m in missionLink(m, hot: false) }
                 }
@@ -225,13 +225,13 @@ struct VolunteerView: View {
                 .font(.system(size: 36)).foregroundStyle(volCoral)
                 .frame(width: 84, height: 84)
                 .background(volCoral.opacity(0.10), in: Circle())
-            Text("Пока нет миссий")
+            Text(t("volunteer.emptyTitle", "Пока нет миссий"))
                 .font(.system(size: 20, weight: .black))
-            Text("Попробуйте другую категорию или включите «Я хочу помогать», чтобы приюты приглашали вас напрямую.")
+            Text(t("volunteer.emptyBody", "Попробуйте другую категорию или включите «Я хочу помогать», чтобы приюты приглашали вас напрямую."))
                 .font(.system(size: 13.5)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if model.kind != nil {
-                Button("Показать все категории") { Task { await model.select(nil) } }
+                Button(t("volunteer.showAllCategories", "Показать все категории")) { Task { await model.select(nil) } }
                     .font(.system(size: 14, weight: .black))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20).padding(.vertical, 10)
@@ -258,7 +258,7 @@ struct MissionCard: View {
                 HStack(spacing: 6) {
                     VolBadge(text: mission.kind.label.uppercased(), tint: mission.kind.tint, systemImage: mission.kind.icon)
                     if mission.urgency == .high {
-                        VolBadge(text: "СРОЧНО", tint: mission.urgency.tint, solid: true)
+                        VolBadge(text: t("volunteer.badgeUrgent", "СРОЧНО"), tint: mission.urgency.tint, solid: true)
                     }
                 }
                 Text(mission.title)
@@ -271,11 +271,11 @@ struct MissionCard: View {
                     }
                     if mission.applicationsCount > 0 {
                         metaItem(icon: "person.2.fill",
-                                 text: "\(mission.applicationsCount) " + pluralRu(mission.applicationsCount, "отклик", "отклика", "откликов"),
+                                 text: "\(mission.applicationsCount) " + pluralRu(mission.applicationsCount, t("volunteer.pl.appOne", "отклик"), t("volunteer.pl.appFew", "отклика"), t("volunteer.pl.appMany", "откликов")),
                                  tint: Color(red: 0.49, green: 0.36, blue: 0.99))
                     }
                     if mission.hasApplied {
-                        metaItem(icon: "checkmark", text: "Вы откликнулись", tint: Color(red: 0.06, green: 0.73, blue: 0.51))
+                        metaItem(icon: "checkmark", text: t("volunteer.youApplied", "Вы откликнулись"), tint: Color(red: 0.06, green: 0.73, blue: 0.51))
                     }
                 }
             }

@@ -269,13 +269,23 @@ enum ProfilePhotoLoader {
 extension Date {
     /// "5 мин назад" / "2 ч назад" / "вчера" / "12 мая" — the paws-row
     /// relative format from the RN screen.
+    @MainActor
     var pawsRelative: String {
         let sec = max(0, Int(Date().timeIntervalSince(self)))
-        if sec < 60 { return "только что" }
-        if sec < 3600 { return "\(sec / 60) мин назад" }
-        if sec < 86_400 { return "\(sec / 3600) ч назад" }
-        if sec < 86_400 * 2 { return "вчера" }
-        if sec < 86_400 * 7 { return "\(sec / 86_400) дн назад" }
+        if sec < 60 { return t("notifications.justNow", "только что") }
+        if sec < 3600 {
+            return t("notifications.minutesAgo", "{{n}} мин назад")
+                .replacingOccurrences(of: "{{n}}", with: "\(sec / 60)")
+        }
+        if sec < 86_400 {
+            return t("notifications.hoursAgo", "{{n}} ч назад")
+                .replacingOccurrences(of: "{{n}}", with: "\(sec / 3600)")
+        }
+        if sec < 86_400 * 2 { return t("profile.pawsRelative.yesterday", "вчера") }
+        if sec < 86_400 * 7 {
+            return t("profile.pawsRelative.daysAgo", "{{n}} дн назад")
+                .replacingOccurrences(of: "{{n}}", with: "\(sec / 86_400)")
+        }
         let f = DateFormatter()
         f.locale = Locale(identifier: "ru_RU")
         f.dateFormat = "d MMM"

@@ -266,48 +266,66 @@ struct ProductPage: Codable, Equatable {
 
 // MARK: - Display option tables (mirror the RN constant arrays)
 
+@MainActor
 enum MktOptions {
     /// Animal-type chips on the shop list (leading "Все" with empty value).
-    static let animalFilters: [(value: String, label: String)] = [
-        ("",          "Все"),
-        ("cat",       "Кошки"),
-        ("dog",       "Собаки"),
-        ("bird",      "Птицы"),
-        ("fish",      "Рыбы"),
-        ("rodent",    "Грызуны"),
-        ("reptile",   "Рептилии"),
-        ("universal", "Универсальное"),
-    ]
+    static var animalFilters: [(value: String, label: String)] {
+        [
+            ("",          t("catalog.all", "Все")),
+            ("cat",       t("catalog.cats", "Кошки")),
+            ("dog",       t("catalog.dogs", "Собаки")),
+            ("bird",      t("marketplace.animal.birds", "Птицы")),
+            ("fish",      t("marketplace.animal.fish", "Рыбы")),
+            ("rodent",    t("marketplace.animal.rodents", "Грызуны")),
+            ("reptile",   t("marketplace.animal.reptiles", "Рептилии")),
+            ("universal", t("marketplace.animal.universal", "Универсальное")),
+        ]
+    }
 
     /// Animal-type options in the product editor (no "Все").
-    static let animalOptions: [(value: String, label: String)] = [
-        ("cat", "Кошки"), ("dog", "Собаки"), ("bird", "Птицы"),
-        ("fish", "Рыбы"), ("rodent", "Грызуны"), ("reptile", "Рептилии"),
-        ("universal", "Универсальное"),
-    ]
+    static var animalOptions: [(value: String, label: String)] {
+        [
+            ("cat", t("catalog.cats", "Кошки")), ("dog", t("catalog.dogs", "Собаки")),
+            ("bird", t("marketplace.animal.birds", "Птицы")),
+            ("fish", t("marketplace.animal.fish", "Рыбы")),
+            ("rodent", t("marketplace.animal.rodents", "Грызуны")),
+            ("reptile", t("marketplace.animal.reptiles", "Рептилии")),
+            ("universal", t("marketplace.animal.universal", "Универсальное")),
+        ]
+    }
 
-    static let categoryOptions: [(value: String, label: String)] = [
-        ("food", "Корм"), ("toy", "Игрушки"), ("accessory", "Аксессуары"),
-        ("hygiene", "Гигиена"), ("medication", "Лекарства"),
-        ("housing", "Клетки / лежаки"), ("other", "Другое"),
-    ]
+    static var categoryOptions: [(value: String, label: String)] {
+        [
+            ("food", t("marketplace.category.food", "Корм")),
+            ("toy", t("marketplace.category.toy", "Игрушки")),
+            ("accessory", t("marketplace.category.accessory", "Аксессуары")),
+            ("hygiene", t("marketplace.category.hygiene", "Гигиена")),
+            ("medication", t("marketplace.category.medication", "Лекарства")),
+            ("housing", t("marketplace.category.housing", "Клетки / лежаки")),
+            ("other", t("create.otherSpecies", "Другое")),
+        ]
+    }
 
-    static let statusOptions: [(value: String, label: String)] = [
-        ("active", "Активно"), ("out", "Нет в наличии"), ("hidden", "Скрыто"),
-    ]
+    static var statusOptions: [(value: String, label: String)] {
+        [
+            ("active", t("marketplace.status.active", "Активно")),
+            ("out", t("marketplace.status.out", "Нет в наличии")),
+            ("hidden", t("marketplace.status.hidden", "Скрыто")),
+        ]
+    }
 
     /// Localized display label for an animal-type code.
     static func animalLabel(_ code: String) -> String {
-        if code == "universal" { return "Универсальное" }
+        if code == "universal" { return t("marketplace.animal.universal", "Универсальное") }
         return code.uppercased()
     }
 
     static func statusLabel(_ code: String) -> String {
         switch code {
-        case "active":    return "Активно"
-        case "out":       return "Нет в наличии"
-        case "hidden":    return "Скрыто"
-        case "moderated": return "На модерации"
+        case "active":    return t("marketplace.status.active", "Активно")
+        case "out":       return t("marketplace.status.out", "Нет в наличии")
+        case "hidden":    return t("marketplace.status.hidden", "Скрыто")
+        case "moderated": return t("marketplace.status.moderated", "На модерации")
         default:          return code
         }
     }

@@ -29,14 +29,14 @@ final class PremiumViewModel: ObservableObject {
         }
         do {
             request = try await ProfileAPI.submitPremiumRequest(reason: trimmed)
-            alert = .init(title: "Запрос отправлен",
-                          message: "Модераторы рассмотрят заявку в течение нескольких дней.")
+            alert = .init(title: t("premium.requestSentTitle", "Запрос отправлен"),
+                          message: t("premium.requestSentBody", "Модераторы рассмотрят заявку в течение нескольких дней."))
         } catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 request = snapshot
                 reason = reasonSnapshot
             }
-            alert = .init(title: "Не удалось отправить", message: zjErrorMessage(error))
+            alert = .init(title: t("premium.submitFailed", "Не удалось отправить"), message: zjErrorMessage(error))
         }
     }
 }
@@ -66,12 +66,14 @@ struct PremiumView: View {
     private var canRequest: Bool { me?.isStaff == true || me?.isSuperuser == true }
     private var status: PremiumRequestStatus? { model.request?.status }
 
-    private let benefits: [(emoji: String, title: String, sub: String)] = [
-        ("🎨", "Рамка вокруг аватара", "9 цветовых решений"),
-        ("🐾", "Эмодзи рядом с именем", "Виден всем пользователям"),
-        ("✨", "Острая Premium-галочка", "Особый стиль значка"),
-        ("🎟", "Доступ к ранним функциям", "Стикеры, реакции, темы чатов"),
-    ]
+    private var benefits: [(emoji: String, title: String, sub: String)] {
+        [
+            ("🎨", t("publicProfile.ringPickerTitle", "Рамка вокруг аватара"), t("premium.benefitRingSub", "9 цветовых решений")),
+            ("🐾", t("settings2.decorEmoji", "Эмодзи рядом с именем"), t("premium.benefitEmojiSub", "Виден всем пользователям")),
+            ("✨", t("premium.benefitCheck", "Острая Premium-галочка"), t("premium.benefitCheckSub", "Особый стиль значка")),
+            ("🎟", t("premium.benefitEarly", "Доступ к ранним функциям"), t("premium.benefitEarlySub", "Стикеры, реакции, темы чатов")),
+        ]
+    }
 
     var body: some View {
         ScrollView {
@@ -88,13 +90,13 @@ struct PremiumView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Premium-доступ")
+        .navigationTitle(t("premium.navTitle", "Premium-доступ"))
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
         .task { await model.load() }
         .alert(item: $model.alert) { item in
-            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("OK")))
+            Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text(t("common.ok", "OK"))))
         }
     }
 
@@ -102,8 +104,8 @@ struct PremiumView: View {
         VStack(spacing: 12) {
             Circle().fill(profileGold).frame(width: 88, height: 88)
                 .overlay(Text("✨").font(.system(size: 44)))
-            Text("Premium-доступ").font(.title2.weight(.bold))
-            Text("Откройте рамку аватара, эмодзи-статус и ранние функции.")
+            Text(t("premium.navTitle", "Premium-доступ")).font(.title2.weight(.bold))
+            Text(t("premium.heroSub", "Откройте рамку аватара, эмодзи-статус и ранние функции."))
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.vertical, 18)
@@ -112,25 +114,25 @@ struct PremiumView: View {
     @ViewBuilder private func statusPill(_ status: PremiumRequestStatus) -> some View {
         switch status {
         case .pending:
-            pill(color: .orange, title: "⏳ На рассмотрении",
-                 body: "Заявка отправлена. Мы свяжемся с вами после проверки.")
+            pill(color: .orange, title: t("premium.statusPendingTitle", "⏳ На рассмотрении"),
+                 body: t("premium.statusPendingBody", "Заявка отправлена. Мы свяжемся с вами после проверки."))
         case .approved:
-            pill(color: .green, title: "✓ Premium активирован" + remainingSuffix,
-                 body: "Откройте настройки, чтобы выбрать рамку и эмодзи рядом с именем.")
+            pill(color: .green, title: t("premium.statusApprovedTitle", "✓ Premium активирован") + remainingSuffix,
+                 body: t("premium.statusApprovedBody", "Откройте настройки, чтобы выбрать рамку и эмодзи рядом с именем."))
         case .rejected:
-            pill(color: .red, title: "✗ Заявка отклонена",
-                 body: model.request?.decisionNote ?? "Можно подать заявку повторно позже.")
+            pill(color: .red, title: t("premium.statusRejectedTitle", "✗ Заявка отклонена"),
+                 body: model.request?.decisionNote ?? t("premium.statusRejectedBody", "Можно подать заявку повторно позже."))
         }
     }
 
     private var remainingSuffix: String {
-        guard let until = me?.premiumUntil else { return me?.isPremiumActive == true ? "  ·  бессрочно" : "" }
+        guard let until = me?.premiumUntil else { return me?.isPremiumActive == true ? "  ·  " + t("premium.remainingForever", "бессрочно") : "" }
         let ms = until.timeIntervalSinceNow
         if ms <= 0 { return "" }
         let days = Int(ms / 86_400)
-        if days >= 30 { return "  ·  осталось \(days / 30) мес." }
-        if days >= 1 { return "  ·  осталось \(days) дн." }
-        return "  ·  осталось <1 ч."
+        if days >= 30 { return "  ·  " + t("premium.remainingMonths", "осталось") + " \(days / 30) " + t("premium.unitMonths", "мес.") }
+        if days >= 1 { return "  ·  " + t("premium.remainingMonths", "осталось") + " \(days) " + t("premium.unitDays", "дн.") }
+        return "  ·  " + t("premium.remainingLessHour", "осталось <1 ч.")
     }
 
     private func pill(color: Color, title: String, body: String) -> some View {
@@ -146,7 +148,7 @@ struct PremiumView: View {
 
     private var benefitsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("ЧТО ВХОДИТ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+            Text(t("premium.benefitsHeader", "ЧТО ВХОДИТ")).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             VStack(spacing: 0) {
                 ForEach(benefits, id: \.title) { b in
                     HStack(spacing: 12) {
@@ -168,7 +170,7 @@ struct PremiumView: View {
 
     private var requestForm: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Зачем вам Premium? (минимум 20 символов)")
+            Text(t("premium.reasonPrompt", "Зачем вам Premium? (минимум 20 символов)"))
                 .font(.subheadline).foregroundStyle(.secondary)
             TextEditor(text: $model.reason)
                 .frame(minHeight: 140)
@@ -183,7 +185,7 @@ struct PremiumView: View {
             } label: {
                 Group {
                     if model.submitting { ProgressView() }
-                    else { Text(status == .rejected ? "Подать снова" : "Отправить заявку").fontWeight(.bold) }
+                    else { Text(status == .rejected ? t("premium.submitAgain", "Подать снова") : t("volunteer.applySheetSubmit", "Отправить заявку")).fontWeight(.bold) }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 14)
                 .foregroundStyle(.black)

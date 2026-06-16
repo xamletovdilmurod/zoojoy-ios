@@ -87,7 +87,7 @@ struct ShelterSettingsView: View {
                 ScrollView { SkeletonList(count: 5, style: .row).padding(.top, 8) }
             }
         }
-        .navigationTitle("Настройки приюта")
+        .navigationTitle(t("shelterSettings.title", "Настройки приюта"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.profile == nil { await model.load() } }
         .sheet(isPresented: $showEditor) {
@@ -104,43 +104,43 @@ struct ShelterSettingsView: View {
                 Task { await model.load() }
             }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
-        .confirmationDialog("Удалить участника?", isPresented: Binding(
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        .confirmationDialog(t("shelterSettings.removeMemberConfirm", "Удалить участника?"), isPresented: Binding(
             get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }
         ), titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) {
+            Button(t("common.delete", "Удалить"), role: .destructive) {
                 if let member = pendingRemove { Task { await model.removeMember(member) } }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Участник потеряет доступ к приюту. Это действие нельзя отменить.")
+            Text(t("shelterSettings.removeMemberMessage", "Участник потеряет доступ к приюту. Это действие нельзя отменить."))
         }
     }
 
     private func content(_ profile: ShelterDashboard.Profile) -> some View {
         List {
-            Section("Профиль") {
+            Section(t("tabs.profile", "Профиль")) {
                 HStack(spacing: 12) {
                     ShelterAvatar(url: profile.logoURL, name: profile.name, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(profile.name.isEmpty ? "Приют" : profile.name)
+                        Text(profile.name.isEmpty ? t("volunteer.shelterFallback", "Приют") : profile.name)
                             .font(.headline)
-                        Label(profile.city.isEmpty ? "Город не указан" : profile.city,
+                        Label(profile.city.isEmpty ? t("shelterSettings.cityUnset", "Город не указан") : profile.city,
                               systemImage: "mappin.and.ellipse")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Button {
                     showEditor = true
-                } label: { Label("Редактировать", systemImage: "pencil") }
+                } label: { Label(t("common.edit", "Редактировать"), systemImage: "pencil") }
             }
 
             Section {
                 if model.members.isEmpty {
-                    Text("В команде пока только вы. Добавьте участника ниже.")
+                    Text(t("shelterSettings.teamEmpty", "В команде пока только вы. Добавьте участника ниже."))
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     ForEach(model.members) { member in
@@ -149,18 +149,18 @@ struct ShelterSettingsView: View {
                 }
                 Button {
                     showAddMember = true
-                } label: { Label("Добавить участника", systemImage: "person.badge.plus") }
+                } label: { Label(t("shelterSettings.addMember", "Добавить участника"), systemImage: "person.badge.plus") }
             } header: {
-                Text("Команда")
+                Text(t("shelterSettings.team", "Команда"))
             }
 
-            Section("Аккаунт") {
+            Section(t("shelterSettings.account", "Аккаунт")) {
                 if let url = URL(string: "https://t.me/zoojoy_support") {
-                    Link(destination: url) { Label("Помощь", systemImage: "questionmark.circle") }
+                    Link(destination: url) { Label(t("dashboard.support", "Помощь"), systemImage: "questionmark.circle") }
                 }
                 Button(role: .destructive) {
                     Task { await auth.logout() }
-                } label: { Label("Выйти", systemImage: "rectangle.portrait.and.arrow.right") }
+                } label: { Label(t("profile.logout", "Выйти"), systemImage: "rectangle.portrait.and.arrow.right") }
             }
         }
     }
@@ -176,13 +176,13 @@ struct ShelterSettingsView: View {
                 Spacer()
                 ShelterStatusPill(text: member.role.label, color: member.role == .manager ? .pink : .indigo)
             }
-            Toggle("Истории", isOn: Binding(
+            Toggle(t("shelterSettings.permStories", "Истории"), isOn: Binding(
                 get: { member.canPostStories },
                 set: { v in Task { await model.updateMember(member, .init(canPostStories: v)) } }))
-            Toggle("Питомцы", isOn: Binding(
+            Toggle(t("shelterSettings.permAnimals", "Питомцы"), isOn: Binding(
                 get: { member.canManageAnimals },
                 set: { v in Task { await model.updateMember(member, .init(canManageAnimals: v)) } }))
-            Toggle("Чаты", isOn: Binding(
+            Toggle(t("shelterSettings.permChats", "Чаты"), isOn: Binding(
                 get: { member.canManageChats },
                 set: { v in Task { await model.updateMember(member, .init(canManageChats: v)) } }))
         }
@@ -190,7 +190,7 @@ struct ShelterSettingsView: View {
         .swipeActions {
             Button(role: .destructive) {
                 pendingRemove = member
-            } label: { Label("Удалить", systemImage: "trash") }
+            } label: { Label(t("common.delete", "Удалить"), systemImage: "trash") }
         }
     }
 }
@@ -265,21 +265,21 @@ struct ShelterProfileEditorView: View {
             Form {
                 Section {
                     PhotosPicker(selection: $model.coverItem, matching: .images) {
-                        Label(model.coverItem == nil ? "Обложка" : "Обложка выбрана", systemImage: "photo")
+                        Label(model.coverItem == nil ? t("shelterSettings.cover", "Обложка") : t("shelterSettings.coverPicked", "Обложка выбрана"), systemImage: "photo")
                     }
                     PhotosPicker(selection: $model.logoItem, matching: .images) {
-                        Label(model.logoItem == nil ? "Логотип" : "Логотип выбран", systemImage: "person.crop.square")
+                        Label(model.logoItem == nil ? t("shelterSettings.logo", "Логотип") : t("shelterSettings.logoPicked", "Логотип выбран"), systemImage: "person.crop.square")
                     }
                 }
                 Section {
-                    TextField("Название приюта", text: $model.name)
-                    TextField("Описание", text: $model.description, axis: .vertical).lineLimit(3...6)
-                    TextField("Город", text: $model.city)
-                    TextField("Телефон", text: $model.phone).keyboardType(.phonePad)
-                    TextField("Адрес", text: $model.address)
+                    TextField(t("shelterSettings.shelterName", "Название приюта"), text: $model.name)
+                    TextField(t("volunteer.descLabel", "Описание"), text: $model.description, axis: .vertical).lineLimit(3...6)
+                    TextField(t("create.cityLabel", "Город"), text: $model.city)
+                    TextField(t("shelterSettings.phone", "Телефон"), text: $model.phone).keyboardType(.phonePad)
+                    TextField(t("shelterSettings.address", "Адрес"), text: $model.address)
                     TextField("Telegram", text: $model.telegram).textInputAutocapitalization(.never)
                     TextField("Instagram", text: $model.instagram).textInputAutocapitalization(.never)
-                    TextField("Сайт", text: $model.website).textInputAutocapitalization(.never)
+                    TextField(t("shelterSettings.website", "Сайт"), text: $model.website).textInputAutocapitalization(.never)
                 }
                 Section {
                     Button {
@@ -287,7 +287,7 @@ struct ShelterProfileEditorView: View {
                     } label: {
                         HStack {
                             if model.saving { ProgressView() }
-                            Text("Сохранить изменения")
+                            Text(t("shelterSettings.saveChanges", "Сохранить изменения"))
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -296,17 +296,17 @@ struct ShelterProfileEditorView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Редактировать профиль")
+            .navigationTitle(t("profile.editProfile", "Редактировать профиль"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Отмена") { dismiss() }
+                    Button(t("common.cancel", "Отмена")) { dismiss() }
                 }
             }
-            .alert("Не удалось сохранить", isPresented: Binding(
+            .alert(t("shelterSettings.saveFailed", "Не удалось сохранить"), isPresented: Binding(
                 get: { model.error != nil }, set: { if !$0 { model.error = nil } }
             )) {
-                Button("OK", role: .cancel) {}
+                Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.error ?? "") }
         }
     }
@@ -326,7 +326,7 @@ final class ShelterAddMemberViewModel: ObservableObject {
 
     func add(onDone: @escaping () -> Void) async {
         let handle = username.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "@", with: "")
-        guard !handle.isEmpty else { error = "Введите имя пользователя."; return }
+        guard !handle.isEmpty else { error = t("shelterSettings.enterUsername", "Введите имя пользователя."); return }
         busy = true
         defer { busy = false }
         do {
@@ -351,17 +351,17 @@ struct ShelterAddMemberView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Имя пользователя", text: $model.username)
+                    TextField(t("shelterSettings.username", "Имя пользователя"), text: $model.username)
                         .textInputAutocapitalization(.never)
-                    Picker("Роль", selection: $model.role) {
-                        Text("Менеджер").tag(ShelterMemberRole.manager)
-                        Text("Волонтёр").tag(ShelterMemberRole.volunteer)
+                    Picker(t("shelterSettings.role", "Роль"), selection: $model.role) {
+                        Text(t("shelterSettings.roleManager", "Менеджер")).tag(ShelterMemberRole.manager)
+                        Text(t("home.shortVolunteer", "Волонтёр")).tag(ShelterMemberRole.volunteer)
                     }
                 }
-                Section("Права") {
-                    Toggle("Истории", isOn: $model.canPostStories)
-                    Toggle("Питомцы", isOn: $model.canManageAnimals)
-                    Toggle("Чаты", isOn: $model.canManageChats)
+                Section(t("shelterSettings.permissions", "Права")) {
+                    Toggle(t("shelterSettings.permStories", "Истории"), isOn: $model.canPostStories)
+                    Toggle(t("shelterSettings.permAnimals", "Питомцы"), isOn: $model.canManageAnimals)
+                    Toggle(t("shelterSettings.permChats", "Чаты"), isOn: $model.canManageChats)
                 }
                 Section {
                     Button {
@@ -369,7 +369,7 @@ struct ShelterAddMemberView: View {
                     } label: {
                         HStack {
                             if model.busy { ProgressView() }
-                            Text("Добавить")
+                            Text(t("create.addPhoto", "Добавить"))
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -378,17 +378,17 @@ struct ShelterAddMemberView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Новый участник")
+            .navigationTitle(t("shelterSettings.newMember", "Новый участник"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Отмена") { dismiss() }
+                    Button(t("common.cancel", "Отмена")) { dismiss() }
                 }
             }
-            .alert("Не удалось добавить", isPresented: Binding(
+            .alert(t("shelterSettings.addFailed", "Не удалось добавить"), isPresented: Binding(
                 get: { model.error != nil }, set: { if !$0 { model.error = nil } }
             )) {
-                Button("OK", role: .cancel) {}
+                Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.error ?? "") }
         }
     }

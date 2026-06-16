@@ -121,7 +121,7 @@ struct SupportView: View {
             messagesList
             composer
         }
-        .navigationTitle("Поддержка Zoojoy")
+        .navigationTitle(t("support.title", "Поддержка Zoojoy"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -130,20 +130,20 @@ struct SupportView: View {
                     .scaledToFit()
                     .frame(width: 30, height: 30)
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .accessibilityLabel("Поддержка Zoojoy")
+                    .accessibilityLabel(t("support.title", "Поддержка Zoojoy"))
             }
         }
         .dismissKeyboardOnTap()
         .task { await model.startPolling() }
         .onDisappear { model.stopPolling() }
-        .alert("Ошибка", isPresented: .init(get: { model.error != nil },
+        .alert(t("common.error", "Ошибка"), isPresented: .init(get: { model.error != nil },
                                             set: { if !$0 { model.error = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.error ?? "") }
     }
 
     private var infoStrip: some View {
-        Label("Опишите проблему — мы уже знаем, с какого устройства вы пишете.", systemImage: "info.circle")
+        Label(t("support.infoStrip", "Опишите проблему — мы уже знаем, с какого устройства вы пишете."), systemImage: "info.circle")
             .font(.caption)
             .foregroundStyle(profileViolet)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,8 +227,8 @@ struct SupportView: View {
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .frame(width: 72, height: 72)
                 .overlay(Text("🐾").font(.system(size: 36)))
-            Text("Напишите Zoojoy").font(.headline)
-            Text("Опишите проблему или предложение — мы читаем и отвечаем каждый день.")
+            Text(t("support.empty.title", "Напишите Zoojoy")).font(.headline)
+            Text(t("support.empty.subtitle", "Опишите проблему или предложение — мы читаем и отвечаем каждый день."))
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.vertical, 60).padding(.horizontal, 32)
@@ -242,7 +242,7 @@ struct SupportView: View {
                         Image(uiImage: img).resizable().scaledToFill()
                             .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 10))
                     }
-                    Text("Изображение прикреплено").font(.caption).foregroundStyle(.secondary)
+                    Text(t("support.imageAttached", "Изображение прикреплено")).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button { model.pendingImageData = nil; model.pendingImageItem = nil } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -254,7 +254,7 @@ struct SupportView: View {
                 PhotosPicker(selection: $model.pendingImageItem, matching: .images) {
                     Image(systemName: "paperclip").font(.title3).foregroundStyle(profileCoral)
                 }
-                TextField("Сообщение...", text: $model.draft, axis: .vertical)
+                TextField(t("chat.message", "Сообщение..."), text: $model.draft, axis: .vertical)
                     .lineLimit(1...5)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color(.secondarySystemGroupedBackground), in: Capsule())

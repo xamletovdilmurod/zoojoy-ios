@@ -63,7 +63,7 @@ struct AdminReportsView: View {
     var body: some View {
         VStack(spacing: 0) {
             AdmChips(values: AdminReportsViewModel.ReportFilter.allCases,
-                     label: { $0.label },
+                     label: { filterLabel($0) },
                      selection: $model.filter)
                 .onChange(of: model.filter) {
                     model.reports = []
@@ -76,8 +76,8 @@ struct AdminReportsView: View {
                 } else if let error = model.error, model.reports.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.reports.isEmpty {
-                    AdmEmpty(title: "Нет жалоб", systemImage: "checkmark.seal.fill",
-                             subtitle: model.filter == .pending ? "Все обработаны" : "Пусто")
+                    AdmEmpty(title: t("admin.reports.empty.title", "Нет жалоб"), systemImage: "checkmark.seal.fill",
+                             subtitle: model.filter == .pending ? t("admin.reports.empty.allHandled", "Все обработаны") : t("admin.reports.empty.none", "Пусто"))
                 } else {
                     List(model.reports) { report in
                         Button { selected = report } label: { ReportRow(report: report) }
@@ -88,11 +88,22 @@ struct AdminReportsView: View {
                 }
             }
         }
-        .navigationTitle("Жалобы")
+        .navigationTitle(t("admin.reports.title", "Жалобы"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.reports.isEmpty { await model.load() } }
         .sheet(item: $selected) { report in
             ReportActionSheet(report: report, model: model) { selected = nil }
+        }
+    }
+
+    @MainActor
+    private func filterLabel(_ f: AdminReportsViewModel.ReportFilter) -> String {
+        switch f {
+        case .pending: return t("admin.reports.filter.pending", "Ожидает")
+        case .reviewed: return t("admin.reports.filter.reviewed", "Проверено")
+        case .actionTaken: return t("admin.reports.filter.ban", "Бан")
+        case .dismissed: return t("admin.reports.filter.dismissed", "Отклонено")
+        case .all: return t("catalog.all", "Все")
         }
     }
 }
@@ -139,25 +150,25 @@ private struct ReportActionSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Жалоба #\(report.id)") {
+                Section("\(t("admin.reports.reportNumber", "Жалоба")) #\(report.id)") {
                     Text(report.reason).font(.subheadline.bold())
                     if !report.description.isEmpty {
                         Text(report.description).font(.subheadline)
                     }
                 }
-                Section("Ответ пользователю (необязательно)") {
-                    TextField("Спасибо за сигнал…", text: $response, axis: .vertical)
+                Section(t("admin.reports.responseToUser", "Ответ пользователю (необязательно)")) {
+                    TextField(t("admin.reports.responsePlaceholder", "Спасибо за сигнал…"), text: $response, axis: .vertical)
                         .lineLimit(3...6)
                 }
-                Section("Действие") {
+                Section(t("admin.reports.actionSection", "Действие")) {
                     Button {
                         Task { if await model.act(report, action: .dismiss, responseText: response) { onDone() } }
-                    } label: { Label("Отклонить", systemImage: "xmark") }
+                    } label: { Label(t("admin.reports.dismiss", "Отклонить"), systemImage: "xmark") }
                     Button {
                         Task { if await model.act(report, action: .review, responseText: response) { onDone() } }
-                    } label: { Label("Проверено", systemImage: "eye") }
+                    } label: { Label(t("admin.reports.filter.reviewed", "Проверено"), systemImage: "eye") }
                 }
-                Section("Бан (если жалоба на юзера)") {
+                Section(t("admin.reports.banSection", "Бан (если жалоба на юзера)")) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))], spacing: 8) {
                         ForEach(AdmBan.options, id: \.hours) { opt in
                             Button(role: .destructive) {
@@ -175,23 +186,23 @@ private struct ReportActionSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
             .disabled(model.acting)
-            .navigationTitle("Жалоба")
+            .navigationTitle(t("admin.reports.reportNumber", "Жалоба"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { onDone() } }
+                ToolbarItem(placement: .cancellationAction) { Button(t("common.close", "Закрыть")) { onDone() } }
             }
             .confirmationDialog(
-                "Заблокировать пользователя?",
+                t("admin.reports.banConfirmTitle", "Заблокировать пользователя?"),
                 isPresented: Binding(get: { pendingBan != nil }, set: { if !$0 { pendingBan = nil } }),
                 titleVisibility: .visible
             ) {
                 if let ban = pendingBan {
-                    Button("Забанить (\(ban.label))", role: .destructive) {
+                    Button("\(t("admin.reports.banConfirm", "Забанить")) (\(ban.label))", role: .destructive) {
                         let action = banAction(for: ban.hours)
                         Task { if await model.act(report, action: action, responseText: response) { onDone() } }
                     }
                 }
-                Button("Отмена", role: .cancel) { pendingBan = nil }
+                Button(t("common.cancel", "Отмена"), role: .cancel) { pendingBan = nil }
             }
         }
     }

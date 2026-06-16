@@ -46,18 +46,18 @@ struct AdminChatMonitorView: View {
             } else if let error = model.error, model.convos.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.convos.isEmpty {
-                AdmEmpty(title: "Чаты пусты", systemImage: "bubble.left.and.bubble.right")
+                AdmEmpty(title: t("admin.chat.empty", "Чаты пусты"), systemImage: "bubble.left.and.bubble.right")
             } else {
                 List(model.convos) { convo in
                     ConvoCard(convo: convo)
                         .listRowSeparator(.hidden)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { confirmDelete = convo } label: {
-                                Label("Удалить", systemImage: "trash")
+                                Label(t("common.delete", "Удалить"), systemImage: "trash")
                             }
                             if !convo.isSpam {
                                 Button { confirmSpam = convo } label: {
-                                    Label("Спам", systemImage: "exclamationmark.octagon")
+                                    Label(t("admin.chat.spam", "Спам"), systemImage: "exclamationmark.octagon")
                                 }
                                 .tint(.orange)
                             }
@@ -67,7 +67,7 @@ struct AdminChatMonitorView: View {
                 .refreshable { await model.load() }
             }
         }
-        .navigationTitle("Монитор чатов")
+        .navigationTitle(t("admin.chat.title", "Монитор чатов"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await model.load()
@@ -77,16 +77,16 @@ struct AdminChatMonitorView: View {
                 if !model.busy { await model.load() }
             }
         }
-        .confirmationDialog("Пометить спамом?", isPresented: dialog($confirmSpam), titleVisibility: .visible) {
+        .confirmationDialog(t("admin.chat.markSpamAsk", "Пометить спамом?"), isPresented: dialog($confirmSpam), titleVisibility: .visible) {
             if let c = confirmSpam {
-                Button("Спам", role: .destructive) { Task { await model.markSpam(c) } }
+                Button(t("admin.chat.spam", "Спам"), role: .destructive) { Task { await model.markSpam(c) } }
             }
-        } message: { Text("Переписка будет скрыта у пользователей.") }
-        .confirmationDialog("Удалить переписку?", isPresented: dialog($confirmDelete), titleVisibility: .visible) {
+        } message: { Text(t("admin.chat.markSpamBody", "Переписка будет скрыта у пользователей.")) }
+        .confirmationDialog(t("chatList.deleteConfirmTitle", "Удалить переписку?"), isPresented: dialog($confirmDelete), titleVisibility: .visible) {
             if let c = confirmDelete {
-                Button("Удалить", role: .destructive) { Task { await model.delete(c) } }
+                Button(t("common.delete", "Удалить"), role: .destructive) { Task { await model.delete(c) } }
             }
-        } message: { Text("Это действие нельзя отменить.") }
+        } message: { Text(t("volunteer.completeAskBodyGeneric", "Это действие нельзя отменить.")) }
     }
 
     private func dialog(_ binding: Binding<AdminConvo?>) -> Binding<Bool> {
@@ -106,17 +106,17 @@ private struct ConvoCard: View {
                     if idx == 0 { Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if convo.isSpam { AdmStatusPill(text: "СПАМ", color: .red) }
+                if convo.isSpam { AdmStatusPill(text: t("admin.chat.spamPill", "СПАМ"), color: .red) }
             }
 
             if let msg = convo.lastMessage {
                 LastMessagePreview(msg: msg)
             } else {
-                Text("Нет сообщений").font(.caption).italic().foregroundStyle(.tertiary)
+                Text(t("admin.chat.noMessages", "Нет сообщений")).font(.caption).italic().foregroundStyle(.tertiary)
             }
 
             if let updated = convo.updatedAt {
-                Text("\(convo.messageCount) сообщ. · \(updated.ruShort)")
+                Text("\(convo.messageCount) \(t("admin.chat.msgCountUnit", "сообщ.")) · \(updated.ruShort)")
                     .font(.caption2).foregroundStyle(.tertiary)
             }
         }
@@ -160,7 +160,7 @@ private struct LastMessagePreview: View {
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private var previewText: String {
+    @MainActor private var previewText: String {
         if let text = msg.text, !text.isEmpty {
             return iconPrefix.isEmpty ? text : "\(iconPrefix) \(text)"
         }
@@ -168,7 +168,7 @@ private struct LastMessagePreview: View {
     }
 
     /// Emoji prefix for a media+text message.
-    private var iconPrefix: String {
+    @MainActor private var iconPrefix: String {
         if msg.hasAdoptionAgreement { return "📋" }
         if msg.hasAdoptionRequest { return "🐾" }
         if msg.voiceUrl != nil { return "🎤" }
@@ -180,20 +180,20 @@ private struct LastMessagePreview: View {
     }
 
     /// Standalone label for a media-only message.
-    private var mediaLabel: String {
-        if msg.hasAdoptionAgreement { return "📋 Регламент платформы" }
-        if msg.hasAdoptionRequest { return "🐾 Передача питомца" }
+    @MainActor private var mediaLabel: String {
+        if msg.hasAdoptionAgreement { return "📋 \(t("admin.chat.platformRules", "Регламент платформы"))" }
+        if msg.hasAdoptionRequest { return "🐾 \(t("admin.chat.petTransfer", "Передача питомца"))" }
         if msg.voiceUrl != nil {
             let dur = msg.voiceDuration ?? 0
-            return "🎤 Голосовое · \(dur / 60):" + String(format: "%02d", dur % 60)
+            return "🎤 \(t("admin.chat.voice", "Голосовое")) · \(dur / 60):" + String(format: "%02d", dur % 60)
         }
-        if msg.circleVideoUrl != nil { return "🎬 Видео-сообщение" }
-        if let sticker = msg.sticker { return "\(sticker.altEmoji ?? "🟦") Стикер" }
-        if msg.attachmentUrl != nil { return "📎 \(msg.attachmentName ?? "Файл")" }
+        if msg.circleVideoUrl != nil { return "🎬 \(t("videoMessage", "Видео-сообщение"))" }
+        if let sticker = msg.sticker { return "\(sticker.altEmoji ?? "🟦") \(t("admin.chat.sticker", "Стикер"))" }
+        if msg.attachmentUrl != nil { return "📎 \(msg.attachmentName ?? t("chatDetail.fileLabel", "Файл"))" }
         if msg.locationLat != nil && msg.locationLon != nil {
-            return "📍 \(msg.locationLabel ?? (msg.locationLiveUntil != nil ? "Live-локация" : "Локация"))"
+            return "📍 \(msg.locationLabel ?? (msg.locationLiveUntil != nil ? t("admin.chat.liveLocation", "Live-локация") : t("attachment.location", "Локация")))"
         }
-        if msg.imageThumbURL != nil { return "📷 Фото" }
+        if msg.imageThumbURL != nil { return "📷 \(t("attachment.photo", "Фото"))" }
         return "—"
     }
 }

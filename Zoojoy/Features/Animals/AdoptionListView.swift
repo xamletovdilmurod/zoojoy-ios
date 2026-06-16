@@ -65,13 +65,13 @@ struct AdoptionListView: View {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.deals.isEmpty && model.requests.isEmpty {
                     ContentUnavailableView(
-                        "Заявок пока нет", systemImage: "heart",
-                        description: Text("Когда вы подадите заявку на усыновление или отдадите питомца, она появится здесь.")
+                        t("adoption.list.empty.title", "Заявок пока нет"), systemImage: "heart",
+                        description: Text(t("adoption.list.empty.desc", "Когда вы подадите заявку на усыновление или отдадите питомца, она появится здесь."))
                     )
                 } else {
                     List {
                         if !model.openRequests.isEmpty {
-                            Section("Заявки на усыновление") {
+                            Section(t("adoption.list.section.requests", "Заявки на усыновление")) {
                                 ForEach(model.openRequests) { req in
                                     NavigationLink {
                                         AdoptionRequestView(requestId: req.id)
@@ -82,7 +82,7 @@ struct AdoptionListView: View {
                             }
                         }
                         if !model.deals.isEmpty {
-                            Section("Активные сделки") {
+                            Section(t("adoption.list.section.deals", "Активные сделки")) {
                                 ForEach(model.deals) { deal in
                                     NavigationLink {
                                         AdoptionDealView(dealId: deal.id)
@@ -93,7 +93,7 @@ struct AdoptionListView: View {
                             }
                         }
                         if !model.closedRequests.isEmpty {
-                            Section("История заявок") {
+                            Section(t("adoption.list.section.history", "История заявок")) {
                                 ForEach(model.closedRequests) { req in
                                     NavigationLink {
                                         AdoptionRequestView(requestId: req.id)
@@ -107,7 +107,7 @@ struct AdoptionListView: View {
                     .refreshable { await model.load() }
                 }
             }
-            .navigationTitle("Передачи питомцев")
+            .navigationTitle(t("adoption.list.title", "Передачи питомцев"))
         }
         .task { await model.load() }
     }
@@ -139,13 +139,13 @@ private struct DealRow: View {
     let deal: AdoptionDeal
     let mine: Bool
 
-    private var cadence: String {
-        if deal.isOnVacation { return "Каникулы" }
-        if deal.lastReportAt == nil { return "Ждём первый отчёт" }
+    @MainActor private var cadence: String {
+        if deal.isOnVacation { return t("adoption.deal.vacation", "Каникулы") }
+        if deal.lastReportAt == nil { return t("adoption.deal.awaitingFirstReport", "Ждём первый отчёт") }
         switch deal.daysSinceLastReport {
-        case 0: return "Сегодня"
-        case 1: return "Вчера"
-        default: return "\(deal.daysSinceLastReport) дн. назад"
+        case 0: return t("chatDetail.today", "Сегодня")
+        case 1: return t("chatDetail.yesterday", "Вчера")
+        default: return "\(deal.daysSinceLastReport) \(t("adoption.deal.daysAgo", "дн. назад"))"
         }
     }
 
@@ -164,11 +164,11 @@ private struct DealRow: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(tierColor(deal.penaltyLevel).opacity(0.15), in: Capsule())
                 }
-                Text("\(mine ? "Я усыновитель" : "Я даритель") · \(mine ? deal.giver.name : deal.receiver.name)")
+                Text("\(mine ? t("adoption.deal.role.adopter", "Я усыновитель") : t("adoption.deal.role.giver", "Я даритель")) · \(mine ? deal.giver.name : deal.receiver.name)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 6) {
                     Circle().fill(tierColor(deal.penaltyLevel)).frame(width: 8, height: 8)
-                    Text("Последний отчёт: \(cadence)").font(.caption2).foregroundStyle(.secondary)
+                    Text("\(t("adoption.deal.lastReport", "Последний отчёт")): \(cadence)").font(.caption2).foregroundStyle(.secondary)
                     Image(systemName: "film").font(.caption2).foregroundStyle(.secondary)
                     Text("\(deal.reportsCount)").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -190,7 +190,7 @@ private struct RequestRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
                 Text(req.animal.title).font(.headline).lineLimit(1)
-                Text("\(mine ? "Я усыновляю" : "Заявка от") · \(counter.name)")
+                Text("\(mine ? t("adoption.request.role.adopting", "Я усыновляю") : t("adoption.request.role.from", "Заявка от")) · \(counter.name)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()

@@ -62,10 +62,10 @@ final class SellerTeamViewModel: ObservableObject {
                 team.removeAll { $0.id == optimistic.id }
                 if !team.contains(where: { $0.id == member.id }) { team.append(member) }
             }
-            alert = ("Готово", "Сотрудник добавлен в команду.")
+            alert = (t("publicProfile.done", "Готово"), t("marketplace.team.invited", "Сотрудник добавлен в команду."))
         } catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { team = snapshot }
-            alert = ("Ошибка", zjErrorMessage(error))
+            alert = (t("common.error", "Ошибка"), zjErrorMessage(error))
         }
     }
 
@@ -78,7 +78,7 @@ final class SellerTeamViewModel: ObservableObject {
             try await MarketplaceAPI.removeTeamMember(workerId: member.id)
         } catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { team = snapshot }
-            alert = ("Не удалось удалить", zjErrorMessage(error))
+            alert = (t("marketplace.team.removeFailed", "Не удалось удалить"), zjErrorMessage(error))
         }
     }
 }
@@ -96,37 +96,37 @@ struct SellerTeamView: View {
                 listContent
             }
         }
-        .navigationTitle("Команда магазина")
+        .navigationTitle(t("marketplace.team.title", "Команда магазина"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .toolbar {
             if model.errorStatus != 403 {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text("Команда магазина").font(.headline)
-                        Text("\(model.team.count) сотрудников + владелец")
+                        Text(t("marketplace.team.title", "Команда магазина")).font(.headline)
+                        Text("\(model.team.count) \(t("marketplace.team.workersPlusOwner", "сотрудников + владелец"))")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
         }
         .task { if model.team.isEmpty { await model.load() } }
-        .alert("Удалить из команды?", isPresented: Binding(
+        .alert(t("marketplace.team.removeConfirmTitle", "Удалить из команды?"), isPresented: Binding(
             get: { pendingRemove != nil },
             set: { if !$0 { pendingRemove = nil } }
         )) {
-            Button("Отмена", role: .cancel) {}
-            Button("Удалить", role: .destructive) {
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+            Button(t("common.delete", "Удалить"), role: .destructive) {
                 if let m = pendingRemove { Task { await model.remove(m) } }
             }
         } message: {
-            Text("«\(pendingRemove?.displayName ?? "")» больше не сможет управлять магазином.")
+            Text("«\(pendingRemove?.displayName ?? "")» \(t("marketplace.team.removeConfirmMessage", "больше не сможет управлять магазином."))")
         }
         .alert(model.alert?.title ?? "", isPresented: Binding(
             get: { model.alert != nil },
             set: { if !$0 { model.alert = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
             Text(model.alert?.message ?? "")
         }
@@ -135,12 +135,12 @@ struct SellerTeamView: View {
     private var forbiddenState: some View {
         VStack(spacing: 12) {
             Image(systemName: "person.2.fill").font(.system(size: 44)).foregroundStyle(Color.mktCoral)
-            Text("Раздел только для продавцов")
+            Text(t("marketplace.team.sellersOnly", "Раздел только для продавцов"))
                 .font(.title3.weight(.heavy)).multilineTextAlignment(.center)
             NavigationLink {
                 BecomeSellerView()
             } label: {
-                Text("Стать продавцом").font(.headline).foregroundStyle(.white)
+                Text(t("marketplace.becomeSeller", "Стать продавцом")).font(.headline).foregroundStyle(.white)
                     .padding(.horizontal, 24).padding(.vertical, 12)
                     .background(Color.mktCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
@@ -163,8 +163,8 @@ struct SellerTeamView: View {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.team.filter({ !$0.isOwner }).isEmpty {
                     Text(model.meIsOwner
-                         ? "В команде пока только вы. Пригласите сотрудника выше."
-                         : "В команде пока только вы.")
+                         ? t("marketplace.team.emptyOwner", "В команде пока только вы. Пригласите сотрудника выше.")
+                         : t("marketplace.team.emptyWorker", "В команде пока только вы."))
                         .font(.subheadline).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center).padding(24)
                 } else {
@@ -182,10 +182,10 @@ struct SellerTeamView: View {
 
     private var inviteForm: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("ПРИГЛАСИТЬ СОТРУДНИКА")
+            Text(t("marketplace.team.inviteHeader", "ПРИГЛАСИТЬ СОТРУДНИКА"))
                 .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                TextField("email сотрудника", text: $model.email)
+                TextField(t("marketplace.team.emailPlaceholder", "email сотрудника"), text: $model.email)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -195,7 +195,7 @@ struct SellerTeamView: View {
                 } label: {
                     Group {
                         if model.inviting { ProgressView().tint(.white) }
-                        else { Text("Пригласить").font(.subheadline.weight(.bold)) }
+                        else { Text(t("marketplace.team.invite", "Пригласить")).font(.subheadline.weight(.bold)) }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .foregroundStyle(.white)
@@ -205,7 +205,7 @@ struct SellerTeamView: View {
                 }
                 .disabled(model.inviting || model.email.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            Text("Пользователь должен быть зарегистрирован на Zoojoy.")
+            Text(t("marketplace.team.mustBeRegistered", "Пользователь должен быть зарегистрирован на Zoojoy."))
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(16)
@@ -225,9 +225,9 @@ struct SellerTeamView: View {
                 .frame(width: 40, height: 40)
                 .background(Color.mktCoral.opacity(0.2), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(seller.storeName) — владелец")
+                Text("\(seller.storeName) \(t("marketplace.team.ownerSuffix", "— владелец"))")
                     .font(.subheadline.weight(.heavy))
-                Text("Полный доступ ко всему").font(.caption).foregroundStyle(.secondary)
+                Text(t("marketplace.team.fullAccess", "Полный доступ ко всему")).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
         }

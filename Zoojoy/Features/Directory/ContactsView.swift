@@ -101,7 +101,7 @@ struct ContactsView: View {
                 searchAndAdd
                 content
             }
-            .navigationTitle("Контакты")
+            .navigationTitle(t("contacts.title", "Контакты"))
             .navigationBarTitleDisplayMode(.large)
             .dismissKeyboardOnTap()
             .inAppBrowser(url: $helpURL)
@@ -116,7 +116,7 @@ struct ContactsView: View {
             )) { conversationId in
                 ConversationView(conversationId: conversationId)
             }
-            .alert("Не удалось", isPresented: Binding(
+            .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
                 get: { model.actionError != nil },
                 set: { if !$0 { model.actionError = nil } }
             )) {
@@ -132,7 +132,7 @@ struct ContactsView: View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(Color.dirWarm)
-                TextField("Поиск по имени или @username", text: $model.query)
+                TextField(t("contacts.searchPlaceholder", "Поиск по имени или @username"), text: $model.query)
                     .font(.system(size: 14))
                     .autocorrectionDisabled()
                 if !model.query.isEmpty {
@@ -154,7 +154,7 @@ struct ContactsView: View {
                         Image(systemName: "person.badge.plus").font(.system(size: 14)).foregroundStyle(.white)
                     }
                     .frame(width: 28, height: 28)
-                    Text("Добавить контакт").font(.system(size: 14, weight: .heavy)).foregroundStyle(.white)
+                    Text(t("contacts.addContact", "Добавить контакт")).font(.system(size: 14, weight: .heavy)).foregroundStyle(.white)
                     Spacer()
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -188,7 +188,7 @@ struct ContactsView: View {
                         Button(role: .destructive) {
                             Task { await model.remove(contact) }
                         } label: {
-                            Label("Удалить", systemImage: "trash")
+                            Label(t("common.delete", "Удалить"), systemImage: "trash")
                         }
                     }
                 }
@@ -204,8 +204,8 @@ struct ContactsView: View {
             Spacer()
             DirEmptyState(
                 icon: "person.2",
-                title: "Войдите в аккаунт",
-                subtitle: "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
+                title: t("contacts.signedOutTitle", "Войдите в аккаунт"),
+                subtitle: t("contacts.savePeopleSubtitle", "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы.")
             )
             communityLink
             Spacer()
@@ -217,10 +217,10 @@ struct ContactsView: View {
             Spacer()
             DirEmptyState(
                 icon: "person.2",
-                title: model.query.isEmpty ? "Здесь пока пусто" : "Ничего не найдено",
+                title: model.query.isEmpty ? t("contacts.emptyTitle", "Здесь пока пусто") : t("catalog.nothingFound", "Ничего не найдено"),
                 subtitle: model.query.isEmpty
-                    ? "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы."
-                    : "Попробуйте другой запрос."
+                    ? t("contacts.savePeopleSubtitle", "Сохраняйте людей, чтобы быстрее писать и приглашать в группы / каналы.")
+                    : t("contacts.tryAnotherQuery", "Попробуйте другой запрос.")
             )
             communityLink
             Spacer()
@@ -233,7 +233,7 @@ struct ContactsView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "globe").font(.system(size: 13))
-                Text("Найти людей и организации").font(.system(size: 13, weight: .heavy))
+                Text(t("contacts.findPeopleAndOrgs", "Найти людей и организации")).font(.system(size: 13, weight: .heavy))
             }
             .foregroundStyle(Color.dirCoral)
             .padding(.horizontal, 14).padding(.vertical, 9)

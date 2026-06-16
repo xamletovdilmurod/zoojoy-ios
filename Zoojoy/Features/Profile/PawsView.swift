@@ -36,13 +36,15 @@ final class PawsViewModel: ObservableObject {
 struct PawsView: View {
     @StateObject private var model = PawsViewModel()
 
-    private let earnGuide: [(delta: String, label: String)] = [
-        ("+10", "Публикация объявления"),
-        ("+50", "Успешное пристройство"),
-        ("+30", "Завершённая волонтёрская миссия"),
-        ("+25", "Приглашённый друг"),
-        ("+15", "Помощь приюту"),
-    ]
+    private var earnGuide: [(delta: String, label: String)] {
+        [
+            ("+10", t("paws.earn.listing", "Публикация объявления")),
+            ("+50", t("paws.earn.adoption", "Успешное пристройство")),
+            ("+30", t("paws.earn.mission", "Завершённая волонтёрская миссия")),
+            ("+25", t("paws.earn.invite", "Приглашённый друг")),
+            ("+15", t("paws.earn.shelter", "Помощь приюту")),
+        ]
+    }
 
     var body: some View {
         ScrollView {
@@ -61,7 +63,7 @@ struct PawsView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Мои лапки")
+        .navigationTitle(t("paws.title", "Мои лапки"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .refreshable { await model.load() }
@@ -69,14 +71,14 @@ struct PawsView: View {
 
     private var balanceCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("БАЛАНС").font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.white.opacity(0.85))
+            Text(t("paws.balance", "БАЛАНС")).font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.white.opacity(0.85))
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("\(model.me?.balance ?? 0)")
                     .font(.system(size: 52, weight: .black))
                     .foregroundStyle(.white)
                 Text("🐾").font(.title)
             }
-            Text("Всего заработано: \(model.me?.lifetimeEarned ?? 0)")
+            Text("\(t("paws.lifetimeEarned", "Всего заработано")): \(model.me?.lifetimeEarned ?? 0)")
                 .font(.caption).foregroundStyle(.white.opacity(0.85))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -94,7 +96,7 @@ struct PawsView: View {
                 .frame(width: 56, height: 56)
                 .overlay(Image(systemName: "rosette").font(.title).foregroundStyle(.white))
             VStack(alignment: .leading, spacing: 2) {
-                Text("УРОВЕНЬ").font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.white.opacity(0.85))
+                Text(t("volunteer.levelLabel", "УРОВЕНЬ")).font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.white.opacity(0.85))
                 Text(tier.label).font(.title2.weight(.black)).foregroundStyle(.white)
             }
             Spacer()
@@ -118,7 +120,7 @@ struct PawsView: View {
 
     private var earnSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("КАК ЗАРАБАТЫВАТЬ").font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.secondary)
+            Text(t("paws.howToEarn", "КАК ЗАРАБАТЫВАТЬ")).font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.secondary)
             VStack(spacing: 0) {
                 ForEach(earnGuide, id: \.label) { row in
                     HStack {
@@ -137,9 +139,9 @@ struct PawsView: View {
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("ИСТОРИЯ").font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.secondary)
+            Text(t("paws.history", "ИСТОРИЯ")).font(.caption.weight(.black)).tracking(1.4).foregroundStyle(.secondary)
             if model.history.isEmpty {
-                Text("Пока пусто. Опубликуйте объявление, помогите приюту или возьмите миссию — лапки появятся здесь.")
+                Text(t("paws.empty", "Пока пусто. Опубликуйте объявление, помогите приюту или возьмите миссию — лапки появятся здесь."))
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
@@ -152,7 +154,7 @@ struct PawsView: View {
                 .background(Color(.secondarySystemGroupedBackground),
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 if model.history.count < model.total {
-                    Text("Показано \(model.history.count) из \(model.total)")
+                    Text("\(t("paws.shown", "Показано")) \(model.history.count) \(t("common.outOf", "из")) \(model.total)")
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }

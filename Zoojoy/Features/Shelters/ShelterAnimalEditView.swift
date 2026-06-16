@@ -49,7 +49,7 @@ final class ShelterAnimalEditViewModel: ObservableObject {
     func save() async {
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
-            error = "Введите имя / заголовок."
+            error = t("shelters.edit.titleRequired", "Введите имя / заголовок.")
             return
         }
         saving = true
@@ -58,7 +58,7 @@ final class ShelterAnimalEditViewModel: ObservableObject {
         do {
             if isNew {
                 guard !images.isEmpty else {
-                    error = "Добавьте хотя бы одну фотографию питомца — без фото карточка не будет опубликована."
+                    error = t("shelters.edit.photoRequired", "Добавьте хотя бы одну фотографию питомца — без фото карточка не будет опубликована.")
                     return
                 }
                 _ = try await AnimalsAPI.createAnimal(.init(
@@ -84,7 +84,7 @@ final class ShelterAnimalEditViewModel: ObservableObject {
 
     func deleteImage(_ image: AnimalDetail.AnimalImage) async {
         guard let slug, existingImages.count > 1 else {
-            if existingImages.count <= 1 { error = "Нужно хотя бы одно фото." }
+            if existingImages.count <= 1 { error = t("shelters.edit.oneePhotoMin", "Нужно хотя бы одно фото.") }
             return
         }
         do {
@@ -123,36 +123,43 @@ struct ShelterAnimalEditView: View {
         _model = StateObject(wrappedValue: ShelterAnimalEditViewModel(slug: slug))
     }
 
-    private let speciesOptions = [("dog", "Собака"), ("cat", "Кошка"), ("other", "Другое")]
-    private let genderOptions = [("male", "Мальчик"), ("female", "Девочка")]
+    private var speciesOptions: [(String, String)] {
+        [("dog", t("create.dog", "Собака")),
+         ("cat", t("create.cat", "Кошка")),
+         ("other", t("create.otherSpecies", "Другое"))]
+    }
+    private var genderOptions: [(String, String)] {
+        [("male", t("create.male", "Мальчик")),
+         ("female", t("create.female", "Девочка"))]
+    }
 
     var body: some View {
         Form {
             photoSection
 
             Section {
-                TextField("Имя / заголовок", text: $model.title)
-                Picker("Вид", selection: $model.species) {
+                TextField(t("shelters.edit.titleField", "Имя / заголовок"), text: $model.title)
+                Picker(t("create.speciesLabel", "Вид"), selection: $model.species) {
                     ForEach(speciesOptions, id: \.0) { Text($0.1).tag($0.0) }
                 }
-                TextField("Порода", text: $model.breed)
-                TextField("Возраст (мес.)", text: $model.ageText)
+                TextField(t("create.breed", "Порода"), text: $model.breed)
+                TextField(t("shelters.edit.ageMonths", "Возраст (мес.)"), text: $model.ageText)
                     .keyboardType(.numberPad)
-                Picker("Пол", selection: $model.gender) {
+                Picker(t("create.genderLabel", "Пол"), selection: $model.gender) {
                     ForEach(genderOptions, id: \.0) { Text($0.1).tag($0.0) }
                 }
             }
 
-            Section("Описание") {
+            Section(t("volunteer.descLabel", "Описание")) {
                 TextEditor(text: $model.descriptionText)
                     .frame(minHeight: 120)
             }
 
             if !model.isNew {
-                Section("Статус") {
-                    Picker("Статус", selection: $model.status) {
-                        Text("Активно").tag("active")
-                        Text("Архив").tag("closed")
+                Section(t("shelters.edit.statusLabel", "Статус")) {
+                    Picker(t("shelters.edit.statusLabel", "Статус"), selection: $model.status) {
+                        Text(t("shelters.edit.statusActive", "Активно")).tag("active")
+                        Text(t("catalog.archive", "Архив")).tag("closed")
                     }
                     .pickerStyle(.segmented)
                 }
@@ -164,7 +171,7 @@ struct ShelterAnimalEditView: View {
                 } label: {
                     HStack {
                         if model.saving { ProgressView() }
-                        Text(model.isNew ? "Создать" : "Сохранить")
+                        Text(model.isNew ? t("shelters.edit.create", "Создать") : t("common.save", "Сохранить"))
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -178,7 +185,7 @@ struct ShelterAnimalEditView: View {
                     } label: {
                         HStack {
                             if model.deleting { ProgressView() }
-                            Label("Удалить карточку", systemImage: "trash")
+                            Label(t("shelters.edit.deleteCard", "Удалить карточку"), systemImage: "trash")
                         }
                     }
                     .disabled(model.deleting)
@@ -186,28 +193,28 @@ struct ShelterAnimalEditView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle(model.isNew ? "Новый питомец" : "Редактировать")
+        .navigationTitle(model.isNew ? t("shelters.edit.newPet", "Новый питомец") : t("common.edit", "Редактировать"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .task { if !model.isNew && model.existingImages.isEmpty { await model.load() } }
         .onChange(of: model.done) { _, done in if done { dismiss() } }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
             Text(model.error ?? "")
         }
-        .confirmationDialog("Удалить карточку?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) { Task { await model.deleteAnimal() } }
-            Button("Отмена", role: .cancel) {}
+        .confirmationDialog(t("shelters.edit.deleteCardConfirm", "Удалить карточку?"), isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(t("common.delete", "Удалить"), role: .destructive) { Task { await model.deleteAnimal() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Питомец будет удалён из каталога. Это действие нельзя отменить.")
+            Text(t("shelters.edit.deleteCardMessage", "Питомец будет удалён из каталога. Это действие нельзя отменить."))
         }
     }
 
     private var photoSection: some View {
-        Section("Фото (\(model.imageCount)/5)") {
+        Section(t("shelters.edit.photoCount", "Фото") + " (\(model.imageCount)/5)") {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(Array(model.existingImages.enumerated()), id: \.element.id) { idx, image in
@@ -216,7 +223,7 @@ struct ShelterAnimalEditView: View {
                                 .frame(width: 80, height: 80)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             if image.isPrimary {
-                                Text("ГЛАВНОЕ")
+                                Text(t("create.primaryBadge", "ГЛАВНОЕ"))
                                     .font(.system(size: 8, weight: .bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 4).padding(.vertical, 2)
@@ -238,7 +245,7 @@ struct ShelterAnimalEditView: View {
                                      matching: .images) {
                             VStack(spacing: 4) {
                                 Image(systemName: "plus")
-                                Text("Добавить").font(.caption2)
+                                Text(t("create.addPhoto", "Добавить")).font(.caption2)
                             }
                             .frame(width: 80, height: 80)
                             .foregroundStyle(.tint)
@@ -250,7 +257,7 @@ struct ShelterAnimalEditView: View {
                 .padding(.vertical, 4)
             }
             if !model.newPickerItems.isEmpty {
-                Text("Выбрано новых: \(model.newPickerItems.count)")
+                Text(t("shelters.edit.newSelected", "Выбрано новых:") + " \(model.newPickerItems.count)")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

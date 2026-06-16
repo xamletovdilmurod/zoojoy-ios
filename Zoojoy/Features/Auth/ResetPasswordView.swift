@@ -26,9 +26,9 @@ struct ResetPasswordView: View {
             if done {
                 AuthResultCard(
                     success: true,
-                    title: "Пароль обновлён",
-                    message: "Теперь войди с новым паролем.",
-                    ctaTitle: "Войти",
+                    title: t("auth.resetPassword.doneTitle", "Пароль обновлён"),
+                    message: t("auth.resetPassword.doneMessage", "Теперь войди с новым паролем."),
+                    ctaTitle: t("auth.signIn", "Войти"),
                     action: onDone
                 )
             } else {
@@ -43,19 +43,19 @@ struct ResetPasswordView: View {
         VStack(spacing: 0) {
             Spacer()
             AuthIconHero(icon: "lock.rotation", size: 80).padding(.bottom, 24)
-            Text("Новый пароль")
+            Text(t("auth.resetPassword.title", "Новый пароль"))
                 .font(.system(size: 28, weight: .black))
-            Text("Придумай новый пароль для входа")
+            Text(t("auth.resetPassword.subtitle", "Придумай новый пароль для входа"))
                 .font(.system(size: 15)).foregroundStyle(AuthPalette.warm)
                 .multilineTextAlignment(.center)
                 .padding(.top, 8).padding(.bottom, 32)
 
             VStack(alignment: .leading, spacing: 6) {
-                AuthFieldLabel(text: "Пароль")
+                AuthFieldLabel(text: t("auth.password", "Пароль"))
                 AuthInputRow(icon: "lock", trailing: AnyView(eyeToggle)) {
                     Group {
-                        if showPassword { TextField("Минимум 8 символов", text: $password) }
-                        else { SecureField("Минимум 8 символов", text: $password) }
+                        if showPassword { TextField(t("auth.resetPassword.passwordPlaceholder", "Минимум 8 символов"), text: $password) }
+                        else { SecureField(t("auth.resetPassword.passwordPlaceholder", "Минимум 8 символов"), text: $password) }
                     }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -65,11 +65,11 @@ struct ResetPasswordView: View {
             .padding(.bottom, 14)
 
             VStack(alignment: .leading, spacing: 6) {
-                AuthFieldLabel(text: "Повторите пароль")
+                AuthFieldLabel(text: t("auth.resetPassword.repeatLabel", "Повторите пароль"))
                 AuthInputRow(icon: passwordsMatch ? "checkmark.circle.fill" : "checkmark.circle") {
                     Group {
-                        if showPassword { TextField("Ещё раз", text: $password2) }
-                        else { SecureField("Ещё раз", text: $password2) }
+                        if showPassword { TextField(t("auth.resetPassword.repeatPlaceholder", "Ещё раз"), text: $password2) }
+                        else { SecureField(t("auth.resetPassword.repeatPlaceholder", "Ещё раз"), text: $password2) }
                     }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -84,7 +84,7 @@ struct ResetPasswordView: View {
             }
 
             AuthPrimaryButton(
-                title: "Сохранить пароль",
+                title: t("auth.resetPassword.submit", "Сохранить пароль"),
                 icon: nil,
                 busy: busy,
                 disabled: password.count < 1 || !passwordsMatch,

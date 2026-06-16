@@ -71,14 +71,14 @@ struct DirectoryCategoryView: View {
     private var filters: some View {
         VStack(spacing: 8) {
             if !model.entries.isEmpty {
-                Text("\(model.entries.count) \(pluralRu(model.entries.count, "запись", "записи", "записей"))")
+                Text("\(model.entries.count) \(pluralRu(model.entries.count, t("directory.entryOne", "запись"), t("directory.entryFew", "записи"), t("directory.entryMany", "записей")))")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(Color.dirWarm)
-                TextField("Поиск по имени", text: $model.q)
+                TextField(t("directory.searchByName", "Поиск по имени"), text: $model.q)
                     .font(.system(size: 14))
                     .autocorrectionDisabled()
                     .onChange(of: model.q) { _, _ in model.reloadDebounced() }
@@ -92,7 +92,7 @@ struct DirectoryCategoryView: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
 
-            TextField("Город (необязательно)", text: $model.city)
+            TextField(t("directory.cityOptional", "Город (необязательно)"), text: $model.city)
                 .font(.system(size: 14))
                 .autocorrectionDisabled()
                 .onChange(of: model.city) { _, _ in model.reloadDebounced() }
@@ -118,7 +118,7 @@ struct DirectoryCategoryView: View {
         } else if model.entries.isEmpty {
             VStack {
                 Spacer()
-                Text("По выбранным фильтрам ничего не найдено.")
+                Text(t("directory.noResults", "По выбранным фильтрам ничего не найдено."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

@@ -15,15 +15,6 @@ final class ShelterAnimalsViewModel: ObservableObject {
     enum StatusFilter: String, CaseIterable, Identifiable {
         case all, active, moderated, reserved, closed
         var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .all: return "Все"
-            case .active: return "Активные"
-            case .moderated: return "На модерации"
-            case .reserved: return "Резерв"
-            case .closed: return "Закрыто"
-            }
-        }
     }
 
     var filtered: [Animal] {
@@ -86,13 +77,23 @@ final class ShelterAnimalsViewModel: ObservableObject {
 struct ShelterAnimalsView: View {
     @StateObject private var model = ShelterAnimalsViewModel()
 
-    static func statusLabel(_ status: String) -> String {
+    @MainActor private func filterLabel(_ f: ShelterAnimalsViewModel.StatusFilter) -> String {
+        switch f {
+        case .all: return t("catalog.all", "Все")
+        case .active: return t("shelters.filter.active", "Активные")
+        case .moderated: return t("shelters.filter.moderated", "На модерации")
+        case .reserved: return t("shelters.filter.reserved", "Резерв")
+        case .closed: return t("shelters.filter.closed", "Закрыто")
+        }
+    }
+
+    @MainActor private func statusLabel(_ status: String) -> String {
         switch status {
-        case "active": return "Активен"
-        case "moderated": return "Модерация"
-        case "reserved": return "Резерв"
-        case "closed": return "Архив"
-        case "draft": return "Черновик"
+        case "active": return t("shelters.status.active", "Активен")
+        case "moderated": return t("profile.moderation", "Модерация")
+        case "reserved": return t("shelters.filter.reserved", "Резерв")
+        case "closed": return t("catalog.archive", "Архив")
+        case "draft": return t("shelters.status.draft", "Черновик")
         default: return status
         }
     }
@@ -116,13 +117,13 @@ struct ShelterAnimalsView: View {
                 listContent
             }
         }
-        .navigationTitle("Питомцы")
+        .navigationTitle(t("shelters.animals.title", "Питомцы"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $model.query, prompt: "Поиск по имени, породе…")
+        .searchable(text: $model.query, prompt: t("shelters.animals.searchPrompt", "Поиск по имени, породе…"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if model.selecting {
-                    Button("Готово") {
+                    Button(t("publicProfile.done", "Готово")) {
                         model.selecting = false
                         model.selection.removeAll()
                     }
@@ -130,7 +131,7 @@ struct ShelterAnimalsView: View {
                     NavigationLink {
                         ShelterAnimalEditView(slug: nil)
                     } label: {
-                        Label("Добавить", systemImage: "plus")
+                        Label(t("create.addPhoto", "Добавить"), systemImage: "plus")
                     }
                 }
             }
@@ -141,10 +142,10 @@ struct ShelterAnimalsView: View {
             }
         }
         .task { if model.animals.isEmpty { await model.load() } }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 
     private var listContent: some View {
@@ -155,11 +156,13 @@ struct ShelterAnimalsView: View {
 
             if model.filtered.isEmpty {
                 ContentUnavailableView(
-                    model.query.isEmpty && model.filter == .all ? "Пока нет питомцев" : "Ничего не найдено",
+                    model.query.isEmpty && model.filter == .all
+                        ? t("shelters.animals.empty.title", "Пока нет питомцев")
+                        : t("catalog.nothingFound", "Ничего не найдено"),
                     systemImage: "pawprint",
                     description: Text(model.query.isEmpty && model.filter == .all
-                        ? "Опубликуйте первого, и он появится в каталоге Zoojoy."
-                        : "Попробуйте другой запрос или фильтр."))
+                        ? t("shelters.animals.empty.message", "Опубликуйте первого, и он появится в каталоге Zoojoy.")
+                        : t("shelters.animals.noMatch", "Попробуйте другой запрос или фильтр.")))
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(model.filtered) { animal in
@@ -178,7 +181,7 @@ struct ShelterAnimalsView: View {
                     Button {
                         withAnimation(.easeInOut(duration: 0.25)) { model.filter = f }
                     } label: {
-                        Text(f.label)
+                        Text(filterLabel(f))
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(model.filter == f ? Color.accentColor : Color(.secondarySystemBackground),
@@ -206,7 +209,7 @@ struct ShelterAnimalsView: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            ShelterStatusPill(text: Self.statusLabel(animal.status), color: Self.statusColor(animal.status))
+            ShelterStatusPill(text: statusLabel(animal.status), color: Self.statusColor(animal.status))
         }
 
         if model.selecting {
@@ -223,7 +226,7 @@ struct ShelterAnimalsView: View {
                     model.selecting = true
                     model.selection.insert(animal.id)
                 } label: {
-                    Label("Выбрать", systemImage: "checkmark.circle")
+                    Label(t("shelters.animals.select", "Выбрать"), systemImage: "checkmark.circle")
                 }
                 .tint(.indigo)
             }
@@ -232,10 +235,10 @@ struct ShelterAnimalsView: View {
 
     private var bulkBar: some View {
         HStack(spacing: 12) {
-            bulkButton("Опубликовать", "arrow.up.circle", .publish, .green)
-            bulkButton("Снять", "eye.slash", .unpublish, .secondary)
-            bulkButton("Архив", "archivebox", .archive, .secondary)
-            bulkButton("Удалить", "trash", .delete, .red)
+            bulkButton(t("volunteer.publish", "Опубликовать"), "arrow.up.circle", .publish, .green)
+            bulkButton(t("shelters.animals.unpublish", "Снять"), "eye.slash", .unpublish, .secondary)
+            bulkButton(t("catalog.archive", "Архив"), "archivebox", .archive, .secondary)
+            bulkButton(t("common.delete", "Удалить"), "trash", .delete, .red)
         }
         .padding()
         .background(.regularMaterial)

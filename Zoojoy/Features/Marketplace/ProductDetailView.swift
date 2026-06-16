@@ -72,7 +72,7 @@ struct ProductDetailView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: model.detail == nil)
         .animation(.easeInOut(duration: 0.25), value: model.loading)
-        .navigationTitle("Товар")
+        .navigationTitle(t("marketplace.product.title", "Товар"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.detail == nil { await model.load() } }
         .fullScreenCover(item: Binding(
@@ -83,7 +83,7 @@ struct ProductDetailView: View {
                 MktImageLightbox(images: d.gallery, start: start.index) { lightboxIndex = nil }
             }
         }
-        .alert("Не удалось открыть чат", isPresented: Binding(
+        .alert(t("marketplace.product.chatOpenFailed", "Не удалось открыть чат"), isPresented: Binding(
             get: { model.chatError != nil },
             set: { if !$0 { model.chatError = nil } }
         )) {
@@ -112,11 +112,11 @@ struct ProductDetailView: View {
                         Text(mktPrice(d.priceUzs))
                             .font(.largeTitle.weight(.black))
                             .foregroundStyle(Color.mktCoral)
-                        Text("сум").font(.title3).foregroundStyle(Color.mktCoral)
+                        Text(t("marketplace.product.currencySum", "сум")).font(.title3).foregroundStyle(Color.mktCoral)
                     }
 
                     if !d.inStock {
-                        Text("Нет в наличии. Можно написать продавцу — сообщит, когда появится.")
+                        Text(t("marketplace.product.outOfStock", "Нет в наличии. Можно написать продавцу — сообщит, когда появится."))
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(Color.red)
                             .padding(12)
@@ -196,7 +196,7 @@ struct ProductDetailView: View {
                         Text(seller.storeName).font(.headline)
                         if seller.isVerified { MktVerifiedTick(size: 14) }
                     }
-                    Text("\(seller.city) · \(seller.productsCount) товаров")
+                    Text("\(seller.city) · \(seller.productsCount) \(t("marketplace.product.productsCountWord", "товаров"))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -219,7 +219,7 @@ struct ProductDetailView: View {
             Button {
                 Task { await model.startChat() }
             } label: {
-                Label("Написать продавцу", systemImage: "bubble.left.fill")
+                Label(t("marketplace.product.messageSeller", "Написать продавцу"), systemImage: "bubble.left.fill")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
@@ -230,7 +230,7 @@ struct ProductDetailView: View {
             NavigationLink {
                 LoginView()
             } label: {
-                Label("Войдите, чтобы написать продавцу", systemImage: "person.crop.circle")
+                Label(t("marketplace.product.loginToMessageSeller", "Войдите, чтобы написать продавцу"), systemImage: "person.crop.circle")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)

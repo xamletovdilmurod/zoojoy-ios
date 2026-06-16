@@ -26,15 +26,15 @@ struct VerifyEmailView: View {
             if let error {
                 AuthResultCard(
                     success: false,
-                    title: "Не удалось подтвердить",
+                    title: t("auth.verify.failedTitle", "Не удалось подтвердить"),
                     message: error,
-                    ctaTitle: "Войти",
+                    ctaTitle: t("auth.signIn", "Войти"),
                     action: onFailLogin
                 )
             } else {
                 VStack(spacing: 12) {
                     AuthBouncingCat(size: 120)
-                    Text("Подтверждаем email…")
+                    Text(t("auth.verify.inProgress", "Подтверждаем email…"))
                         .font(.system(size: 15, weight: .bold))
                 }
             }
@@ -47,9 +47,10 @@ struct VerifyEmailView: View {
         }
     }
 
+    @MainActor
     private func verify() async {
         guard let uidb64, let token, !uidb64.isEmpty, !token.isEmpty else {
-            error = "Ссылка повреждена"; return
+            error = t("auth.verify.brokenLink", "Ссылка повреждена"); return
         }
         do {
             let res = try await AuthExtraAPI.verifyEmail(uidb64: uidb64, token: token)

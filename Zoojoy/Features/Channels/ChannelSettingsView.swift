@@ -40,7 +40,7 @@ final class ChannelSettingsViewModel: ObservableObject {
             if let refreshed = try? await ChannelsAPI.fetchChannel(slug: slug) {
                 channel = refreshed
             }
-            info = "Группа обсуждения создана."
+            info = t("channelSettings.groupCreated", "Группа обсуждения создана.")
         } catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { channel = snapshot }
             self.error = zjErrorMessage(error)
@@ -73,33 +73,33 @@ struct ChannelSettingsView: View {
             } else if let error = model.error, model.channel == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let channel = model.channel, !channel.canPost {
-                ContentUnavailableView("Нет доступа",
+                ContentUnavailableView(t("channelSettings.noAccess", "Нет доступа"),
                                        systemImage: "lock.fill",
-                                       description: Text("Доступно только владельцу канала или модератору."))
+                                       description: Text(t("channelSettings.noAccessDesc", "Доступно только владельцу канала или модератору.")))
             } else if let channel = model.channel {
                 content(channel: channel)
             }
         }
-        .navigationTitle("Настройки канала")
+        .navigationTitle(t("channelSettings.title", "Настройки канала"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.channel == nil { await model.load() } }
-        .confirmationDialog("Создать обсуждение?",
+        .confirmationDialog(t("channelSettings.createDiscussionTitle", "Создать обсуждение?"),
                             isPresented: $confirmCreateGroup, titleVisibility: .visible) {
-            Button("Создать") { Task { await model.createDiscussionGroup() } }
-            Button("Отмена", role: .cancel) {}
+            Button(t("channelSettings.create", "Создать")) { Task { await model.createDiscussionGroup() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Будет создан групповой чат, в котором подписчики смогут обсуждать посты канала.")
+            Text(t("channelSettings.createDiscussionMessage", "Будет создан групповой чат, в котором подписчики смогут обсуждать посты канала."))
         }
-        .alert("Готово", isPresented: Binding(
+        .alert(t("publicProfile.done", "Готово"), isPresented: Binding(
             get: { model.info != nil }, set: { if !$0 { model.info = nil } }
         )) {
-            Button("ОК", role: .cancel) { model.info = nil }
+            Button(t("common.ok", "ОК"), role: .cancel) { model.info = nil }
         } message: { Text(model.info ?? "") }
-        .alert("Не удалось", isPresented: Binding(
+        .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
             get: { model.error != nil && model.channel != nil },
             set: { if !$0 { model.error = nil } }
         )) {
-            Button("ОК", role: .cancel) { model.error = nil }
+            Button(t("common.ok", "ОК"), role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
 
@@ -110,7 +110,7 @@ struct ChannelSettingsView: View {
                 NavigationLink {
                     EditChannelView(slug: slug)
                 } label: {
-                    Label("Редактировать канал", systemImage: "pencil")
+                    Label(t("channelSettings.editChannel", "Редактировать канал"), systemImage: "pencil")
                 }
 
                 NavigationLink {
@@ -118,7 +118,7 @@ struct ChannelSettingsView: View {
                 } label: {
                     Label {
                         HStack {
-                            Text("Подписчики")
+                            Text(t("channelSettings.subscribers", "Подписчики"))
                             Spacer()
                             Text("\(channel.subscribersCount)").foregroundStyle(.secondary)
                         }
@@ -131,24 +131,24 @@ struct ChannelSettingsView: View {
                     NavigationLink {
                         ConversationView(conversationId: groupId)
                     } label: {
-                        Label("Открыть обсуждение", systemImage: "bubble.left.and.bubble.right.fill")
+                        Label(t("channelSettings.openDiscussion", "Открыть обсуждение"), systemImage: "bubble.left.and.bubble.right.fill")
                     }
                 } else if channel.discussionGroup != nil {
                     HStack {
                         ProgressView()
-                        Text("Создание…").foregroundStyle(.secondary)
+                        Text(t("channelSettings.creating", "Создание…")).foregroundStyle(.secondary)
                     }
                 } else {
                     Button {
                         confirmCreateGroup = true
                     } label: {
-                        Label("Создать группу обсуждения", systemImage: "bubble.left.and.bubble.right")
+                        Label(t("channelSettings.createDiscussionGroup", "Создать группу обсуждения"), systemImage: "bubble.left.and.bubble.right")
                     }
                 }
             }
 
             Section {
-                Text("Полные настройки (модераторы, удаление, расширенные права) доступны на сайте Zoojoy в админ-панели.")
+                Text(t("channelSettings.fullSettingsHint", "Полные настройки (модераторы, удаление, расширенные права) доступны на сайте Zoojoy в админ-панели."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -34,16 +34,16 @@ struct AdminSupportListView: View {
             } else if let error = model.error, model.threads.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.threads.isEmpty {
-                AdmEmpty(title: "Нет обращений", systemImage: "lifepreserver")
+                AdmEmpty(title: t("admin.support.empty", "Нет обращений"), systemImage: "lifepreserver")
             } else {
                 List {
                     if !model.open.isEmpty {
-                        Section("Открытые") {
+                        Section(t("admin.support.openSection", "Открытые")) {
                             ForEach(model.open) { thread in row(thread) }
                         }
                     }
                     if !model.resolved.isEmpty {
-                        Section("Закрытые") {
+                        Section(t("admin.support.resolvedSection", "Закрытые")) {
                             ForEach(model.resolved) { thread in row(thread) }
                         }
                     }
@@ -52,7 +52,7 @@ struct AdminSupportListView: View {
                 .refreshable { await model.load() }
             }
         }
-        .navigationTitle("Поддержка")
+        .navigationTitle(t("profile.supportLabel", "Поддержка"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await model.load()
@@ -75,7 +75,7 @@ struct AdminSupportListView: View {
                         Text(thread.user.name).font(.subheadline.bold()).lineLimit(1)
                         Spacer()
                         if thread.isResolved {
-                            AdmStatusPill(text: "ЗАКРЫТ", color: .green)
+                            AdmStatusPill(text: t("admin.support.resolvedPill", "ЗАКРЫТ"), color: .green)
                         } else if thread.unreadCount > 0 {
                             Text("\(thread.unreadCount)")
                                 .font(.caption2.bold()).foregroundStyle(.white)
@@ -180,7 +180,7 @@ struct AdminSupportThreadView: View {
 
                 if !model.isResolved {
                     HStack(alignment: .bottom, spacing: 8) {
-                        TextField("Ответить пользователю…", text: $model.draft, axis: .vertical)
+                        TextField(t("admin.support.replyPlaceholder", "Ответить пользователю…"), text: $model.draft, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
                             .lineLimit(1...5)
                         Button {
@@ -201,18 +201,18 @@ struct AdminSupportThreadView: View {
             }
         }
         .dismissKeyboardOnTap()
-        .navigationTitle(model.detail?.thread.user.name ?? "Обращение")
+        .navigationTitle(model.detail?.thread.user.name ?? t("admin.support.threadTitle", "Обращение"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !model.isResolved && model.detail != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Закрыть") { confirmResolve = true }
+                    Button(t("admin.support.close", "Закрыть")) { confirmResolve = true }
                 }
             }
         }
-        .confirmationDialog("Закрыть тикет?", isPresented: $confirmResolve, titleVisibility: .visible) {
-            Button("Закрыть", role: .destructive) { Task { await model.resolve() } }
-        } message: { Text("Пользователь сможет написать снова, и тикет откроется.") }
+        .confirmationDialog(t("admin.support.closeTicketConfirm", "Закрыть тикет?"), isPresented: $confirmResolve, titleVisibility: .visible) {
+            Button(t("admin.support.close", "Закрыть"), role: .destructive) { Task { await model.resolve() } }
+        } message: { Text(t("admin.support.closeTicketMessage", "Пользователь сможет написать снова, и тикет откроется.")) }
         .task {
             await model.load()
             while !Task.isCancelled {
@@ -271,7 +271,7 @@ private struct AdmSupportBubble: View {
             if mine { Spacer(minLength: 40) }
             VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
                 if !mine {
-                    Text(msg.sender.isStaff == true ? "👮 Поддержка" : msg.sender.name)
+                    Text(msg.sender.isStaff == true ? t("admin.support.staffName", "👮 Поддержка") : msg.sender.name)
                         .font(.caption2.bold()).foregroundStyle(.pink)
                 }
                 Text(msg.text)

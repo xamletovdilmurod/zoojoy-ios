@@ -71,13 +71,13 @@ final class LostPetReportViewModel: NSObject, ObservableObject, CLLocationManage
         )
         busy = true
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            doneMessage = "Уведомляем пользователей Zoojoy в вашем городе…"
+            doneMessage = t("lostPets.report.notifying", "Уведомляем пользователей Zoojoy в вашем городе…")
         }
         do {
             let r = try await AnimalsAPI.reportLostPet(slug: slug, input)
             busy = false
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                doneMessage = "Уведомлено \(r.notifiedCount) \(pluralRu(r.notifiedCount, "человек", "человека", "человек")) в вашем городе."
+                doneMessage = "\(t("lostPets.report.notifiedPrefix", "Уведомлено")) \(r.notifiedCount) \(pluralRu(r.notifiedCount, "человек", "человека", "человек")) \(t("lostPets.report.inYourCity", "в вашем городе"))."
             }
             return true
         } catch {
@@ -131,34 +131,34 @@ struct LostPetReportView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Питомец потерялся")
+        .navigationTitle(t("lostPets.report.navTitle", "Питомец потерялся"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .task { await model.loadExisting() }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.error ?? "") }
-        .alert("Сообщение отправлено 📣", isPresented: Binding(
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.error ?? "") }
+        .alert(t("lostPets.report.sentTitle", "Сообщение отправлено 📣"), isPresented: Binding(
             get: { model.doneMessage != nil }, set: { if !$0 { model.doneMessage = nil } }
-        )) { Button("OK") { dismiss() } } message: { Text(model.doneMessage ?? "") }
+        )) { Button(t("common.ok", "OK")) { dismiss() } } message: { Text(model.doneMessage ?? "") }
     }
 
     @ViewBuilder
     private func resolveSection(_ existing: LostPetReport) -> some View {
         Section {
-            Label("Активное сообщение о пропаже", systemImage: "exclamationmark.triangle")
+            Label(t("lostPets.report.activeAlert", "Активное сообщение о пропаже"), systemImage: "exclamationmark.triangle")
                 .font(.headline).foregroundStyle(.red)
-            Text("Уведомлено \(existing.notifiedCount) человек")
+            Text("\(t("lostPets.report.notifiedPrefix", "Уведомлено")) \(existing.notifiedCount) \(t("lostPets.report.peopleWord", "человек"))")
                 .font(.caption).foregroundStyle(.secondary)
             if !existing.lastSeenLabel.isEmpty {
                 Text(existing.lastSeenLabel).font(.subheadline)
             }
         }
         Section {
-            Button("Питомец нашёлся") {
+            Button(t("lostPets.report.petFound", "Питомец нашёлся")) {
                 Task { if await model.resolve("found") { dismiss() } }
             }.disabled(model.busy)
-            Button("Отменить сообщение", role: .destructive) {
+            Button(t("lostPets.report.cancelAlert", "Отменить сообщение"), role: .destructive) {
                 Task { if await model.resolve("cancelled") { dismiss() } }
             }.disabled(model.busy)
         }
@@ -173,38 +173,38 @@ struct LostPetReportView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading) {
                     Text(animalTitle).font(.headline)
-                    Text("Город: \(model.city)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(t("create.cityLabel", "Город")): \(model.city)").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
-        Section("Где видели последний раз") {
-            TextField("Например: у школы №12, Чиланзар, ~15:00", text: $model.label)
+        Section(t("lostPets.report.lastSeenSection", "Где видели последний раз")) {
+            TextField(t("lostPets.report.lastSeenPlaceholder", "Например: у школы №12, Чиланзар, ~15:00"), text: $model.label)
             Button {
                 model.captureLocation()
             } label: {
                 let coordsLabel: String = {
                     if let c = model.coords {
-                        return "Координаты сохранены (\(String(format: "%.4f", c.latitude)), \(String(format: "%.4f", c.longitude)))"
+                        return "\(t("lostPets.report.coordsSaved", "Координаты сохранены")) (\(String(format: "%.4f", c.latitude)), \(String(format: "%.4f", c.longitude)))"
                     }
-                    return "Сохранить мои координаты"
+                    return t("lostPets.report.saveCoords", "Сохранить мои координаты")
                 }()
                 Label(coordsLabel, systemImage: "mappin.and.ellipse")
                     .foregroundStyle(model.coords != nil ? .green : .pink)
             }
         }
-        Section("Описание") {
-            TextField("Особые приметы, ошейник, реакция на кличку…",
+        Section(t("volunteer.descLabel", "Описание")) {
+            TextField(t("lostPets.report.notesPlaceholder", "Особые приметы, ошейник, реакция на кличку…"),
                       text: $model.notes, axis: .vertical).lineLimit(3...6)
         }
-        Section("Связь") {
-            TextField("Телефон или @telegram", text: $model.contact)
+        Section(t("volunteer.contactSection", "Связь")) {
+            TextField(t("lostPets.report.contactPlaceholder", "Телефон или @telegram"), text: $model.contact)
         }
-        Section("Награда (опционально, в сумах)") {
-            TextField("Например: 500 000", text: $model.reward).keyboardType(.numberPad)
+        Section(t("lostPets.report.rewardSection", "Награда (опционально, в сумах)")) {
+            TextField(t("lostPets.report.rewardPlaceholder", "Например: 500 000"), text: $model.reward).keyboardType(.numberPad)
         }
-        Section("Фото (опционально)") {
+        Section(t("lostPets.report.photoSection", "Фото (опционально)")) {
             PhotosPicker(selection: $model.pickerItem, matching: .images) {
-                Label(model.photo == nil ? "Добавить фото" : "Заменить фото",
+                Label(model.photo == nil ? t("lostPets.report.addPhoto", "Добавить фото") : t("lostPets.report.replacePhoto", "Заменить фото"),
                       systemImage: "photo")
             }
             .onChange(of: model.pickerItem) { _, _ in Task { await model.loadPickedPhoto() } }
@@ -220,14 +220,14 @@ struct LostPetReportView: View {
             } label: {
                 HStack {
                     if model.busy { ProgressView() }
-                    else { Label("Сообщить городу", systemImage: "paperplane.fill").bold() }
+                    else { Label(t("lostPets.report.notifyCity", "Сообщить городу"), systemImage: "paperplane.fill").bold() }
                 }.frame(maxWidth: .infinity)
             }
             .disabled(model.busy ||
                       (model.label.trimmingCharacters(in: .whitespaces).isEmpty
                        && model.notes.trimmingCharacters(in: .whitespaces).isEmpty))
         } footer: {
-            Text("Получат push все пользователи Zoojoy в городе \(model.city.isEmpty ? "вашего города" : model.city).")
+            Text("\(t("lostPets.report.footerPrefix", "Получат push все пользователи Zoojoy в городе")) \(model.city.isEmpty ? t("lostPets.report.yourCity", "вашего города") : model.city).")
         }
     }
 }

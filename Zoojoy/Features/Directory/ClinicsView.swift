@@ -36,7 +36,7 @@ struct ClinicsView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("24/7 клиники")
+                .navigationTitle(t("clinics.title", "24/7 клиники"))
                 .navigationBarTitleDisplayMode(.large)
                 .navigationDestination(for: String.self) { slug in
                     DirectoryEntryView(slug: slug)
@@ -62,14 +62,14 @@ struct ClinicsView: View {
                 VStack(spacing: 16) {
                     DirEmptyState(
                         icon: "moon",
-                        title: "Пока нет 24/7 клиник в справочнике",
-                        subtitle: "Если вы знаете круглосуточную клинику — добавьте её, и мы покажем здесь.",
+                        title: t("clinics.empty.title", "Пока нет 24/7 клиник в справочнике"),
+                        subtitle: t("clinics.empty.subtitle", "Если вы знаете круглосуточную клинику — добавьте её, и мы покажем здесь."),
                         tint: .dirEmergency
                     )
                     NavigationLink {
                         DirectorySubmitView()
                     } label: {
-                        Label("Добавить", systemImage: "plus")
+                        Label(t("clinics.add", "Добавить"), systemImage: "plus")
                             .font(.system(size: 14, weight: .heavy))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 16).padding(.vertical, 11)

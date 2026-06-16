@@ -180,7 +180,7 @@ struct DirectoryEntryView: View {
                     if entry.isEmergency {
                         HStack(spacing: 4) {
                             Image(systemName: "exclamationmark.circle").font(.system(size: 11))
-                            Text("24/7 экстренно").font(.system(size: 10.5, weight: .heavy))
+                            Text(t("directory.emergency247", "24/7 экстренно")).font(.system(size: 10.5, weight: .heavy))
                         }
                         .foregroundStyle(Color.dirEmergency)
                         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -214,7 +214,7 @@ struct DirectoryEntryView: View {
 
     private func phonesSection(_ phones: [DirectoryPhone]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            DirSectionEyebrow(icon: "phone", label: "Контактные номера")
+            DirSectionEyebrow(icon: "phone", label: t("directory.phones", "Контактные номера"))
             VStack(spacing: 8) {
                 ForEach(phones, id: \.self) { p in
                     phoneRow(p)
@@ -261,7 +261,7 @@ struct DirectoryEntryView: View {
 
     private func descriptionSection(_ entry: DirectoryDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            DirSectionEyebrow(icon: "doc.text", label: "О компании")
+            DirSectionEyebrow(icon: "doc.text", label: t("directory.about", "О компании"))
             Text(entry.description)
                 .font(.system(size: 14))
                 .foregroundStyle(.primary)
@@ -278,7 +278,7 @@ struct DirectoryEntryView: View {
             || !entry.facebook.isEmpty || !entry.website.isEmpty || !entry.channelUrl.isEmpty
         if hasAny {
             VStack(alignment: .leading, spacing: 10) {
-                DirSectionEyebrow(icon: "link", label: "Соцсети и сайт")
+                DirSectionEyebrow(icon: "link", label: t("directory.social", "Соцсети и сайт"))
                 FlowWrap(spacing: 8) {
                     if !entry.telegramURL.isEmpty {
                         socialPill("paperplane.fill", "Telegram", Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)) {
@@ -296,12 +296,12 @@ struct DirectoryEntryView: View {
                         }
                     }
                     if !entry.website.isEmpty {
-                        socialPill("globe", "Сайт", Color(red: 0x10 / 255, green: 0xB9 / 255, blue: 0x81 / 255)) {
+                        socialPill("globe", t("directory.website", "Сайт"), Color(red: 0x10 / 255, green: 0xB9 / 255, blue: 0x81 / 255)) {
                             browser.open(entry.website)
                         }
                     }
                     if !entry.channelUrl.isEmpty {
-                        socialPill("dot.radiowaves.left.and.right", "Канал", Color.dirCoral, fill: true) {
+                        socialPill("dot.radiowaves.left.and.right", t("directory.channel", "Канал"), Color.dirCoral, fill: true) {
                             browser.open(entry.channelUrl)
                         }
                     }
@@ -331,7 +331,7 @@ struct DirectoryEntryView: View {
         Button { dirCall(phone.number) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "phone.arrow.up.right").font(.system(size: 17))
-                Text("Позвонить").font(.system(size: 15, weight: .black))
+                Text(t("volunteer.call", "Позвонить")).font(.system(size: 15, weight: .black))
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)

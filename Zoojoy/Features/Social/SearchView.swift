@@ -79,7 +79,7 @@ struct SearchView: View {
                     nothingFound
                 } else {
                     if !model.results.shelters.isEmpty {
-                        Section("Приюты") {
+                        Section(t("profile.shelters", "Приюты")) {
                             ForEach(model.results.shelters) { s in
                                 NavigationLink {
                                     ShelterView(slug: s.slug)
@@ -92,7 +92,7 @@ struct SearchView: View {
                         }
                     }
                     if !model.results.listings.isEmpty {
-                        Section("Справочник") {
+                        Section(t("home.directoryTitle", "Справочник")) {
                             ForEach(model.results.listings) { l in
                                 NavigationLink {
                                     DirectoryEntryView(slug: l.slug)
@@ -111,10 +111,10 @@ struct SearchView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Поиск")
+            .navigationTitle(t("search.title", "Поиск"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Приют, ветеринар, магазин…")
+                        prompt: t("search.prompt", "Приют, ветеринар, магазин…"))
             .onChange(of: model.query) { _, _ in model.queryChanged() }
         }
     }
@@ -125,7 +125,7 @@ struct SearchView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 40))
                     .foregroundStyle(.tertiary)
-                Text("Введите название — найдём приют, ветеринара, магазин или контакт.")
+                Text(t("search.hint", "Введите название — найдём приют, ветеринара, магазин или контакт."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -139,9 +139,9 @@ struct SearchView: View {
     private var nothingFound: some View {
         Section {
             ContentUnavailableView {
-                Label("Ничего не найдено", systemImage: "face.dashed")
+                Label(t("catalog.nothingFound", "Ничего не найдено"), systemImage: "face.dashed")
             } description: {
-                Text("Попробуйте другое название.")
+                Text(t("search.tryAnotherName", "Попробуйте другое название."))
             }
             .listRowBackground(Color.clear)
         }

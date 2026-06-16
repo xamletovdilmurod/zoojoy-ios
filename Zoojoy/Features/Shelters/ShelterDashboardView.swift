@@ -66,7 +66,7 @@ struct ShelterDashboardView: View {
                     dashboardSkeleton
                 }
             }
-            .navigationTitle("Кабинет")
+            .navigationTitle(t("shelter.dashboard.title", "Кабинет"))
         }
         .task { if model.dashboard == nil { await model.load() } }
     }
@@ -95,21 +95,21 @@ struct ShelterDashboardView: View {
                 heroCard(dashboard)
             }
 
-            Section("Быстрые действия") {
+            Section(t("shelter.dashboard.quickActions", "Быстрые действия")) {
                 NavigationLink {
                     ShelterAnimalsView()
-                } label: { Label("Питомцы", systemImage: "pawprint.fill") }
+                } label: { Label(t("shelter.dashboard.animals", "Питомцы"), systemImage: "pawprint.fill") }
                 NavigationLink {
                     ShelterAnimalEditView(slug: nil)
-                } label: { Label("Добавить питомца", systemImage: "plus.circle.fill") }
+                } label: { Label(t("shelter.dashboard.addAnimal", "Добавить питомца"), systemImage: "plus.circle.fill") }
                 NavigationLink {
                     ShelterStoriesView()
-                } label: { Label("Истории", systemImage: "film.fill") }
+                } label: { Label(t("shelter.dashboard.stories", "Истории"), systemImage: "film.fill") }
                 NavigationLink {
                     ShelterRequestsView()
                 } label: {
                     HStack {
-                        Label("Заявки", systemImage: "tray.full.fill")
+                        Label(t("profileOwner.statRequests", "Заявки"), systemImage: "tray.full.fill")
                         Spacer()
                         if !model.pendingTasks.isEmpty {
                             ShelterStatusPill(text: "\(model.pendingTasks.count)", color: .orange)
@@ -119,13 +119,13 @@ struct ShelterDashboardView: View {
             }
 
             if let analytics = dashboard.analytics {
-                Section("Аналитика · 30 дней") {
+                Section(t("shelter.dashboard.analytics30d", "Аналитика · 30 дней")) {
                     analyticsGrid(analytics)
                 }
             }
 
             if !model.pendingTasks.isEmpty {
-                Section("Требует внимания") {
+                Section(t("shelter.dashboard.needsAttention", "Требует внимания")) {
                     NavigationLink {
                         ShelterRequestsView()
                     } label: {
@@ -133,9 +133,9 @@ struct ShelterDashboardView: View {
                             Image(systemName: "exclamationmark.circle.fill")
                                 .foregroundStyle(.orange)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(model.pendingTasks.count) " + pluralRu(model.pendingTasks.count, "заявка", "заявки", "заявок"))
+                                Text("\(model.pendingTasks.count) " + pluralRu(model.pendingTasks.count, t("shelter.dashboard.requestOne", "заявка"), t("shelter.dashboard.requestFew", "заявки"), t("shelter.dashboard.requestMany", "заявок")))
                                     .font(.subheadline.weight(.semibold))
-                                Text("Ожидают рассмотрения")
+                                Text(t("shelter.dashboard.awaitingReview", "Ожидают рассмотрения"))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -152,30 +152,30 @@ struct ShelterDashboardView: View {
                     }
                 }
                 if model.previewConversations.isEmpty {
-                    ShelterEmptyState(icon: "message", title: "Сообщений пока нет",
-                                      message: "Свежие чаты появятся здесь.")
+                    ShelterEmptyState(icon: "message", title: t("shelter.dashboard.noMessages", "Сообщений пока нет"),
+                                      message: t("shelter.dashboard.noMessagesHint", "Свежие чаты появятся здесь."))
                 }
             } header: {
                 HStack {
-                    Text("Новые сообщения")
+                    Text(t("shelter.dashboard.newMessages", "Новые сообщения"))
                     Spacer()
-                    NavigationLink("Все") { ShelterMessagesView() }
+                    NavigationLink(t("catalog.all", "Все")) { ShelterMessagesView() }
                         .font(.caption.weight(.semibold))
                 }
             }
 
-            Section("Управление") {
+            Section(t("volunteer.manage", "Управление")) {
                 NavigationLink { ShelterDonationsView() } label: {
-                    Label("Донаты", systemImage: "heart.circle.fill")
+                    Label(t("shelter.dashboard.donations", "Донаты"), systemImage: "heart.circle.fill")
                 }
                 NavigationLink { ShelterRequestsView() } label: {
-                    Label("Заявки на усыновление", systemImage: "doc.text.fill")
+                    Label(t("shelter.dashboard.adoptionRequests", "Заявки на усыновление"), systemImage: "doc.text.fill")
                 }
                 NavigationLink { ShelterCuratorsView() } label: {
-                    Label("Кураторы", systemImage: "person.2.badge.gearshape.fill")
+                    Label(t("shelter.dashboard.curators", "Кураторы"), systemImage: "person.2.badge.gearshape.fill")
                 }
                 NavigationLink { ShelterSettingsView() } label: {
-                    Label("Настройки приюта", systemImage: "gearshape.fill")
+                    Label(t("shelter.dashboard.shelterSettings", "Настройки приюта"), systemImage: "gearshape.fill")
                 }
             }
         }
@@ -185,18 +185,18 @@ struct ShelterDashboardView: View {
     private func heroCard(_ dashboard: ShelterDashboard) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                ShelterStatusPill(text: "Активен", color: .green)
+                ShelterStatusPill(text: t("shelter.dashboard.active", "Активен"), color: .green)
                 if !dashboard.shelter.city.isEmpty {
                     Text(dashboard.shelter.city).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Divider()
             HStack {
-                miniStat("\(dashboard.stats.activeAnimals)", "питомцев")
+                miniStat("\(dashboard.stats.activeAnimals)", t("shelter.dashboard.animalsLabel", "питомцев"))
                 Divider()
-                miniStat("\(model.pendingTasks.count)", "заявок")
+                miniStat("\(model.pendingTasks.count)", t("shelter.dashboard.requestsLabel", "заявок"))
                 Divider()
-                miniStat("\(dashboard.stats.chatsCount)", "чатов")
+                miniStat("\(dashboard.stats.chatsCount)", t("shelter.dashboard.chatsLabel", "чатов"))
             }
             .frame(height: 44)
         }
@@ -213,12 +213,12 @@ struct ShelterDashboardView: View {
 
     private func analyticsGrid(_ a: ShelterDashboard.Analytics) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 12) {
-            analyticTile("eye.fill", "Просмотры", a.views30d)
-            analyticTile("tray.fill", "Заявки", a.adoptionRequests30d)
-            analyticTile("checkmark.circle.fill", "Одобрено", a.approved30d)
-            analyticTile("heart.fill", "Активные", a.activeListings)
-            analyticTile("film.fill", "Истории", a.stories30d)
-            analyticTile("message.fill", "Чаты", a.chatsOpen)
+            analyticTile("eye.fill", t("shelter.dashboard.views", "Просмотры"), a.views30d)
+            analyticTile("tray.fill", t("profileOwner.statRequests", "Заявки"), a.adoptionRequests30d)
+            analyticTile("checkmark.circle.fill", t("shelter.dashboard.approved", "Одобрено"), a.approved30d)
+            analyticTile("heart.fill", t("shelter.dashboard.activeListings", "Активные"), a.activeListings)
+            analyticTile("film.fill", t("shelter.dashboard.stories", "Истории"), a.stories30d)
+            analyticTile("message.fill", t("shelter.dashboard.chats", "Чаты"), a.chatsOpen)
         }
         .padding(.vertical, 4)
     }
@@ -265,11 +265,11 @@ struct ShelterConversationRow: View {
     }
 
     private var previewText: String {
-        if convo.lastMessage?.isDeleted == true { return "Сообщение удалено" }
+        if convo.lastMessage?.isDeleted == true { return t("chatList.deleted", "Сообщение удалено") }
         let base = convo.lastMessage?.text ?? ""
         if let animal = convo.animal, !animal.title.isEmpty {
             return base.isEmpty ? animal.title : "\(animal.title) · \(base)"
         }
-        return base.isEmpty ? "Нет сообщений" : base
+        return base.isEmpty ? t("shelter.dashboard.noMessagesShort", "Нет сообщений") : base
     }
 }

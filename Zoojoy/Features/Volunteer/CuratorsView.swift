@@ -66,7 +66,7 @@ struct CuratorsView: View {
                 NavigationLink {
                     NewCuratorRequestView()
                 } label: {
-                    Label("Новый запрос", systemImage: "square.and.pencil")
+                    Label(t("curators.newRequest", "Новый запрос"), systemImage: "square.and.pencil")
                         .font(.system(size: 14, weight: .heavy))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18).padding(.vertical, 13)
@@ -76,7 +76,7 @@ struct CuratorsView: View {
                 .padding(.trailing, 20)
                 .padding(.bottom, 20)
             }
-            .navigationTitle("Куратор")
+            .navigationTitle(t("curators.title", "Куратор"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -199,10 +199,10 @@ struct CuratorsView: View {
 
     private var emptyCopy: (title: String, sub: String, cta: String?) {
         switch model.scope {
-        case .open:     return ("Нет открытых запросов", "Когда кто-то попросит куратора — заявка появится здесь.", "Создать запрос")
-        case .assigned: return ("Вам пока ничего не назначено", "Возьмите запрос из вкладки «Открытые», чтобы начать.", nil)
-        case .mine:     return ("Вы ещё не отправляли запросы", "Расскажите куратору о сложной ситуации — мы поможем.", "Создать запрос")
-        case .resolved: return ("Здесь пусто", "Завершённые запросы появятся в этой вкладке.", nil)
+        case .open:     return (t("curators.empty.open.title", "Нет открытых запросов"), t("curators.empty.open.sub", "Когда кто-то попросит куратора — заявка появится здесь."), t("curators.createRequest", "Создать запрос"))
+        case .assigned: return (t("curators.empty.assigned.title", "Вам пока ничего не назначено"), t("curators.empty.assigned.sub", "Возьмите запрос из вкладки «Открытые», чтобы начать."), nil)
+        case .mine:     return (t("curators.empty.mine.title", "Вы ещё не отправляли запросы"), t("curators.empty.mine.sub", "Расскажите куратору о сложной ситуации — мы поможем."), t("curators.createRequest", "Создать запрос"))
+        case .resolved: return (t("curators.empty.resolved.title", "Здесь пусто"), t("curators.empty.resolved.sub", "Завершённые запросы появятся в этой вкладке."), nil)
         }
     }
 }

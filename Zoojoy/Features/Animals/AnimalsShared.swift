@@ -85,11 +85,11 @@ struct LoadFailureView: View {
     let retry: () -> Void
     var body: some View {
         ContentUnavailableView {
-            Label("Не удалось загрузить", systemImage: "wifi.exclamationmark")
+            Label(t("chat.failedLoad", "Не удалось загрузить"), systemImage: "wifi.exclamationmark")
         } description: {
             Text(message)
         } actions: {
-            Button("Повторить", action: retry)
+            Button(t("common.retry", "Повторить"), action: retry)
         }
     }
 }

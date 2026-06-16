@@ -46,14 +46,14 @@ struct SheltersListView: View {
                     listContent
                 }
             }
-            .navigationTitle("Приюты")
-            .searchable(text: $model.query, prompt: "Поиск приюта")
+            .navigationTitle(t("shelters.title", "Приюты"))
+            .searchable(text: $model.query, prompt: t("shelters.search", "Поиск приюта"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         SheltersMapView()
                     } label: {
-                        Label("Карта", systemImage: "map")
+                        Label(t("shelters.mapButton", "Карта"), systemImage: "map")
                     }
                 }
             }
@@ -65,11 +65,11 @@ struct SheltersListView: View {
         List {
             if model.filtered.isEmpty {
                 ContentUnavailableView(
-                    model.query.isEmpty ? "Приютов пока нет" : "Ничего не найдено",
+                    model.query.isEmpty ? t("shelters.empty", "Приютов пока нет") : t("catalog.nothingFound", "Ничего не найдено"),
                     systemImage: "house",
                     description: Text(model.query.isEmpty
-                        ? "Приюты появятся здесь, как только они присоединятся."
-                        : "Попробуйте другой запрос.")
+                        ? t("shelters.emptyHint", "Приюты появятся здесь, как только они присоединятся.")
+                        : t("shelters.searchNoResultHint", "Попробуйте другой запрос."))
                 )
                 .listRowSeparator(.hidden)
             } else {

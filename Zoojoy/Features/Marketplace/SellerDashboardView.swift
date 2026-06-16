@@ -59,7 +59,7 @@ struct SellerDashboardView: View {
                 Color.clear
             }
         }
-        .navigationTitle("Кабинет продавца")
+        .navigationTitle(t("seller.dashboard.title", "Кабинет продавца"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.dashboard == nil { await model.load() } }
         .sheet(isPresented: $showStoryComposer) {
@@ -70,14 +70,14 @@ struct SellerDashboardView: View {
     private var notSellerState: some View {
         VStack(spacing: 12) {
             Image(systemName: "bag.fill").font(.system(size: 48)).foregroundStyle(Color.mktCoral)
-            Text("Сначала станьте продавцом")
+            Text(t("seller.dashboard.notSellerTitle", "Сначала станьте продавцом"))
                 .font(.title3.weight(.heavy)).multilineTextAlignment(.center)
-            Text("Нужна короткая заявка и одобрение модератора.")
+            Text(t("seller.dashboard.notSellerBody", "Нужна короткая заявка и одобрение модератора."))
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             NavigationLink {
                 BecomeSellerView()
             } label: {
-                Text("Подать заявку").font(.headline).foregroundStyle(.white)
+                Text(t("seller.dashboard.apply", "Подать заявку")).font(.headline).foregroundStyle(.white)
                     .padding(.horizontal, 28).padding(.vertical, 14)
                     .background(Color.mktCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
@@ -90,16 +90,16 @@ struct SellerDashboardView: View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 44)).foregroundStyle(.red)
-            Text("Не удалось загрузить кабинет")
+            Text(t("seller.dashboard.errorTitle", "Не удалось загрузить кабинет"))
                 .font(.title3.weight(.heavy)).multilineTextAlignment(.center)
             Text(model.errorStatus == 404
-                 ? "Раздел временно недоступен — обновление сервера ещё не применено. Попробуйте через несколько минут."
-                 : "Проверьте интернет и попробуйте снова.")
+                 ? t("seller.dashboard.error404", "Раздел временно недоступен — обновление сервера ещё не применено. Попробуйте через несколько минут.")
+                 : t("seller.dashboard.errorGeneric", "Проверьте интернет и попробуйте снова."))
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button {
                 Task { await model.load() }
             } label: {
-                Text("Повторить").font(.headline).foregroundStyle(.white)
+                Text(t("seller.dashboard.retry", "Повторить")).font(.headline).foregroundStyle(.white)
                     .padding(.horizontal, 28).padding(.vertical, 14)
                     .background(Color.mktCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
@@ -120,7 +120,7 @@ struct SellerDashboardView: View {
                     analyticsCard(a).padding(.horizontal, 16).padding(.top, 12)
                 }
 
-                Text("Последние товары")
+                Text(t("seller.dashboard.recentProducts", "Последние товары"))
                     .font(.headline)
                     .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
 
@@ -182,7 +182,7 @@ struct SellerDashboardView: View {
                     )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(seller.storeName).font(.headline).lineLimit(1)
-                    Text("Магазин зоотоваров").font(.caption).foregroundStyle(.secondary)
+                    Text(t("seller.dashboard.storeSubtitle", "Магазин зоотоваров")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
@@ -206,12 +206,12 @@ struct SellerDashboardView: View {
 
     private func statsStrip(_ s: SellerStats) -> some View {
         HStack(spacing: 8) {
-            StatTile(label: "АКТИВНЫЕ", value: s.activeProducts, icon: "shippingbox.fill", color: .mktCoral)
-            StatTile(label: "СКРЫТО", value: s.hiddenProducts, icon: "eye.slash.fill",
+            StatTile(label: t("seller.dashboard.statActive", "АКТИВНЫЕ"), value: s.activeProducts, icon: "shippingbox.fill", color: .mktCoral)
+            StatTile(label: t("seller.dashboard.statHidden", "СКРЫТО"), value: s.hiddenProducts, icon: "eye.slash.fill",
                      color: Color(red: 0x8B / 255, green: 0x7E / 255, blue: 0x74 / 255))
-            StatTile(label: "ПРОСМОТРЫ", value: s.totalViews, icon: "chart.line.uptrend.xyaxis",
+            StatTile(label: t("seller.dashboard.statViews", "ПРОСМОТРЫ"), value: s.totalViews, icon: "chart.line.uptrend.xyaxis",
                      color: Color(red: 0x7C / 255, green: 0x5C / 255, blue: 0xFC / 255))
-            StatTile(label: "ЧАТЫ", value: s.unreadChats, icon: "message.fill",
+            StatTile(label: t("seller.dashboard.statChats", "ЧАТЫ"), value: s.unreadChats, icon: "message.fill",
                      color: s.unreadChats > 0 ? .red : Color(red: 0x10 / 255, green: 0xB9 / 255, blue: 0x81 / 255))
         }
     }
@@ -222,31 +222,31 @@ struct SellerDashboardView: View {
             NavigationLink {
                 MyProductsView()
             } label: {
-                ActionCard(icon: "shippingbox.fill", title: "Мои товары",
-                           subtitle: "Добавить и редактировать", color: .mktCoral)
+                ActionCard(icon: "shippingbox.fill", title: t("seller.dashboard.myProducts", "Мои товары"),
+                           subtitle: t("seller.dashboard.myProductsSub", "Добавить и редактировать"), color: .mktCoral)
             }.buttonStyle(.plain)
 
             NavigationLink {
                 SellerTeamView()
             } label: {
-                ActionCard(icon: "person.2.fill", title: "Команда магазина",
-                           subtitle: "Сотрудники и доступы",
+                ActionCard(icon: "person.2.fill", title: t("seller.dashboard.team", "Команда магазина"),
+                           subtitle: t("seller.dashboard.teamSub", "Сотрудники и доступы"),
                            color: Color(red: 0x10 / 255, green: 0xB9 / 255, blue: 0x81 / 255))
             }.buttonStyle(.plain)
 
             NavigationLink {
                 ChatListView()
             } label: {
-                ActionCard(icon: "message.fill", title: "Чаты с покупателями",
-                           subtitle: s.unreadChats > 0 ? "\(s.unreadChats) непрочитанных" : "Все прочитаны",
+                ActionCard(icon: "message.fill", title: t("seller.dashboard.chats", "Чаты с покупателями"),
+                           subtitle: s.unreadChats > 0 ? "\(s.unreadChats) \(t("seller.dashboard.unread", "непрочитанных"))" : t("seller.dashboard.allRead", "Все прочитаны"),
                            color: Color(red: 0x0E / 255, green: 0xA5 / 255, blue: 0xE9 / 255))
             }.buttonStyle(.plain)
 
             Button {
                 showStoryComposer = true
             } label: {
-                ActionCard(icon: "film.fill", title: "Опубликовать историю",
-                           subtitle: "24 часа · фото или видео",
+                ActionCard(icon: "film.fill", title: t("seller.dashboard.publishStory", "Опубликовать историю"),
+                           subtitle: t("seller.dashboard.publishStorySub", "24 часа · фото или видео"),
                            color: Color(red: 0x7C / 255, green: 0x5C / 255, blue: 0xFC / 255))
             }.buttonStyle(.plain)
         }
@@ -254,8 +254,8 @@ struct SellerDashboardView: View {
 
     private func analyticsCard(_ a: SellerAnalytics) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Топ товаров по просмотрам").font(.headline)
-            Text("За всё время · \(a.totals.chats30d) чатов за 30 дней")
+            Text(t("seller.dashboard.topProducts", "Топ товаров по просмотрам")).font(.headline)
+            Text("\(t("seller.dashboard.allTime", "За всё время")) · \(a.totals.chats30d) \(t("seller.dashboard.chats30d", "чатов за 30 дней"))")
                 .font(.caption).foregroundStyle(.secondary)
             MktBarChart(items: a.topProducts).padding(.top, 8)
         }
@@ -274,7 +274,7 @@ struct SellerDashboardView: View {
         if products.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "shippingbox").font(.title).foregroundStyle(Color.mktCoral.opacity(0.6))
-                Text("Пока нет товаров. Добавьте первый через «Мои товары».")
+                Text(t("seller.dashboard.noProducts", "Пока нет товаров. Добавьте первый через «Мои товары»."))
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity).padding(24)
@@ -300,7 +300,7 @@ struct SellerDashboardView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 2) {
                                 Text(mktPrice(p.priceUzs)).font(.callout.weight(.black))
                                     .foregroundStyle(Color.mktCoral)
-                                Text("сум").font(.caption2).foregroundStyle(Color.mktCoral)
+                                Text(t("seller.dashboard.currency", "сум")).font(.caption2).foregroundStyle(Color.mktCoral)
                             }
                         }
                         .padding(10)

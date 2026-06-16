@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// a hold-to-record voice message, and an optional poll. When there's
 /// nothing to send the send button becomes a press-and-hold mic.
 /// Submission is awaited; the bar clears on success.
+@MainActor
 struct ChannelComposer: View {
     let authorName: String
     var submit: (_ text: String, _ media: [ChannelUploadFile], _ poll: ChannelPollPayload?) async -> Bool
@@ -45,13 +46,13 @@ struct ChannelComposer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     PhotosPicker(selection: $pickerItem, matching: .images) {
-                        Label("Фото", systemImage: "photo")
+                        Label(t("attachment.photo", "Фото"), systemImage: "photo")
                     }
                     PhotosPicker(selection: $pickerItem, matching: .videos) {
-                        Label("Видео", systemImage: "film")
+                        Label(t("attachment.video", "Видео"), systemImage: "film")
                     }
                     Button { showPoll = true } label: {
-                        Label("Опрос", systemImage: "chart.bar")
+                        Label(t("poll.title", "Опрос"), systemImage: "chart.bar")
                     }
                 } label: {
                     Image(systemName: "paperclip")
@@ -60,7 +61,7 @@ struct ChannelComposer: View {
                         .frame(width: 32, height: 32)
                 }
 
-                TextField(recorder.isRecording ? "Запись…  \(timeString(recorder.elapsed))" : "Broadcast",
+                TextField(recorder.isRecording ? "\(t("composer.recording", "Запись…"))  \(timeString(recorder.elapsed))" : "Broadcast",
                           text: $text, axis: .vertical)
                     .lineLimit(1...5)
                     .disabled(recorder.isRecording)
@@ -97,10 +98,10 @@ struct ChannelComposer: View {
                 showPoll = false
             } onCancel: { showPoll = false }
         }
-        .alert("Микрофон", isPresented: $micDenied) {
-            Button("ОК", role: .cancel) {}
+        .alert(t("composer.micTitle", "Микрофон"), isPresented: $micDenied) {
+            Button(t("common.ok", "ОК"), role: .cancel) {}
         } message: {
-            Text("Разрешите доступ к микрофону в настройках, чтобы записать голосовое.")
+            Text(t("composer.micDeniedMessage", "Разрешите доступ к микрофону в настройках, чтобы записать голосовое."))
         }
     }
 
@@ -149,7 +150,7 @@ struct ChannelComposer: View {
         if let (data, _, _) = recorder.finish() {
             attachment = ChannelUploadFile(field: "audio", data: data,
                                            filename: "voice.m4a", mime: "audio/m4a")
-            attachmentLabel = "Голосовое"
+            attachmentLabel = t("composer.voiceLabel", "Голосовое")
             pickerItem = nil
         }
     }
@@ -183,7 +184,7 @@ struct ChannelComposer: View {
         HStack(spacing: 10) {
             Image(systemName: "chart.bar").foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Опрос").font(.caption.weight(.semibold))
+                Text(t("poll.title", "Опрос")).font(.caption.weight(.semibold))
                 Text(p.question).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -200,13 +201,13 @@ struct ChannelComposer: View {
         let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
         if isVideo {
             attachment = ChannelUploadFile(field: "video", data: data, filename: "post.mp4", mime: "video/mp4")
-            attachmentLabel = "Видео"
+            attachmentLabel = t("attachment.video", "Видео")
         } else {
             let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
             attachment = ChannelUploadFile(field: "image", data: data,
                                            filename: isPNG ? "post.png" : "post.jpg",
                                            mime: isPNG ? "image/png" : "image/jpeg")
-            attachmentLabel = "Фото"
+            attachmentLabel = t("attachment.photo", "Фото")
         }
     }
 
@@ -226,6 +227,7 @@ struct ChannelComposer: View {
 
 /// Sheet for building a poll attached to a post. Question + up to 10
 /// options, with quiz / multi-choice / anonymity toggles.
+@MainActor
 struct PollEditorSheet: View {
     @State private var question: String
     @State private var options: [String]
@@ -259,11 +261,11 @@ struct PollEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Вопрос") {
-                    TextField("Вопрос опроса", text: $question, axis: .vertical)
+                Section(t("poll.questionSection", "Вопрос")) {
+                    TextField(t("poll.questionPlaceholder", "Вопрос опроса"), text: $question, axis: .vertical)
                 }
 
-                Section("Варианты") {
+                Section(t("poll.optionsSection", "Варианты")) {
                     ForEach(options.indices, id: \.self) { i in
                         HStack {
                             if isQuiz {
@@ -275,33 +277,33 @@ struct PollEditorSheet: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            TextField("Вариант \(i + 1)", text: $options[i])
+                            TextField("\(t("poll.option", "Вариант")) \(i + 1)", text: $options[i])
                         }
                     }
                     .onDelete { options.remove(atOffsets: $0) }
                     if options.count < 10 {
                         Button { options.append("") } label: {
-                            Label("Добавить вариант", systemImage: "plus")
+                            Label(t("poll.addOption", "Добавить вариант"), systemImage: "plus")
                         }
                     }
                 }
 
                 Section {
-                    Toggle("Викторина", isOn: $isQuiz)
-                    Toggle("Несколько ответов", isOn: $multiChoice)
-                    Toggle("Анонимный опрос", isOn: $isAnonymous)
+                    Toggle(t("poll.quiz", "Викторина"), isOn: $isQuiz)
+                    Toggle(t("poll.multiChoice", "Несколько ответов"), isOn: $multiChoice)
+                    Toggle(t("poll.anonymous", "Анонимный опрос"), isOn: $isAnonymous)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Опрос")
+            .navigationTitle(t("poll.title", "Опрос"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена", action: onCancel)
+                    Button(t("common.cancel", "Отмена"), action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") {
+                    Button(t("publicProfile.done", "Готово")) {
                         onSave(ChannelPollPayload(
                             question: question.trimmingCharacters(in: .whitespacesAndNewlines),
                             options: trimmedOptions.filter { !$0.isEmpty },

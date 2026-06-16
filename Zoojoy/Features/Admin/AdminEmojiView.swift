@@ -46,7 +46,7 @@ struct AdminEmojiView: View {
             } else if let error = model.error, model.emojis.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.emojis.isEmpty {
-                AdmEmpty(title: "Анимированных эмодзи пока нет", systemImage: "sparkles")
+                AdmEmpty(title: t("admin.emoji.empty", "Анимированных эмодзи пока нет"), systemImage: "sparkles")
             } else {
                 ScrollView {
                     LazyVGrid(columns: grid, spacing: 12) {
@@ -69,7 +69,7 @@ struct AdminEmojiView: View {
                     Button {
                         adminLink = URL(string: "https://www.zoojoy.uz/admin/stickers/animatedemoji/")
                     } label: {
-                        Label("Загрузить через веб-админку", systemImage: "arrow.up.forward.app")
+                        Label(t("admin.emoji.uploadViaWeb", "Загрузить через веб-админку"), systemImage: "arrow.up.forward.app")
                             .font(.footnote)
                     }
                     .buttonStyle(.bordered)
@@ -77,7 +77,7 @@ struct AdminEmojiView: View {
                 }
             }
         }
-        .navigationTitle("Эмодзи")
+        .navigationTitle(t("admin.emoji.title", "Эмодзи"))
         .navigationBarTitleDisplayMode(.inline)
         .inAppBrowser(url: $adminLink)
         .task { if model.emojis.isEmpty { await model.load() } }

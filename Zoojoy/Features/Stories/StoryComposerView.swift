@@ -215,12 +215,14 @@ struct StoryComposerView: View {
         return a
     }
 
-    private let kinds: [(StoryKind, String, String)] = [
-        (.update, "Новость", "pencil"),
-        (.adoption, "Я отдал / нашёл дом", "heart"),
-        (.memory, "Память", "moon"),
-        (.help, "Нужна помощь", "exclamationmark.triangle"),
-    ]
+    private var kinds: [(StoryKind, String, String)] {
+        [
+            (.update, t("stories.composer.kind.update", "Новость"), "pencil"),
+            (.adoption, t("stories.composer.kind.adoption", "Я отдал / нашёл дом"), "heart"),
+            (.memory, t("stories.composer.kind.memory", "Память"), "moon"),
+            (.help, t("stories.composer.kind.help", "Нужна помощь"), "exclamationmark.triangle"),
+        ]
+    }
 
     var body: some View {
         NavigationStack {
@@ -236,14 +238,14 @@ struct StoryComposerView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Новая история")
+            .navigationTitle(t("stories.composer.title", "Новая история"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(t("common.cancel", "Отмена")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Опубликовать") {
+                    Button(t("volunteer.publish", "Опубликовать")) {
                         Task { if await model.submit() { onPosted() } }
                     }
                     .disabled(!model.hasMedia || model.posted)
@@ -258,17 +260,17 @@ struct StoryComposerView: View {
     }
 
     private var mediaSection: some View {
-        Section("Медиа") {
+        Section(t("stories.composer.media", "Медиа")) {
             PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 5,
                          matching: .any(of: [.images, .videos])) {
-                Label(model.hasMedia ? "Заменить медиа" : "Выбрать фото или видео",
+                Label(model.hasMedia ? t("stories.composer.replaceMedia", "Заменить медиа") : t("stories.composer.pickMedia", "Выбрать фото или видео"),
                       systemImage: "photo.on.rectangle.angled")
             }
 
             if model.loadingMedia {
-                HStack { ProgressView(); Text("Загрузка…").foregroundStyle(.secondary) }
+                HStack { ProgressView(); Text(t("stories.composer.loading", "Загрузка…")).foregroundStyle(.secondary) }
             } else if model.video != nil {
-                Label("Видео выбрано", systemImage: "film")
+                Label(t("stories.composer.videoSelected", "Видео выбрано"), systemImage: "film")
                     .foregroundStyle(.secondary)
             } else if !model.previews.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -286,8 +288,8 @@ struct StoryComposerView: View {
     }
 
     private var kindSection: some View {
-        Section("Тип истории") {
-            Picker("Тип", selection: $model.kind) {
+        Section(t("stories.composer.kindSection", "Тип истории")) {
+            Picker(t("stories.composer.kindLabel", "Тип"), selection: $model.kind) {
                 ForEach(kinds, id: \.0) { kind, label, icon in
                     Label(label, systemImage: icon).tag(kind)
                 }
@@ -297,35 +299,35 @@ struct StoryComposerView: View {
     }
 
     private var captionSection: some View {
-        Section("Подпись") {
-            TextField("Добавьте подпись…", text: $model.caption, axis: .vertical)
+        Section(t("stories.composer.captionSection", "Подпись")) {
+            TextField(t("stories.composer.captionPlaceholder", "Добавьте подпись…"), text: $model.caption, axis: .vertical)
                 .lineLimit(1...4)
         }
     }
 
     private var durationSection: some View {
-        Section("Длительность") {
-            Picker("В лентах", selection: $model.durationHours) {
-                Text("24 часа").tag(24)
-                Text("48 часов").tag(48)
+        Section(t("stories.composer.durationSection", "Длительность")) {
+            Picker(t("stories.composer.durationLabel", "В лентах"), selection: $model.durationHours) {
+                Text(t("stories.composer.duration24", "24 часа")).tag(24)
+                Text(t("stories.composer.duration48", "48 часов")).tag(48)
             }
             .pickerStyle(.segmented)
         }
     }
 
     private var pollSection: some View {
-        Section("Опрос") {
-            Toggle("Добавить опрос", isOn: $model.pollOpen.animation())
+        Section(t("stories.composer.pollSection", "Опрос")) {
+            Toggle(t("stories.composer.pollToggle", "Добавить опрос"), isOn: $model.pollOpen.animation())
             if model.pollOpen {
-                TextField("Вопрос", text: $model.pollQuestion)
+                TextField(t("stories.composer.pollQuestion", "Вопрос"), text: $model.pollQuestion)
                 ForEach(model.pollOptions.indices, id: \.self) { i in
-                    TextField("Вариант \(i + 1)", text: $model.pollOptions[i])
+                    TextField("\(t("stories.composer.pollOption", "Вариант")) \(i + 1)", text: $model.pollOptions[i])
                 }
                 if model.pollOptions.count < 4 {
                     Button {
                         model.pollOptions.append("")
                     } label: {
-                        Label("Добавить вариант", systemImage: "plus.circle")
+                        Label(t("stories.composer.pollAddOption", "Добавить вариант"), systemImage: "plus.circle")
                     }
                 }
             }

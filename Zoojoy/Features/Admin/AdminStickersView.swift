@@ -92,7 +92,7 @@ struct AdminStickersView: View {
             }
 
             if model.activeSlug == nil && !model.loadingPacks {
-                AdmEmpty(title: "Нажмите [+] вверху, чтобы создать первый стикерпак.",
+                AdmEmpty(title: t("admin.stickers.emptyHint", "Нажмите [+] вверху, чтобы создать первый стикерпак."),
                          systemImage: "folder.badge.plus")
             } else {
                 ScrollView {
@@ -118,7 +118,7 @@ struct AdminStickersView: View {
                 }
             }
         }
-        .navigationTitle("Стикерпаки")
+        .navigationTitle(t("admin.stickers.title", "Стикерпаки"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.packs.isEmpty { await model.loadPacks() } }
         .sheet(isPresented: $showCreate) {
@@ -135,9 +135,9 @@ struct AdminStickersView: View {
                 pickerItem = nil
             }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
-        )) { Button("OK") { model.error = nil } } message: { if let e = model.error { Text(e) } }
+        )) { Button(t("common.ok", "OK")) { model.error = nil } } message: { if let e = model.error { Text(e) } }
     }
 
     private var packStrip: some View {
@@ -214,23 +214,23 @@ private struct CreatePackSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Название") {
-                    TextField("Например, Котики", text: $title)
+                Section(t("admin.stickers.nameLabel", "Название")) {
+                    TextField(t("admin.stickers.namePlaceholder", "Например, Котики"), text: $title)
                 }
-                Section("Эмодзи-обложка") {
+                Section(t("admin.stickers.coverEmojiLabel", "Эмодзи-обложка")) {
                     TextField("✨", text: $emoji)
                         .onChange(of: emoji) { if emoji.count > 8 { emoji = String(emoji.prefix(8)) } }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Новый стикерпак")
+            .navigationTitle(t("admin.stickers.newPack", "Новый стикерпак"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { onCancel() } }
+                ToolbarItem(placement: .cancellationAction) { Button(t("common.cancel", "Отмена")) { onCancel() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
-                        Button("Создать") { onCreate(title, emoji) }
+                        Button(t("admin.stickers.create", "Создать")) { onCreate(title, emoji) }
                             .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }

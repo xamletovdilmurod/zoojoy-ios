@@ -143,7 +143,7 @@ struct ArticleView: View {
                 .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(author).font(.system(size: 12, weight: .heavy))
-                    Text("Автор").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Text(t("article.author", "Автор")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 }
             }
             Text(dirArticleMeta(readMinutes: article.readMinutes, viewCount: article.viewCount))
@@ -176,7 +176,7 @@ struct ArticleView: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "arrow.up.right.square").font(.system(size: 16)).foregroundStyle(Color.dirCoral)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Источник").font(.system(size: 13, weight: .heavy)).foregroundStyle(.primary)
+                    Text(t("article.source", "Источник")).font(.system(size: 13, weight: .heavy)).foregroundStyle(.primary)
                     Text(source).font(.system(size: 12)).foregroundStyle(Color.dirCoral).lineLimit(1)
                 }
                 Spacer(minLength: 4)

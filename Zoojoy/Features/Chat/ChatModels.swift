@@ -100,7 +100,7 @@ struct ChatUser: Codable, Identifiable, Equatable, Hashable {
         lastSeen        = try? c.decodeIfPresent(Date.self, forKey: .lastSeen)
     }
 
-    var name: String { displayName ?? username ?? "Пользователь" }
+    @MainActor var name: String { displayName ?? username ?? t("chatDetail.composerUserFallback", "Пользователь") }
     var avatarURL: URL? { avatarUrl.flatMap(URL.init(string:)) }
     var emojiStatusIconURL: URL? {
         guard let s = emojiStatusIcon?.url, !s.isEmpty else { return nil }
@@ -410,16 +410,16 @@ extension Message {
     var stableKey: String { clientId ?? "srv-\(id)" }
 
     /// Short preview for the conversation list / reply quote.
-    var previewText: String {
-        if isDeleted == true { return "Сообщение удалено" }
+    @MainActor var previewText: String {
+        if isDeleted == true { return t("chatList.deleted", "Сообщение удалено") }
         switch kind {
-        case .sticker:  return "🐾 Стикер"
-        case .image:    return text.isEmpty ? "📷 Фото" : text
-        case .video:    return text.isEmpty ? "📹 Видео" : text
-        case .voice:    return "🎙 Голосовое сообщение"
-        case .circle:   return "🎥 Кружок"
-        case .file:     return "📎 " + (attachmentName ?? "Файл")
-        case .location: return "📍 " + (locationLabel ?? "Локация")
+        case .sticker:  return t("chatDetail.previewSticker", "🐾 Стикер")
+        case .image:    return text.isEmpty ? t("chatDetail.previewPhoto", "📷 Фото") : text
+        case .video:    return text.isEmpty ? t("chatDetail.previewVideo", "📹 Видео") : text
+        case .voice:    return t("chatDetail.previewVoice", "🎙 Голосовое сообщение")
+        case .circle:   return t("chatDetail.previewCircle", "🎥 Кружок")
+        case .file:     return "📎 " + (attachmentName ?? t("chatDetail.fileLabel", "Файл"))
+        case .location: return "📍 " + (locationLabel ?? t("attachment.location", "Локация"))
         default:        return text
         }
     }
@@ -525,15 +525,15 @@ struct Conversation: Codable, Identifiable, Equatable, Hashable {
     }
 
     /// The row title: group title, or the peer's name.
-    var displayTitle: String {
-        if isSavedMessages { return "Сохранённые сообщения" }
-        if isGroup { return title?.isEmpty == false ? title! : "Группа" }
-        return otherUser?.name ?? "Чат"
+    @MainActor var displayTitle: String {
+        if isSavedMessages { return t("chatList.savedTitle", "Сохранённые сообщения") }
+        if isGroup { return title?.isEmpty == false ? title! : t("chatDetail.groupFallback", "Группа") }
+        return otherUser?.name ?? t("tabs.chat", "Чат")
     }
 
     /// One-line subtitle for the chat list.
-    var subtitle: String {
-        if let a = animal, let t = a.title, !t.isEmpty { return t }
+    @MainActor var subtitle: String {
+        if let a = animal, let animalTitle = a.title, !animalTitle.isEmpty { return animalTitle }
         guard let last = lastMessage else { return "" }
         return last.previewText
     }

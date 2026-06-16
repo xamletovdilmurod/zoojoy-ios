@@ -63,7 +63,7 @@ struct ShelterView: View {
                 detailSkeleton
             }
         }
-        .navigationTitle(model.shelter?.name ?? "Приют")
+        .navigationTitle(model.shelter?.name ?? t("volunteer.shelterFallback", "Приют"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.shelter == nil { await model.load() } }
         .sheet(isPresented: $donateOpen) {
@@ -77,7 +77,7 @@ struct ShelterView: View {
         )) { conversationId in
             ConversationView(conversationId: conversationId)
         }
-        .alert("Не удалось открыть чат", isPresented: Binding(
+        .alert(t("shelter.chatFailed", "Не удалось открыть чат"), isPresented: Binding(
             get: { model.chatError != nil },
             set: { if !$0 { model.chatError = nil } }
         )) {
@@ -124,9 +124,9 @@ struct ShelterView: View {
                 header(shelter)
 
                 Picker("", selection: $tab) {
-                    Text(tabLabel("Питомцы", shelter.animalsCount)).tag(Tab.animals)
-                    Text(tabLabel("Истории", shelter.storiesCount ?? 0)).tag(Tab.stories)
-                    Text("О приюте").tag(Tab.about)
+                    Text(tabLabel(t("shelter.tab.animals", "Питомцы"), shelter.animalsCount)).tag(Tab.animals)
+                    Text(tabLabel(t("shelter.tab.stories", "Истории"), shelter.storiesCount ?? 0)).tag(Tab.stories)
+                    Text(t("shelter.tab.about", "О приюте")).tag(Tab.about)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
@@ -169,8 +169,8 @@ struct ShelterView: View {
                         }
                     }
                     HStack(spacing: 12) {
-                        ShelterStat(icon: "heart.fill", value: "\(shelter.animalsCount)", label: "питомцев")
-                        ShelterStat(icon: "film.fill", value: "\(shelter.storiesCount ?? 0)", label: "историй")
+                        ShelterStat(icon: "heart.fill", value: "\(shelter.animalsCount)", label: t("shelter.stat.pets", "питомцев"))
+                        ShelterStat(icon: "film.fill", value: "\(shelter.storiesCount ?? 0)", label: t("shelter.stat.stories", "историй"))
                     }
                     .padding(.top, 2)
                 }
@@ -184,8 +184,8 @@ struct ShelterView: View {
         let animals = shelter.recentAnimals ?? []
         return Group {
             if animals.isEmpty {
-                ShelterEmptyState(icon: "heart", title: "Нет активных карточек",
-                                  message: "Сейчас в приюте нет активных карточек питомцев.")
+                ShelterEmptyState(icon: "heart", title: t("shelter.animalsEmpty.title", "Нет активных карточек"),
+                                  message: t("shelter.animalsEmpty.message", "Сейчас в приюте нет активных карточек питомцев."))
                     .padding(.horizontal)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
@@ -222,8 +222,8 @@ struct ShelterView: View {
         let stories = shelter.recentStories ?? []
         return Group {
             if stories.isEmpty {
-                ShelterEmptyState(icon: "film", title: "Историй пока нет",
-                                  message: "Подпишитесь — узнаете первыми, когда они появятся.")
+                ShelterEmptyState(icon: "film", title: t("shelter.storiesEmpty.title", "Историй пока нет"),
+                                  message: t("shelter.storiesEmpty.message", "Подпишитесь — узнаете первыми, когда они появятся."))
                     .padding(.horizontal)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2), spacing: 6) {
@@ -236,7 +236,7 @@ struct ShelterView: View {
                             LinearGradient(colors: [.clear, .black.opacity(0.7)],
                                            startPoint: .center, endPoint: .bottom)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(story.caption.isEmpty ? "Без подписи" : story.caption)
+                                Text(story.caption.isEmpty ? t("shelter.story.noCaption", "Без подписи") : story.caption)
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
@@ -257,12 +257,12 @@ struct ShelterView: View {
 
     private func aboutTab(_ shelter: Shelter) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(shelter.description.isEmpty ? "Описание скоро появится." : shelter.description)
+            Text(shelter.description.isEmpty ? t("shelter.descriptionSoon", "Описание скоро появится.") : shelter.description)
                 .font(.subheadline)
 
             if !shelter.servicesRu.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("УСЛУГИ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    Text(t("shelter.servicesHeader", "УСЛУГИ")).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                     FlowChips(items: shelter.servicesRu)
                 }
             }
@@ -271,14 +271,14 @@ struct ShelterView: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "mappin.and.ellipse").foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("АДРЕС").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        Text(t("shelter.addressHeader", "АДРЕС")).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                         Text(shelter.address).font(.subheadline)
                     }
                 }
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("СВЯЗАТЬСЯ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                Text(t("shelter.contactHeader", "СВЯЗАТЬСЯ")).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 if shelter.adminUsername != nil {
                     Button {
                         Task { await model.messageShelter() }
@@ -287,7 +287,7 @@ struct ShelterView: View {
                             if model.startingChat {
                                 ProgressView().tint(.white)
                             } else {
-                                Label("Написать приюту", systemImage: "message.fill")
+                                Label(t("shelter.messageShelter", "Написать приюту"), systemImage: "message.fill")
                             }
                         }
                     }
@@ -297,17 +297,17 @@ struct ShelterView: View {
                 Button {
                     donateOpen = true
                 } label: {
-                    Label("Поддержать приют", systemImage: "heart.fill")
+                    Label(t("shelter.support", "Поддержать приют"), systemImage: "heart.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.pink)
 
-                contactLink(label: "Позвонить", icon: "phone.fill",
+                contactLink(label: t("volunteer.call", "Позвонить"), icon: "phone.fill",
                             url: shelter.phone.isEmpty ? nil : URL(string: "tel:\(shelter.phone)"))
                 contactLink(label: "Telegram", icon: "paperplane.fill", url: URL(string: shelter.telegramUrl))
                 contactLink(label: "Instagram", icon: "camera.fill", url: URL(string: shelter.instagramUrl))
                 contactLink(label: "Facebook", icon: "f.circle.fill", url: URL(string: shelter.facebook))
-                contactLink(label: "Сайт", icon: "globe", url: URL(string: shelter.website))
+                contactLink(label: t("shelter.website", "Сайт"), icon: "globe", url: URL(string: shelter.website))
             }
         }
         .padding(.horizontal)

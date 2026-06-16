@@ -52,11 +52,11 @@ struct ShelterStoriesView: View {
                 content
             }
         }
-        .navigationTitle("Истории")
+        .navigationTitle(t("shelters.stories.title", "Истории"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showComposer = true } label: { Label("Создать", systemImage: "plus") }
+                Button { showComposer = true } label: { Label(t("common.create", "Создать"), systemImage: "plus") }
             }
         }
         .task { if model.stories.isEmpty { await model.load() } }
@@ -66,21 +66,21 @@ struct ShelterStoriesView: View {
                 Task { await model.load() }
             }
         }
-        .confirmationDialog("Удалить историю?", isPresented: Binding(
+        .confirmationDialog(t("shelters.stories.deleteConfirmTitle", "Удалить историю?"), isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         ), titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) {
+            Button(t("common.delete", "Удалить"), role: .destructive) {
                 if let s = pendingDelete { Task { await model.delete(s) } }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Это действие нельзя отменить.")
+            Text(t("common.cannotUndo", "Это действие нельзя отменить."))
         }
-        .alert("Не удалось", isPresented: Binding(
+        .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
             get: { model.error != nil && !model.stories.isEmpty },
             set: { if !$0 { model.error = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.error ?? "") }
     }
 
@@ -101,8 +101,8 @@ struct ShelterStoriesView: View {
     private var content: some View {
         ScrollView {
             if model.stories.isEmpty {
-                ShelterEmptyState(icon: "photo", title: "Пока нет историй",
-                                  message: "Опубликуйте первую — она появится в лентах подписчиков на 24 часа.")
+                ShelterEmptyState(icon: "photo", title: t("shelters.stories.emptyTitle", "Пока нет историй"),
+                                  message: t("shelters.stories.emptyMessage", "Опубликуйте первую — она появится в лентах подписчиков на 24 часа."))
                     .padding(.top, 40)
             } else {
                 LazyVGrid(columns: columns, spacing: 12) {
@@ -139,7 +139,7 @@ struct ShelterStoriesView: View {
                         .padding(6)
                 }
             }
-            Text(story.caption.isEmpty ? "Активная история" : story.caption)
+            Text(story.caption.isEmpty ? t("shelters.stories.activeStory", "Активная история") : story.caption)
                 .font(.caption.weight(.semibold)).lineLimit(2)
             Text(shelterRelativeTime(story.createdAt))
                 .font(.caption2).foregroundStyle(.secondary)
@@ -158,11 +158,11 @@ final class ShelterStoryComposerViewModel: ObservableObject {
     @Published var error: String?
 
     func post(onDone: @escaping () -> Void) async {
-        guard let item else { error = "Выберите фото."; return }
+        guard let item else { error = t("shelters.stories.pickPhotoFirst", "Выберите фото."); return }
         busy = true
         defer { busy = false }
         guard let img = await PhotoLoader.load([item]).first else {
-            error = "Не удалось подготовить фото."
+            error = t("shelters.stories.photoPrepareFailed", "Не удалось подготовить фото.")
             return
         }
         let media = ShelterUploadFile(field: "image", data: img.data, filename: "story.jpg", mime: "image/jpeg")
@@ -180,27 +180,32 @@ struct ShelterStoryComposerView: View {
     @Environment(\.dismiss) private var dismiss
     let onDone: () -> Void
 
-    private let kinds: [(ShelterStoryKind, String)] = [
-        (.update, "Новость"), (.adoption, "Усыновление"), (.memory, "Память"), (.help, "Нужна помощь"),
-    ]
+    private var kinds: [(ShelterStoryKind, String)] {
+        [
+            (.update, t("shelters.stories.kind.update", "Новость")),
+            (.adoption, t("catalog.adoption", "Усыновление")),
+            (.memory, t("shelters.stories.kind.memory", "Память")),
+            (.help, t("shelters.stories.kind.help", "Нужна помощь")),
+        ]
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     PhotosPicker(selection: $model.item, matching: .images) {
-                        Label(model.item == nil ? "Выбрать фото" : "Фото выбрано", systemImage: "photo")
+                        Label(model.item == nil ? t("shelters.stories.pickPhoto", "Выбрать фото") : t("shelters.stories.photoSelected", "Фото выбрано"), systemImage: "photo")
                     }
                     .disabled(model.busy)
                 }
-                Section("Тип") {
-                    Picker("Тип", selection: $model.kind) {
+                Section(t("shelters.stories.typeLabel", "Тип")) {
+                    Picker(t("shelters.stories.typeLabel", "Тип"), selection: $model.kind) {
                         ForEach(kinds, id: \.0) { Text($0.1).tag($0.0) }
                     }
                     .pickerStyle(.menu)
                 }
-                Section("Подпись") {
-                    TextField("Подпись", text: $model.caption, axis: .vertical).lineLimit(2...5)
+                Section(t("shelters.stories.captionLabel", "Подпись")) {
+                    TextField(t("shelters.stories.captionLabel", "Подпись"), text: $model.caption, axis: .vertical).lineLimit(2...5)
                 }
                 Section {
                     Button {
@@ -208,7 +213,7 @@ struct ShelterStoryComposerView: View {
                     } label: {
                         HStack {
                             if model.busy { ProgressView() }
-                            Text("Создать историю")
+                            Text(t("shelters.stories.createStory", "Создать историю"))
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -217,17 +222,17 @@ struct ShelterStoryComposerView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Новая история")
+            .navigationTitle(t("shelters.stories.newStory", "Новая история"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Отмена") { dismiss() }
+                    Button(t("common.cancel", "Отмена")) { dismiss() }
                 }
             }
-            .alert("Не удалось", isPresented: Binding(
+            .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
                 get: { model.error != nil }, set: { if !$0 { model.error = nil } }
             )) {
-                Button("OK", role: .cancel) {}
+                Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.error ?? "") }
         }
     }

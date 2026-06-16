@@ -31,17 +31,17 @@ struct AdminHomeView: View {
 
     /// Dynamic menu subtitles driven by the live stats, mirroring the RN
     /// tiles' `sub` (e.g. "3 ожидает" / "Все обработаны").
-    private var reportsSubtitle: String {
+    @MainActor private var reportsSubtitle: String {
         let n = model.stats?.pendingReports ?? 0
-        return n > 0 ? "\(n) ожидает" : "Все обработаны"
+        return n > 0 ? "\(n) \(t("admin.home.pending", "ожидает"))" : t("admin.home.allHandled", "Все обработаны")
     }
-    private var chatSubtitle: String {
+    @MainActor private var chatSubtitle: String {
         let n = model.stats?.spamConvos ?? 0
-        return n > 0 ? "\(n) помечено спамом" : "Переписки"
+        return n > 0 ? "\(n) \(t("admin.home.markedSpam", "помечено спамом"))" : t("admin.home.conversations", "Переписки")
     }
-    private var usersSubtitle: String {
+    @MainActor private var usersSubtitle: String {
         let n = model.stats?.bannedUsers ?? 0
-        return n > 0 ? "\(n) забанено" : "Управление аккаунтами"
+        return n > 0 ? "\(n) \(t("admin.home.banned", "забанено"))" : t("admin.home.manageAccounts", "Управление аккаунтами")
     }
 
     var body: some View {
@@ -51,13 +51,13 @@ struct AdminHomeView: View {
                     panel
                 } else {
                     AdmEmpty(
-                        title: "Доступ только для модераторов",
+                        title: t("admin.home.noAccessTitle", "Доступ только для модераторов"),
                         systemImage: "lock.fill",
-                        subtitle: "Этот раздел доступен только сотрудникам."
+                        subtitle: t("admin.home.noAccessSubtitle", "Этот раздел доступен только сотрудникам.")
                     )
                 }
             }
-            .navigationTitle("Админ-панель")
+            .navigationTitle(t("admin.home.title", "Админ-панель"))
         }
         .task {
             guard isStaff else { return }
@@ -80,52 +80,52 @@ struct AdminHomeView: View {
             if let s = model.stats {
                 Section {
                     HStack(spacing: 10) {
-                        AdmStatChip(label: "Жалобы", value: s.pendingReports, total: s.totalReports, color: .red, icon: "exclamationmark.circle.fill")
-                        AdmStatChip(label: "Спам", value: s.spamConvos, color: .orange, icon: "shield.slash.fill")
-                        AdmStatChip(label: "Баны", value: s.bannedUsers, color: .purple, icon: "person.fill.xmark")
+                        AdmStatChip(label: t("admin.home.reports", "Жалобы"), value: s.pendingReports, total: s.totalReports, color: .red, icon: "exclamationmark.circle.fill")
+                        AdmStatChip(label: t("admin.home.spam", "Спам"), value: s.spamConvos, color: .orange, icon: "shield.slash.fill")
+                        AdmStatChip(label: t("admin.home.bans", "Баны"), value: s.bannedUsers, color: .purple, icon: "person.fill.xmark")
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                 }
             }
 
-            Section("Модерация") {
-                AdmMenuRow("Жалобы", systemImage: "flag.fill", tint: .red,
+            Section(t("profile.moderation", "Модерация")) {
+                AdmMenuRow(t("admin.home.reports", "Жалобы"), systemImage: "flag.fill", tint: .red,
                            subtitle: reportsSubtitle,
                            badge: model.stats?.pendingReports ?? 0) { AdminReportsView() }
-                AdmMenuRow("AI-флаги", systemImage: "shield.lefthalf.filled", tint: .orange,
-                           subtitle: "Автоматические срабатывания фильтра") { AdminFlagsView() }
-                AdmMenuRow("Монитор чатов", systemImage: "message.fill", tint: .green,
+                AdmMenuRow(t("admin.home.aiFlags", "AI-флаги"), systemImage: "shield.lefthalf.filled", tint: .orange,
+                           subtitle: t("admin.home.aiFlagsSub", "Автоматические срабатывания фильтра")) { AdminFlagsView() }
+                AdmMenuRow(t("admin.home.chatMonitor", "Монитор чатов"), systemImage: "message.fill", tint: .green,
                            subtitle: chatSubtitle,
                            badge: model.stats?.spamConvos ?? 0) { AdminChatMonitorView() }
-                AdmMenuRow("Пользователи", systemImage: "person.2.fill", tint: .indigo,
+                AdmMenuRow(t("admin.home.users", "Пользователи"), systemImage: "person.2.fill", tint: .indigo,
                            subtitle: usersSubtitle) {
                     AdminUsersView(meId: me?.id ?? -1)
                 }
             }
 
-            Section("Поддержка и запросы") {
-                AdmMenuRow("Поддержка", systemImage: "lifepreserver.fill", tint: .pink,
-                           subtitle: "Обращения пользователей") {
+            Section(t("admin.home.supportSection", "Поддержка и запросы")) {
+                AdmMenuRow(t("profile.supportLabel", "Поддержка"), systemImage: "lifepreserver.fill", tint: .pink,
+                           subtitle: t("admin.home.supportSub", "Обращения пользователей")) {
                     AdminSupportListView(meId: me?.id ?? -1)
                 }
-                AdmMenuRow("Premium", systemImage: "rosette", tint: .yellow,
-                           subtitle: "Запросы на одобрение") { AdminPremiumView() }
+                AdmMenuRow(t("publicProfile.premiumTitle", "Premium"), systemImage: "rosette", tint: .yellow,
+                           subtitle: t("admin.home.premiumSub", "Запросы на одобрение")) { AdminPremiumView() }
             }
 
-            Section("Контент") {
-                AdmMenuRow("Стикерпаки", systemImage: "face.smiling.inverse", tint: .teal,
-                           subtitle: "Загрузка и управление") { AdminStickersView() }
-                AdmMenuRow("Анимированные эмодзи", systemImage: "sparkles", tint: .mint,
-                           subtitle: "Эмодзи, загруженные модераторами") { AdminEmojiView() }
-                AdmMenuRow("Рассылка", systemImage: "paperplane.fill", tint: .cyan,
-                           subtitle: "Push всем пользователям") { AdminBroadcastView() }
+            Section(t("admin.home.contentSection", "Контент")) {
+                AdmMenuRow(t("admin.home.stickerPacks", "Стикерпаки"), systemImage: "face.smiling.inverse", tint: .teal,
+                           subtitle: t("admin.home.stickerPacksSub", "Загрузка и управление")) { AdminStickersView() }
+                AdmMenuRow(t("admin.home.animatedEmoji", "Анимированные эмодзи"), systemImage: "sparkles", tint: .mint,
+                           subtitle: t("admin.home.animatedEmojiSub", "Эмодзи, загруженные модераторами")) { AdminEmojiView() }
+                AdmMenuRow(t("admin.home.broadcast", "Рассылка"), systemImage: "paperplane.fill", tint: .cyan,
+                           subtitle: t("admin.home.broadcastSub", "Push всем пользователям")) { AdminBroadcastView() }
             }
 
-            Section("Платформа") {
-                AdmMenuRow("Настройки сайта", systemImage: "gearshape.fill", tint: .gray,
-                           subtitle: "Баннер · регламент · версия") { AdminSettingsView() }
-                AdmMenuRow("Руководство", systemImage: "book.fill", tint: .purple,
-                           subtitle: "Памятка модератора") { AdminHandbookView() }
+            Section(t("admin.home.platformSection", "Платформа")) {
+                AdmMenuRow(t("admin.home.siteSettings", "Настройки сайта"), systemImage: "gearshape.fill", tint: .gray,
+                           subtitle: t("admin.home.siteSettingsSub", "Баннер · регламент · версия")) { AdminSettingsView() }
+                AdmMenuRow(t("admin.home.handbook", "Руководство"), systemImage: "book.fill", tint: .purple,
+                           subtitle: t("admin.home.handbookSub", "Памятка модератора")) { AdminHandbookView() }
             }
         }
         .refreshable { await model.load() }
@@ -148,7 +148,7 @@ private struct AdmRoleBanner: View {
                     LinearGradient(colors: [.orange, .red], startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text("Модератор").font(.body.weight(.bold))
+                Text(t("admin.home.moderatorRole", "Модератор")).font(.body.weight(.bold))
                 if let email = user?.email, !email.isEmpty {
                     Text(email).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -176,7 +176,7 @@ private struct AdmStatChip: View {
                 .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
             Text("\(value)").font(.title3.bold()).foregroundStyle(color)
             Text(label.uppercased()).font(.caption2.bold()).foregroundStyle(.secondary)
-            if let total { Text("из \(total)").font(.system(size: 9)).foregroundStyle(.tertiary) }
+            if let total { Text("\(t("admin.home.outOf", "из")) \(total)").font(.system(size: 9)).foregroundStyle(.tertiary) }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)

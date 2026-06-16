@@ -56,7 +56,7 @@ final class EditAnimalViewModel: ObservableObject {
         let existing = detail?.images.count ?? 0
         let remaining = max(0, 5 - existing)
         guard remaining > 0 else {
-            actionError = "Максимум 5 фото. Удали одно, чтобы добавить новое."
+            actionError = t("editAnimal.maxPhotos", "Максимум 5 фото. Удали одно, чтобы добавить новое.")
             pickerItems = []
             return
         }
@@ -70,7 +70,7 @@ final class EditAnimalViewModel: ObservableObject {
 
     func removeImage(_ imageId: Int) async {
         guard (detail?.images.count ?? 0) > 1 else {
-            actionError = "Нужно хотя бы одно фото."
+            actionError = t("editAnimal.needOnePhoto", "Нужно хотя бы одно фото.")
             return
         }
         busy = true
@@ -109,13 +109,13 @@ struct EditAnimalView: View {
             }
         }
         .overlay(alignment: .top) { savedToast }
-        .navigationTitle("Редактировать")
+        .navigationTitle(t("common.edit", "Редактировать"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .task { if model.detail == nil { await model.load() } }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 
     @ViewBuilder
@@ -125,7 +125,7 @@ struct EditAnimalView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .font(.title3)
-                Text("Изменения сохранены")
+                Text(t("editAnimal.saved", "Изменения сохранены"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
             }
@@ -142,7 +142,7 @@ struct EditAnimalView: View {
     @ViewBuilder
     private func form(_ d: AnimalDetail) -> some View {
         Form {
-            Section("Фото (\(d.images.count)/5)") {
+            Section("\(t("attachment.photo", "Фото")) (\(d.images.count)/5)") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(d.images) { img in
@@ -158,7 +158,7 @@ struct EditAnimalView: View {
                                 }
                                 .padding(2)
                                 if img.isPrimary {
-                                    Text("ГЛАВНОЕ").font(.system(size: 8).bold())
+                                    Text(t("create.primaryBadge", "ГЛАВНОЕ")).font(.system(size: 8).bold())
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 4).padding(.vertical, 2)
                                         .background(.pink, in: RoundedRectangle(cornerRadius: 4))
@@ -173,7 +173,7 @@ struct EditAnimalView: View {
                 if d.images.count < 5 {
                     PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 5 - d.images.count,
                                  matching: .images) {
-                        Label("Добавить фото", systemImage: "plus")
+                        Label(t("editAnimal.addPhoto", "Добавить фото"), systemImage: "plus")
                     }
                     .onChange(of: model.pickerItems) { _, items in
                         if !items.isEmpty { Task { await model.addPickedImages() } }
@@ -181,19 +181,25 @@ struct EditAnimalView: View {
                 }
             }
 
-            Section("Заголовок") { TextField("Заголовок", text: $model.title) }
-            Section("Описание") {
-                TextField("Описание", text: $model.description, axis: .vertical).lineLimit(4...10)
+            Section(t("volunteer.titleLabel", "Заголовок")) {
+                TextField(t("volunteer.titleLabel", "Заголовок"), text: $model.title)
             }
-            Section("Порода") { TextField("Порода", text: $model.breed) }
-            Section("Город") { TextField("Город", text: $model.city) }
+            Section(t("volunteer.descLabel", "Описание")) {
+                TextField(t("volunteer.descLabel", "Описание"), text: $model.description, axis: .vertical).lineLimit(4...10)
+            }
+            Section(t("create.breed", "Порода")) {
+                TextField(t("create.breed", "Порода"), text: $model.breed)
+            }
+            Section(t("create.cityLabel", "Город")) {
+                TextField(t("create.cityLabel", "Город"), text: $model.city)
+            }
             if d.listingType == .sale {
-                Section("Цена (сум)") {
-                    TextField("Цена", text: $model.price).keyboardType(.numberPad)
+                Section(t("editAnimal.priceLabel", "Цена (сум)")) {
+                    TextField(t("editAnimal.price", "Цена"), text: $model.price).keyboardType(.numberPad)
                 }
             }
-            Section("Особые потребности") {
-                TextField("Особые потребности", text: $model.specialNeeds, axis: .vertical)
+            Section(t("create.specialNeeds", "Особые потребности")) {
+                TextField(t("create.specialNeeds", "Особые потребности"), text: $model.specialNeeds, axis: .vertical)
                     .lineLimit(2...5)
             }
 
@@ -212,7 +218,7 @@ struct EditAnimalView: View {
                     }
                 } label: {
                     HStack {
-                        if model.busy { ProgressView() } else { Text("Сохранить").bold() }
+                        if model.busy { ProgressView() } else { Text(t("common.save", "Сохранить")).bold() }
                     }.frame(maxWidth: .infinity)
                 }
                 .disabled(model.busy || model.savedOK)

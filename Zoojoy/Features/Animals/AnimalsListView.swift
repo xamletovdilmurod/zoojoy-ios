@@ -35,7 +35,7 @@ struct AnimalsListView: View {
                 } else if let error = model.error, model.animals.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.animals.isEmpty {
-                    ContentUnavailableView("Пока ничего нет", systemImage: "pawprint")
+                    ContentUnavailableView(t("animals.empty", "Пока ничего нет"), systemImage: "pawprint")
                 } else {
                     List(model.animals) { animal in
                         NavigationLink {
@@ -48,7 +48,7 @@ struct AnimalsListView: View {
                     .refreshable { await model.load() }
                 }
             }
-            .navigationTitle("Питомцы")
+            .navigationTitle(t("animals.title", "Питомцы"))
         }
         .task { if model.animals.isEmpty { await model.load() } }
     }
@@ -80,11 +80,11 @@ struct AnimalRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if animal.listingType == .sale, let price = animal.price {
-                    Text("\(Int(price)) сум")
+                    Text("\(Int(price)) \(t("common.sum", "сум"))")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.tint)
                 } else if animal.listingType == .free {
-                    Text("Бесплатно")
+                    Text(t("catalog.free", "Бесплатно"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.green)
                 }

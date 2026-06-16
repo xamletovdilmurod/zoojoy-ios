@@ -39,32 +39,32 @@ struct AdminBroadcastView: View {
 
     var body: some View {
         Form {
-            Section("Предпросмотр") {
+            Section(t("admin.broadcast.preview", "Предпросмотр")) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         Text("Z")
                             .font(.caption2.bold()).foregroundStyle(.white)
                             .frame(width: 22, height: 22)
                             .background(.pink, in: RoundedRectangle(cornerRadius: 5))
-                        Text("ZOOJOY · СЕЙЧАС").font(.caption2.bold()).foregroundStyle(.secondary)
+                        Text(t("admin.broadcast.brandNow", "ZOOJOY · СЕЙЧАС")).font(.caption2.bold()).foregroundStyle(.secondary)
                     }
-                    Text(model.title.isEmpty ? "Заголовок" : model.title)
+                    Text(model.title.isEmpty ? t("volunteer.titleLabel", "Заголовок") : model.title)
                         .font(.subheadline.bold()).lineLimit(1)
-                    Text(model.body.isEmpty ? "Текст уведомления…" : model.body)
+                    Text(model.body.isEmpty ? t("admin.broadcast.bodyPlaceholder", "Текст уведомления…") : model.body)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }
                 .padding(.vertical, 4)
             }
 
-            Section("Заголовок") {
-                TextField("Например: Новая функция доступна", text: $model.title)
+            Section(t("volunteer.titleLabel", "Заголовок")) {
+                TextField(t("admin.broadcast.titleFieldPlaceholder", "Например: Новая функция доступна"), text: $model.title)
                     .onChange(of: model.title) { if model.title.count > 200 { model.title = String(model.title.prefix(200)) } }
                 Text("\(model.title.count)/200").font(.caption2).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
-            Section("Текст") {
-                TextField("Что нового, что важно знать…", text: $model.body, axis: .vertical)
+            Section(t("admin.broadcast.textSection", "Текст")) {
+                TextField(t("admin.broadcast.textFieldPlaceholder", "Что нового, что важно знать…"), text: $model.body, axis: .vertical)
                     .lineLimit(3...8)
                     .onChange(of: model.body) { if model.body.count > 500 { model.body = String(model.body.prefix(500)) } }
                 Text("\(model.body.count)/500").font(.caption2).foregroundStyle(.tertiary)
@@ -76,15 +76,15 @@ struct AdminBroadcastView: View {
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
             } header: {
-                Text("URL (необязательно)")
+                Text(t("admin.broadcast.urlSection", "URL (необязательно)"))
             } footer: {
-                Text("Если задано — нажатие на push откроет эту ссылку.")
+                Text(t("admin.broadcast.urlFooter", "Если задано — нажатие на push откроет эту ссылку."))
             }
 
             Section {
-                Toggle("Не отправлять мне", isOn: $model.excludeSelf)
+                Toggle(t("admin.broadcast.excludeSelf", "Не отправлять мне"), isOn: $model.excludeSelf)
             } footer: {
-                Text("Ваше устройство не получит этот push.")
+                Text(t("admin.broadcast.excludeSelfFooter", "Ваше устройство не получит этот push."))
             }
 
             Section {
@@ -93,7 +93,7 @@ struct AdminBroadcastView: View {
                 } label: {
                     HStack {
                         if model.sending { ProgressView() } else { Image(systemName: "paperplane.fill") }
-                        Text("Отправить всем").bold()
+                        Text(t("admin.broadcast.sendAll", "Отправить всем")).bold()
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -101,33 +101,33 @@ struct AdminBroadcastView: View {
                 .tint(.red)
                 .disabled(!model.canSend || model.sending)
             } footer: {
-                Text("Push нельзя отозвать после отправки.")
+                Text(t("admin.broadcast.irreversibleFooter", "Push нельзя отозвать после отправки."))
             }
         }
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
-        .navigationTitle("Рассылка")
+        .navigationTitle(t("admin.broadcast.title", "Рассылка"))
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Отправить рассылку?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Отправить", role: .destructive) { Task { await model.send() } }
+        .confirmationDialog(t("admin.broadcast.confirmTitle", "Отправить рассылку?"), isPresented: $confirm, titleVisibility: .visible) {
+            Button(t("publicProfile.send", "Отправить"), role: .destructive) { Task { await model.send() } }
         } message: {
-            Text("Push получит каждый зарегистрированный пользователь\(model.excludeSelf ? " (кроме вас)" : ""). Отменить отправку нельзя.")
+            Text("\(t("admin.broadcast.confirmBody", "Push получит каждый зарегистрированный пользователь"))\(model.excludeSelf ? t("admin.broadcast.confirmExcludeSuffix", " (кроме вас)") : ""). \(t("admin.broadcast.confirmIrreversible", "Отменить отправку нельзя."))")
         }
-        .alert("Рассылка отправлена 📬", isPresented: Binding(
+        .alert(t("admin.broadcast.sentTitle", "Рассылка отправлена 📬"), isPresented: Binding(
             get: { model.result != nil },
             set: { if !$0 { model.result = nil } }
         )) {
-            Button("OK") { model.result = nil }
+            Button(t("common.ok", "OK")) { model.result = nil }
         } message: {
             if let r = model.result {
-                Text("Push-уведомления: \(r.sentTo) устройств.\nВ инбоксе пользователей: \(r.inboxRows) записей.")
+                Text("\(t("admin.broadcast.sentPushes", "Push-уведомления:")) \(r.sentTo) \(t("admin.broadcast.sentDevices", "устройств."))\n\(t("admin.broadcast.sentInbox", "В инбоксе пользователей:")) \(r.inboxRows) \(t("admin.broadcast.sentRows", "записей."))")
             }
         }
-        .alert("Не удалось отправить", isPresented: Binding(
+        .alert(t("admin.broadcast.failedTitle", "Не удалось отправить"), isPresented: Binding(
             get: { model.error != nil },
             set: { if !$0 { model.error = nil } }
         )) {
-            Button("OK") { model.error = nil }
+            Button(t("common.ok", "OK")) { model.error = nil }
         } message: {
             if let error = model.error { Text(error) }
         }

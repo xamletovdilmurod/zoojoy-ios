@@ -17,17 +17,25 @@ struct HomeShortcut: Identifiable {
     let id = UUID()
     let symbol: String
     let tint: Color
-    let label: String
+    /// Localization dot-key for the chip label.
+    let labelKey: String
+    /// Original Russian label, used as the localization fallback.
+    let labelFallback: String
     /// Whether the tile's ring should pulse (the "sparkle" treatment).
     let sparkle: Bool
     /// Human-readable navigation target for the integration TODOs.
     let destination: HomeShortcutDestination
 
-    init(symbol: String, tint: Color, label: String,
+    /// Current-language chip label. Resolved at read time so a language
+    /// switch reflows the row. `@MainActor` because `t(...)` is.
+    @MainActor var label: String { t(labelKey, labelFallback) }
+
+    init(symbol: String, tint: Color, labelKey: String, labelFallback: String,
          sparkle: Bool = false, destination: HomeShortcutDestination) {
         self.symbol = symbol
         self.tint = tint
-        self.label = label
+        self.labelKey = labelKey
+        self.labelFallback = labelFallback
         self.sparkle = sparkle
         self.destination = destination
     }
@@ -108,15 +116,20 @@ extension HomeShortcut {
     /// Волонтёр (sparkle) · 24/7 клиники · Потеряшки.
     static let all: [HomeShortcut] = [
         .init(symbol: "house.fill", tint: Color(hex: 0xFF6B6B),
-              label: "Приюты", destination: .shelters),
+              labelKey: "profile.shelters", labelFallback: "Приюты",
+              destination: .shelters),
         .init(symbol: "book.fill", tint: Color(hex: 0x7C5CFC),
-              label: "Справочник", destination: .directory),
+              labelKey: "home.directoryTitle", labelFallback: "Справочник",
+              destination: .directory),
         .init(symbol: "heart.fill", tint: Color(hex: 0x10B981),
-              label: "Волонтёр", sparkle: true, destination: .volunteer),
+              labelKey: "home.shortVolunteer", labelFallback: "Волонтёр",
+              sparkle: true, destination: .volunteer),
         .init(symbol: "waveform.path.ecg", tint: Color(hex: 0xDC2626),
-              label: "24/7 клиники", destination: .clinics247),
+              labelKey: "home.short247Clinics", labelFallback: "24/7 клиники",
+              destination: .clinics247),
         .init(symbol: "exclamationmark.triangle.fill", tint: Color(hex: 0xF59E0B),
-              label: "Потеряшки", destination: .lostPets),
+              labelKey: "home.shortLostPets", labelFallback: "Потеряшки",
+              destination: .lostPets),
     ]
 }
 
@@ -131,13 +144,14 @@ extension ListingType {
         }
     }
 
-    /// The uppercase Russian label shown on hero / chip badges,
-    /// mirroring the RN `animalCard.*` strings.
-    var heroPillLabel: String {
+    /// The uppercase label shown on hero / chip badges, mirroring the RN
+    /// `animalCard.*` strings. `@MainActor` because `t(...)` is; the only
+    /// caller is a SwiftUI view body, which is already main-isolated.
+    @MainActor var heroPillLabel: String {
         switch self {
-        case .free:     return "БЕСПЛАТНО"
-        case .adoption: return "В ДОБРЫЕ РУКИ"
-        case .sale:     return "ПРОДАЁТСЯ"
+        case .free:     return t("animalCard.free", "БЕСПЛАТНО")
+        case .adoption: return t("animalCard.adoption", "В ДОБРЫЕ РУКИ")
+        case .sale:     return t("animalCard.sale", "ПРОДАЁТСЯ")
         }
     }
 }

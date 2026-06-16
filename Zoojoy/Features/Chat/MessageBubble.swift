@@ -191,7 +191,7 @@ struct MessageBubble: View {
                 }
                 .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(message.attachmentName ?? "Файл")
+                    Text(message.attachmentName ?? t("chatDetail.fileLabel", "Файл"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(mine ? .white : .primary)
                         .lineLimit(1)
@@ -265,7 +265,7 @@ struct MessageBubble: View {
                     .frame(width: 240, height: 140)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(message.locationLabel?.isEmpty == false ? message.locationLabel! : "Местоположение")
+                    Text(message.locationLabel?.isEmpty == false ? message.locationLabel! : t("chat.location", "Местоположение"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(mine ? .white : .primary)
                         .lineLimit(1)
@@ -275,13 +275,13 @@ struct MessageBubble: View {
                     if isLiveLocation {
                         HStack(spacing: 4) {
                             Circle().fill(Color.green).frame(width: 6, height: 6)
-                            Text("Трансляция геопозиции")
+                            Text(t("chat.liveLocationBroadcast", "Трансляция геопозиции"))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(mine ? Color.white.opacity(0.9) : .secondary)
                         }
                         if mine, let onStopLive {
                             Button { onStopLive() } label: {
-                                Text("Остановить трансляцию")
+                                Text(t("chat.stopLiveLocation", "Остановить трансляцию"))
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -359,7 +359,7 @@ struct MessageBubble: View {
     private var footer: some View {
         HStack(spacing: 4) {
             if message.isEdited {
-                Text("изменено").font(.caption2).foregroundStyle(.secondary)
+                Text(t("chat.edited", "изменено")).font(.caption2).foregroundStyle(.secondary)
             }
             Text(Self.timeString(message.createdAt)).font(.caption2).foregroundStyle(.secondary)
             if mine {
@@ -369,7 +369,7 @@ struct MessageBubble: View {
                     Button { onRetry() } label: {
                         HStack(spacing: 2) {
                             Image(systemName: "exclamationmark.circle.fill")
-                            Text("Не отправлено")
+                            Text(t("chat.notSent", "Не отправлено"))
                         }
                         .font(.caption2).foregroundStyle(.red)
                     }
@@ -416,17 +416,17 @@ struct MessageBubble: View {
             }
         }
         .controlGroupStyle(.compactMenu)
-        Button { onReply() } label: { Label("Ответить", systemImage: "arrowshape.turn.up.left") }
+        Button { onReply() } label: { Label(t("common.reply", "Ответить"), systemImage: "arrowshape.turn.up.left") }
         if !message.text.isEmpty {
             Button {
                 UIPasteboard.general.string = message.text
-            } label: { Label("Скопировать", systemImage: "doc.on.doc") }
+            } label: { Label(t("chatDetail.copy", "Скопировать"), systemImage: "doc.on.doc") }
         }
         if mine && message.kind == .text {
-            Button { onEdit() } label: { Label("Изменить", systemImage: "pencil") }
+            Button { onEdit() } label: { Label(t("publicProfile.edit", "Изменить"), systemImage: "pencil") }
         }
         if mine {
-            Button(role: .destructive) { onDelete() } label: { Label("Удалить", systemImage: "trash") }
+            Button(role: .destructive) { onDelete() } label: { Label(t("common.delete", "Удалить"), systemImage: "trash") }
         }
     }
 
@@ -435,12 +435,12 @@ struct MessageBubble: View {
     private var systemRow: some View {
         VStack(spacing: 4) {
             if let req = message.adoptionRequest {
-                adoptionCard(title: "ВЛАДЕЛЕЦ ВЫБРАЛ ВАС",
-                             body: "Подпишите соглашение, чтобы оформить передачу.",
+                adoptionCard(title: t("chatDetail.ownerPickedYou", "ВЛАДЕЛЕЦ ВЫБРАЛ ВАС"),
+                             body: t("chat.signAgreementToTransfer", "Подпишите соглашение, чтобы оформить передачу."),
                              pet: req.animal?.title)
             } else if let ag = message.adoptionAgreement {
-                adoptionCard(title: "СОГЛАШЕНИЕ ПОДПИСАНО",
-                             body: "Соглашение оформлено и хранится в этом чате.",
+                adoptionCard(title: t("chatDetail.agreementSigned", "СОГЛАШЕНИЕ ПОДПИСАНО"),
+                             body: t("chat.agreementSavedInChat", "Соглашение оформлено и хранится в этом чате."),
                              pet: ag.animal?.title)
             } else if !message.text.isEmpty {
                 Text(message.text)
@@ -678,10 +678,14 @@ struct LocationFullScreen: View {
             span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01))))
     }
 
+    private var resolvedLabel: String {
+        label?.isEmpty == false ? label! : t("chat.location", "Местоположение")
+    }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Map(position: $camera) {
-                Marker(label?.isEmpty == false ? label! : "Местоположение", coordinate: coordinate)
+                Marker(resolvedLabel, coordinate: coordinate)
                     .tint(.pink)
             }
             .ignoresSafeArea()
@@ -694,7 +698,7 @@ struct LocationFullScreen: View {
                         .padding(10)
                         .background(.ultraThinMaterial, in: Circle())
                 }
-                Button { openInMaps() } label: {
+                Button { openInMaps(name: resolvedLabel) } label: {
                     Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.primary)
@@ -706,9 +710,9 @@ struct LocationFullScreen: View {
         }
     }
 
-    private func openInMaps() {
+    private func openInMaps(name: String) {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-        item.name = label?.isEmpty == false ? label! : "Местоположение"
+        item.name = name
         item.openInMaps()
     }
 }

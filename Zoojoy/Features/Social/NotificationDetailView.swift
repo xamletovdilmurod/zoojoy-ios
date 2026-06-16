@@ -57,13 +57,13 @@ struct NotificationDetailView: View {
                 detailSkeleton
             } else {
                 ContentUnavailableView {
-                    Label("Не удалось загрузить", systemImage: "exclamationmark.circle")
+                    Label(t("chat.failedLoad", "Не удалось загрузить"), systemImage: "exclamationmark.circle")
                 } description: {
-                    Text(model.error ?? "Уведомление недоступно.")
+                    Text(model.error ?? t("notifications.detail.unavailable", "Уведомление недоступно."))
                 }
             }
         }
-        .navigationTitle("Уведомление")
+        .navigationTitle(t("notifications.detail.title", "Уведомление"))
         .navigationBarTitleDisplayMode(.inline)
         .inAppBrowser(url: $webLink)
         .task { await model.load() }

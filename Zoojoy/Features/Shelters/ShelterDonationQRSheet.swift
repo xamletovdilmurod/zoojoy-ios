@@ -36,13 +36,13 @@ struct ShelterDonationQRSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .id(amount ?? -1)
 
-                    Text("Покажите QR жертвователю — оплата пройдёт через Zoojoy.")
+                    Text(t("shelters.donation.qrHint", "Покажите QR жертвователю — оплата пройдёт через Zoojoy."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("СУММА").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        Text(t("shelters.donation.amountLabel", "СУММА")).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                         HStack(spacing: 8) {
                             ForEach(DonationTier.presets) { tier in
                                 Button {
@@ -56,14 +56,14 @@ struct ShelterDonationQRSheet: View {
                                 .tint(amount == tier.amount ? .accentColor : .secondary)
                             }
                         }
-                        TextField("Сумма (необязательно)", text: $amountText)
+                        TextField(t("shelters.donation.amountPlaceholder", "Сумма (необязательно)"), text: $amountText)
                             .keyboardType(.numberPad)
                             .textFieldStyle(.roundedBorder)
                     }
 
-                    if let shareURL = makeShareText() {
+                    if let shareURL = shareText {
                         ShareLink(item: shareURL) {
-                            Label("Поделиться", systemImage: "square.and.arrow.up")
+                            Label(t("publicProfile.share", "Поделиться"), systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
@@ -73,17 +73,17 @@ struct ShelterDonationQRSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Поддержать приют")
+            .navigationTitle(t("shelters.donation.title", "Поддержать приют"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Закрыть") { dismiss() }
+                    Button(t("common.close", "Закрыть")) { dismiss() }
                 }
             }
         }
     }
 
-    private func makeShareText() -> String? {
-        "\(name) — QR для пожертвований\n\(qrURL.absoluteString)"
+    @MainActor private var shareText: String? {
+        "\(name) — \(t("shelters.donation.shareSubject", "QR для пожертвований"))\n\(qrURL.absoluteString)"
     }
 }

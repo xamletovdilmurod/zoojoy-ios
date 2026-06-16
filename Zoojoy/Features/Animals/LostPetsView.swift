@@ -42,7 +42,7 @@ struct LostAnimalsView: View {
                 } else if let error = model.error, model.reports.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.reports.isEmpty {
-                    ContentUnavailableView("Сейчас нет активных сообщений о пропаже",
+                    ContentUnavailableView(t("lostPets.emptyAll", "Сейчас нет активных сообщений о пропаже"),
                                            systemImage: "magnifyingglass")
                 } else {
                     List(model.reports) { report in
@@ -58,16 +58,16 @@ struct LostAnimalsView: View {
                     .refreshable { await model.load() }
                 }
             }
-            .navigationTitle("Потеряшки")
+            .navigationTitle(t("home.shortLostPets", "Потеряшки"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Все города") { model.city = nil; Task { await model.load() } }
+                        Button(t("lostPets.cityAll", "Все города")) { model.city = nil; Task { await model.load() } }
                         ForEach(model.cities, id: \.self) { c in
                             Button(c) { model.city = c; Task { await model.load() } }
                         }
                     } label: {
-                        Label(model.city ?? "Все города", systemImage: "mappin.and.ellipse")
+                        Label(model.city ?? t("lostPets.cityAll", "Все города"), systemImage: "mappin.and.ellipse")
                     }
                 }
             }
@@ -86,7 +86,7 @@ private struct LostRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("ИЩЕМ").font(.caption2.bold()).foregroundStyle(.red)
+                    Text(t("lostPets.statusLost", "ИЩЕМ")).font(.caption2.bold()).foregroundStyle(.red)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Color.red.opacity(0.15), in: Capsule())
                     Text(report.createdAt.ruAgo).font(.caption2).foregroundStyle(.secondary)
@@ -97,7 +97,7 @@ private struct LostRow: View {
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if report.rewardSum > 0 {
-                    Label("\(rubFormat(report.rewardSum)) сум", systemImage: "rosette")
+                    Label("\(rubFormat(report.rewardSum)) \(t("common.currencySum", "сум"))", systemImage: "rosette")
                         .font(.caption.bold()).foregroundStyle(.orange)
                 }
             }

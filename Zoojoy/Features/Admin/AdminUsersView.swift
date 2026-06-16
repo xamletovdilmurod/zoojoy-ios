@@ -63,7 +63,7 @@ struct AdminUsersView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Toggle("Только забаненные", isOn: $model.onlyBanned)
+            Toggle(t("admin.users.onlyBanned", "Только забаненные"), isOn: $model.onlyBanned)
                 .padding(.horizontal).padding(.vertical, 8)
                 .onChange(of: model.onlyBanned) {
                     model.users = []
@@ -76,7 +76,7 @@ struct AdminUsersView: View {
                 } else if let error = model.error, model.users.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.users.isEmpty {
-                    AdmEmpty(title: "Никого не найдено", systemImage: "person.slash")
+                    AdmEmpty(title: t("admin.users.emptyTitle", "Никого не найдено"), systemImage: "person.slash")
                 } else {
                     List(model.users) { user in
                         Button { selected = user } label: { UserRow(user: user) }
@@ -87,9 +87,9 @@ struct AdminUsersView: View {
                 }
             }
         }
-        .navigationTitle("Пользователи")
+        .navigationTitle(t("admin.users.title", "Пользователи"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $model.query, prompt: "Имя, email, юзернейм…")
+        .searchable(text: $model.query, prompt: t("admin.users.searchPrompt", "Имя, email, юзернейм…"))
         .onSubmit(of: .search) {
             model.users = []
             Task { await model.load() }
@@ -101,10 +101,11 @@ struct AdminUsersView: View {
     }
 }
 
+@MainActor
 private func roleBadge(_ u: AdminUser) -> (String, Color) {
-    if u.isSuperuser { return ("Админ", .red) }
-    if u.isStaff { return ("Модератор", .orange) }
-    return ("Пользователь", .gray)
+    if u.isSuperuser { return (t("admin.users.roleAdmin", "Админ"), .red) }
+    if u.isStaff { return (t("admin.users.roleModerator", "Модератор"), .orange) }
+    return (t("chatDetail.composerUserFallback", "Пользователь"), .gray)
 }
 
 private struct UserRow: View {
@@ -115,7 +116,7 @@ private struct UserRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(user.displayName).font(.subheadline.bold()).lineLimit(1)
-                    if user.isBanned { AdmStatusPill(text: "БАН", color: .red) }
+                    if user.isBanned { AdmStatusPill(text: t("admin.users.banPill", "БАН"), color: .red) }
                 }
                 Text(user.email).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -140,10 +141,10 @@ private struct UserDetailSheet: View {
     private var cannotBan: Bool {
         banningSelf || targetIsAdmin || (targetIsMod && !model.meIsSuperuser)
     }
-    private var cannotBanReason: String {
-        if banningSelf { return "Нельзя заблокировать самого себя" }
-        if targetIsAdmin { return "Администратора нельзя заблокировать" }
-        return "Модератора может заблокировать только администратор"
+    @MainActor private var cannotBanReason: String {
+        if banningSelf { return t("admin.users.cannotBanSelf", "Нельзя заблокировать самого себя") }
+        if targetIsAdmin { return t("admin.users.cannotBanAdmin", "Администратора нельзя заблокировать") }
+        return t("admin.users.cannotBanModerator", "Модератора может заблокировать только администратор")
     }
 
     var body: some View {
@@ -159,7 +160,7 @@ private struct UserDetailSheet: View {
                             Text("📍 \(city)").font(.caption).foregroundStyle(.tertiary)
                         }
                         if user.isBanned, let until = user.bannedUntil {
-                            AdmStatusPill(text: "Заблокирован до \(until.ruDateTime)", color: .red)
+                            AdmStatusPill(text: t("admin.users.bannedUntil", "Заблокирован до") + " \(until.ruDateTime)", color: .red)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -171,7 +172,7 @@ private struct UserDetailSheet: View {
                         Button {
                             Task { await model.unban(user); onDone() }
                         } label: {
-                            Label("Разблокировать", systemImage: "lock.open.fill")
+                            Label(t("admin.users.unban", "Разблокировать"), systemImage: "lock.open.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .tint(.green)
@@ -182,7 +183,7 @@ private struct UserDetailSheet: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
-                    Section("Забанить") {
+                    Section(t("admin.users.banSection", "Забанить")) {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))], spacing: 8) {
                             ForEach(AdmBan.options, id: \.hours) { opt in
                                 Button(role: .destructive) { pendingBan = opt } label: {
@@ -196,7 +197,7 @@ private struct UserDetailSheet: View {
                 }
 
                 if model.meIsSuperuser && user.id != model.meId {
-                    Section("Роль") {
+                    Section(t("admin.users.roleSection", "Роль")) {
                         ForEach(AdminRole.allCases, id: \.self) { role in
                             Button {
                                 Task { await model.setRole(user, role: role); onDone() }
@@ -213,26 +214,26 @@ private struct UserDetailSheet: View {
                 }
 
                 if let joined = user.dateJoined {
-                    Section { Text("Регистрация: \(joined.ruDate)").font(.caption).foregroundStyle(.tertiary) }
+                    Section { Text(t("admin.users.joinedLabel", "Регистрация:") + " \(joined.ruDate)").font(.caption).foregroundStyle(.tertiary) }
                 }
             }
             .disabled(model.busy)
             .navigationTitle(user.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { onDone() } }
+                ToolbarItem(placement: .cancellationAction) { Button(t("common.close", "Закрыть")) { onDone() } }
             }
             .confirmationDialog(
-                "Заблокировать \(user.displayName)?",
+                t("admin.users.confirmBanTitle", "Заблокировать") + " \(user.displayName)?",
                 isPresented: Binding(get: { pendingBan != nil }, set: { if !$0 { pendingBan = nil } }),
                 titleVisibility: .visible
             ) {
                 if let ban = pendingBan {
-                    Button("Забанить (\(ban.label))", role: .destructive) {
+                    Button(t("admin.users.banSection", "Забанить") + " (\(ban.label))", role: .destructive) {
                         Task { await model.ban(user, hours: ban.hours); onDone() }
                     }
                 }
-                Button("Отмена", role: .cancel) { pendingBan = nil }
+                Button(t("common.cancel", "Отмена"), role: .cancel) { pendingBan = nil }
             }
         }
     }

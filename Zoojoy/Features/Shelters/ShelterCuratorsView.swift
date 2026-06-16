@@ -8,9 +8,14 @@ final class ShelterCuratorsViewModel: ObservableObject {
     @Published var actionError: String?
     @Published var scope: SheltersAPI.CuratorScope = .open
 
-    let scopes: [(SheltersAPI.CuratorScope, String)] = [
-        (.open, "Открытые"), (.assigned, "Мои"), (.mine, "Поданы мной"), (.resolved, "Решённые"),
-    ]
+    var scopes: [(SheltersAPI.CuratorScope, String)] {
+        [
+            (.open, t("curators.scope.open", "Открытые")),
+            (.assigned, t("curators.scope.assigned", "Мои")),
+            (.mine, t("curators.scope.mine", "Поданы мной")),
+            (.resolved, t("curators.scope.resolved", "Решённые")),
+        ]
+    }
 
     func scopeId(_ s: SheltersAPI.CuratorScope) -> Int {
         switch s { case .open: return 0; case .assigned: return 1; case .mine: return 2; case .resolved: return 3 }
@@ -83,26 +88,26 @@ struct ShelterCuratorsView: View {
                 listContent
             }
         }
-        .navigationTitle("Кураторы")
+        .navigationTitle(t("curators.title", "Кураторы"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.requests.isEmpty { await model.load(meId: meId) } }
         .onChange(of: model.scope) { _, _ in Task { await model.load(meId: meId) } }
-        .alert("Закрыть обращение", isPresented: Binding(
+        .alert(t("curators.resolve.title", "Закрыть обращение"), isPresented: Binding(
             get: { resolveTarget != nil }, set: { if !$0 { resolveTarget = nil } }
         )) {
-            TextField("Итог", text: $resolveNote)
-            Button("Решено") {
-                if let t = resolveTarget {
+            TextField(t("curators.resolve.note", "Итог"), text: $resolveNote)
+            Button(t("curators.resolve.done", "Решено")) {
+                if let target = resolveTarget {
                     let note = resolveNote
-                    Task { await model.resolve(t, note: note, meId: meId) }
+                    Task { await model.resolve(target, note: note, meId: meId) }
                 }
                 resolveNote = ""
             }
-            Button("Отмена", role: .cancel) { resolveNote = "" }
+            Button(t("common.cancel", "Отмена"), role: .cancel) { resolveNote = "" }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 
     private var listContent: some View {
@@ -114,8 +119,8 @@ struct ShelterCuratorsView: View {
             .listRowSeparator(.hidden)
 
             if model.requests.isEmpty {
-                ContentUnavailableView("Обращений нет", systemImage: "person.2",
-                    description: Text("Здесь появятся обращения к кураторам."))
+                ContentUnavailableView(t("curators.empty.title", "Обращений нет"), systemImage: "person.2",
+                    description: Text(t("curators.empty.subtitle", "Здесь появятся обращения к кураторам.")))
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(model.requests) { request in
@@ -148,16 +153,16 @@ struct ShelterCuratorsView: View {
                 Label(animal.title, systemImage: "pawprint").font(.caption2).foregroundStyle(.secondary)
             }
             if let assignee = request.assignedTo {
-                Label("Куратор: \(assignee.name)", systemImage: "person.crop.circle")
+                Label(t("curators.assignedTo", "Куратор:") + " \(assignee.name)", systemImage: "person.crop.circle")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             HStack {
                 if request.status == .open {
-                    Button("Взять себе") { Task { await model.assign(request, meId: meId) } }
+                    Button(t("curators.action.takeSelf", "Взять себе")) { Task { await model.assign(request, meId: meId) } }
                         .buttonStyle(.bordered)
                 }
                 if request.status == .assigned {
-                    Button("Закрыть") { resolveTarget = request }
+                    Button(t("curators.action.close", "Закрыть")) { resolveTarget = request }
                         .buttonStyle(.borderedProminent)
                 }
             }

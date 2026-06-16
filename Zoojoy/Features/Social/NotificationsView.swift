@@ -79,13 +79,13 @@ struct NotificationsView: View {
                     .refreshable { await model.load() }
                 }
             }
-            .navigationTitle("Уведомления")
+            .navigationTitle(t("notifications.title", "Уведомления"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text("Уведомления").font(.headline)
-                        Text("Всего: \(model.page.total)")
+                        Text(t("notifications.title", "Уведомления")).font(.headline)
+                        Text("\(t("notifications.totalLabel", "Всего:")) \(model.page.total)")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
@@ -111,7 +111,7 @@ struct NotificationsView: View {
             get: { peeked != nil },
             set: { if !$0 { peeked = nil } }
         )) {
-            Button("Закрыть", role: .cancel) { peeked = nil }
+            Button(t("common.close", "Закрыть"), role: .cancel) { peeked = nil }
         } message: {
             let body = peeked?.body ?? ""
             Text(body.isEmpty ? "—" : body)
@@ -128,7 +128,7 @@ struct NotificationsView: View {
             }
             .buttonStyle(.plain)
             .swipeActions(edge: .trailing) {
-                Button("Просмотр") { peeked = item }.tint(.gray)
+                Button(t("notifications.preview", "Просмотр")) { peeked = item }.tint(.gray)
             }
         } else {
             Button {
@@ -138,7 +138,7 @@ struct NotificationsView: View {
             }
             .buttonStyle(.plain)
             .swipeActions(edge: .trailing) {
-                Button("Просмотр") { peeked = item }.tint(.gray)
+                Button(t("notifications.preview", "Просмотр")) { peeked = item }.tint(.gray)
             }
         }
     }
@@ -157,9 +157,9 @@ struct NotificationsView: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label("Уведомлений пока нет", systemImage: "bell.slash")
+            Label(t("notifications.empty", "Уведомлений пока нет"), systemImage: "bell.slash")
         } description: {
-            Text("Здесь появятся новые сообщения, ответы по заявкам и важные новости.")
+            Text(t("notifications.emptyDescription", "Здесь появятся новые сообщения, ответы по заявкам и важные новости."))
         }
     }
 }

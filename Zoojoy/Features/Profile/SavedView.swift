@@ -66,7 +66,7 @@ struct SavedView: View {
             .padding(.bottom, 32)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Избранное")
+        .navigationTitle(t("tabs.saved", "Избранное"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .refreshable { await model.load() }
@@ -79,9 +79,9 @@ struct SavedView: View {
                 .frame(width: 44, height: 44)
                 .overlay(Image(systemName: "heart.fill").foregroundStyle(.white))
             VStack(alignment: .leading, spacing: 1) {
-                Text("ИЗБРАННОЕ").font(.system(size: 10.5, weight: .black)).tracking(1.4)
+                Text(t("saved.headerEyebrow", "ИЗБРАННОЕ")).font(.system(size: 10.5, weight: .black)).tracking(1.4)
                     .foregroundStyle(.white.opacity(0.85))
-                Text("Сохранённые" + (model.animals.isEmpty ? "" : " · \(model.animals.count)"))
+                Text(t("saved.headerTitle", "Сохранённые") + (model.animals.isEmpty ? "" : " · \(model.animals.count)"))
                     .font(.title2.weight(.black)).foregroundStyle(.white)
             }
             Spacer()
@@ -93,13 +93,22 @@ struct SavedView: View {
         .padding(.top, 8)
     }
 
+    @MainActor private func filterLabel(_ f: SavedViewModel.SpeciesFilter) -> String {
+        switch f {
+        case .all: return t("catalog.all", "Все")
+        case .cat: return t("catalog.cats", "Кошки")
+        case .dog: return t("catalog.dogs", "Собаки")
+        case .other: return t("catalog.other", "Другие")
+        }
+    }
+
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(SavedViewModel.SpeciesFilter.allCases) { f in
                     let active = model.species == f
                     HStack(spacing: 6) {
-                        Text(f.label).font(.caption.weight(.bold))
+                        Text(filterLabel(f)).font(.caption.weight(.bold))
                         Text("\(model.count(for: f))").font(.caption2.weight(.bold))
                             .foregroundStyle(active ? .white.opacity(0.85) : .secondary)
                     }
@@ -123,9 +132,9 @@ struct SavedView: View {
             emptyState
         } else if model.filtered.isEmpty {
             ContentUnavailableView {
-                Label("Среди сохранённых нет таких", systemImage: "line.3.horizontal.decrease.circle")
+                Label(t("saved.noneMatchFilter", "Среди сохранённых нет таких"), systemImage: "line.3.horizontal.decrease.circle")
             } description: {
-                Text("Снимите фильтр выше, чтобы увидеть всё.")
+                Text(t("saved.removeFilterHint", "Снимите фильтр выше, чтобы увидеть всё."))
             }
             .frame(minHeight: 200)
         } else {
@@ -171,8 +180,8 @@ struct SavedView: View {
                 .fill(profileCoral.opacity(0.1))
                 .frame(width: 80, height: 80)
                 .overlay(Image(systemName: "heart").font(.largeTitle).foregroundStyle(profileCoral))
-            Text("Пока ничего не сохранено").font(.headline)
-            Text("Открывайте объявление и нажимайте на сердечко, чтобы вернуться к нему позже.")
+            Text(t("saved.emptyTitle", "Пока ничего не сохранено")).font(.headline)
+            Text(t("saved.emptyBody", "Открывайте объявление и нажимайте на сердечко, чтобы вернуться к нему позже."))
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.vertical, 60)
@@ -191,11 +200,11 @@ private struct SavedTile: View {
         }
     }
 
-    private var tintLabel: String {
+    @MainActor private var tintLabel: String {
         switch animal.listingType {
-        case .free: return "БЕСПЛАТНО"
-        case .adoption: return "В ДОБРЫЕ РУКИ"
-        case .sale: return animal.price.map { "\(rubFormat($0)) сум" } ?? "ПРОДАЖА"
+        case .free: return t("animalCard.free", "БЕСПЛАТНО")
+        case .adoption: return t("animalCard.adoption", "В ДОБРЫЕ РУКИ")
+        case .sale: return animal.price.map { "\(rubFormat($0)) " + t("common.sum", "сум") } ?? t("saved.tileSale", "ПРОДАЖА")
         }
     }
 

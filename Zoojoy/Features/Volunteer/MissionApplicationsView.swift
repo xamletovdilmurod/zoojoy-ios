@@ -77,9 +77,9 @@ struct MissionApplicationsView: View {
             } else if let error = model.error, model.apps.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.apps.isEmpty {
-                ContentUnavailableView("Пока нет откликов",
+                ContentUnavailableView(t("volunteer.appsEmptyTitle", "Пока нет откликов"),
                                        systemImage: "tray",
-                                       description: Text("Когда волонтёры откликнутся, они появятся здесь."))
+                                       description: Text(t("volunteer.appsEmptyHint", "Когда волонтёры откликнутся, они появятся здесь.")))
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
@@ -92,21 +92,21 @@ struct MissionApplicationsView: View {
                 .refreshable { await model.load() }
             }
         }
-        .navigationTitle("Отклики")
+        .navigationTitle(t("volunteer.applicationsNavTitle", "Отклики"))
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Принять волонтёра?",
+        .confirmationDialog(t("volunteer.acceptAskTitle", "Принять волонтёра?"),
                             isPresented: Binding(get: { confirmAccept != nil }, set: { if !$0 { confirmAccept = nil } }),
                             titleVisibility: .visible) {
             if let app = confirmAccept {
-                Button("Принять \(app.user.name)") { Task { await model.accept(app.id) } }
-                Button("Отмена", role: .cancel) {}
+                Button(t("volunteer.acceptNamed", "Принять {{name}}").replacingOccurrences(of: "{{name}}", with: app.user.name)) { Task { await model.accept(app.id) } }
+                Button(t("common.cancel", "Отмена"), role: .cancel) {}
             }
         } message: {
-            Text("Остальные отклики будут отклонены автоматически.")
+            Text(t("volunteer.acceptDeclineRest", "Остальные отклики будут отклонены автоматически."))
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
         .task { if model.apps.isEmpty { await model.load() } }
     }
 
@@ -140,7 +140,7 @@ struct MissionApplicationsView: View {
                     Text("@\(app.user.username)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                if accepted { VolBadge(text: "ПРИНЯТ", tint: Color(red: 0.06, green: 0.73, blue: 0.51), systemImage: "checkmark", solid: true) }
+                if accepted { VolBadge(text: t("volunteer.badgeAccepted", "ПРИНЯТ"), tint: Color(red: 0.06, green: 0.73, blue: 0.51), systemImage: "checkmark", solid: true) }
             }
 
             if !app.message.isEmpty {
@@ -156,7 +156,7 @@ struct MissionApplicationsView: View {
                 Button { confirmAccept = app } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark")
-                        Text("Принять волонтёра").font(.system(size: 13, weight: .black))
+                        Text(t("volunteer.acceptVolunteer", "Принять волонтёра")).font(.system(size: 13, weight: .black))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)

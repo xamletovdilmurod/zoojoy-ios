@@ -19,54 +19,56 @@ struct DataStorageView: View {
         AutoDownloadPrefs(encoded: autoDownloadRaw)
     }
 
-    private let kinds: [(key: String, symbol: String, label: String, sub: String)] = [
-        ("photos",  "photo",          "Фото",        "JPEG, PNG, HEIC"),
-        ("videos",  "film",           "Видео",       "MP4 в чатах"),
-        ("voice",   "mic",            "Голосовые",   "Аудио-сообщения"),
-        ("files",   "paperclip",      "Файлы",       "Документы и архивы"),
-        ("circles", "video.circle",   "Кружки",      "Видео-кружки в чатах"),
-    ]
+    @MainActor private var kinds: [(key: String, symbol: String, label: String, sub: String)] {
+        [
+            ("photos",  "photo",          t("attachment.photo", "Фото"),               t("data.kind.photos.sub", "JPEG, PNG, HEIC")),
+            ("videos",  "film",           t("attachment.video", "Видео"),              t("data.kind.videos.sub", "MP4 в чатах")),
+            ("voice",   "mic",            t("data.kind.voice", "Голосовые"),           t("data.kind.voice.sub", "Аудио-сообщения")),
+            ("files",   "paperclip",      t("data.kind.files", "Файлы"),               t("data.kind.files.sub", "Документы и архивы")),
+            ("circles", "video.circle",   t("chatDetail.circleTitle", "Кружки"),       t("data.kind.circles.sub", "Видео-кружки в чатах")),
+        ]
+    }
 
     var body: some View {
         Form {
             storageSection
-            networkSection(network: "wifi", title: "Авто-загрузка в Wi-Fi",
-                           footer: "Когда вы подключены к Wi-Fi, эти файлы будут скачиваться сами.")
-            networkSection(network: "mobile", title: "Авто-загрузка в мобильной сети",
-                           footer: "Скачивание через мобильный интернет может использовать ваш тарифный план.")
+            networkSection(network: "wifi", title: t("data.autoDownload.wifi.title", "Авто-загрузка в Wi-Fi"),
+                           footer: t("data.autoDownload.wifi.footer", "Когда вы подключены к Wi-Fi, эти файлы будут скачиваться сами."))
+            networkSection(network: "mobile", title: t("data.autoDownload.mobile.title", "Авто-загрузка в мобильной сети"),
+                           footer: t("data.autoDownload.mobile.footer", "Скачивание через мобильный интернет может использовать ваш тарифный план."))
         }
-        .navigationTitle("Данные и память")
+        .navigationTitle(t("profileOwner.rowData", "Данные и память"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await recalcCache() }
-        .confirmationDialog("Очистить весь кэш?", isPresented: $showClearConfirm, titleVisibility: .visible) {
-            Button("Очистить всё", role: .destructive) { Task { await clearCache() } }
-            Button("Отмена", role: .cancel) {}
+        .confirmationDialog(t("data.clearCache.confirmTitle", "Очистить весь кэш?"), isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button(t("data.clearCache.confirmAll", "Очистить всё"), role: .destructive) { Task { await clearCache() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Освободится \(fmtBytes(cacheBytes)). Все скачанные медиа удалятся — их можно скачать заново.")
+            Text(t("data.clearCache.freedPrefix", "Освободится") + " \(fmtBytes(cacheBytes)). " + t("data.clearCache.freedSuffix", "Все скачанные медиа удалятся — их можно скачать заново."))
         }
     }
 
-    private var storageSection: some View {
+    @MainActor private var storageSection: some View {
         Section {
             HStack(spacing: 12) {
                 ProfileIconChip(systemName: "chart.pie.fill", tint: .orange)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Использование памяти")
-                    Text(calculating ? "Подсчёт…" : "Кэш приложения: \(fmtBytes(cacheBytes))")
+                    Text(t("data.storage.usage", "Использование памяти"))
+                    Text(calculating ? t("data.storage.calculating", "Подсчёт…") : t("data.storage.appCache", "Кэш приложения:") + " \(fmtBytes(cacheBytes))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
             Button(role: .destructive) { showClearConfirm = true } label: {
-                Text("Очистить весь кэш · \(fmtBytes(cacheBytes))").frame(maxWidth: .infinity)
+                Text(t("data.clearCache.button", "Очистить весь кэш") + " · \(fmtBytes(cacheBytes))").frame(maxWidth: .infinity)
             }
             .disabled(cacheBytes == 0)
         } footer: {
-            Text("Удалённые медиа можно скачать заново — оригиналы хранятся на сервере. Это просто очистка локального кэша.")
+            Text(t("data.storage.footer", "Удалённые медиа можно скачать заново — оригиналы хранятся на сервере. Это просто очистка локального кэша."))
         }
     }
 
-    private func networkSection(network: String, title: String, footer: String) -> some View {
+    @MainActor private func networkSection(network: String, title: String, footer: String) -> some View {
         Section {
             ForEach(kinds, id: \.key) { kind in
                 Toggle(isOn: binding(kind: kind.key, network: network)) {
@@ -116,13 +118,13 @@ struct DataStorageView: View {
         await recalcCache()
     }
 
-    private func fmtBytes(_ n: Int64) -> String {
-        if n < 1024 { return "\(n) Б" }
+    @MainActor private func fmtBytes(_ n: Int64) -> String {
+        if n < 1024 { return "\(n) " + t("data.unit.bytes", "Б") }
         let kb = Double(n) / 1024
-        if kb < 1024 { return String(format: "%.1f КБ", kb) }
+        if kb < 1024 { return String(format: "%.1f \(t("data.unit.kb", "КБ"))", kb) }
         let mb = kb / 1024
-        if mb < 1024 { return String(format: "%.1f МБ", mb) }
-        return String(format: "%.2f ГБ", mb / 1024)
+        if mb < 1024 { return String(format: "%.1f \(t("data.unit.mb", "МБ"))", mb) }
+        return String(format: "%.2f \(t("data.unit.gb", "ГБ"))", mb / 1024)
     }
 }
 

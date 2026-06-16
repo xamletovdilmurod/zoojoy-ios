@@ -38,11 +38,11 @@ struct StoryViewersSheet: View {
                     EmptyView()
                 }
             }
-            .navigationTitle("Кто посмотрел")
+            .navigationTitle(t("stories.viewers.title", "Кто посмотрел"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Готово") { dismiss() }
+                    Button(t("publicProfile.done", "Готово")) { dismiss() }
                 }
             }
         }
@@ -56,7 +56,10 @@ struct StoryViewersSheet: View {
                 HStack(spacing: 16) {
                     statTile(value: data.viewsCount, label: storyViewsLabel(data.viewsCount), icon: "eye")
                     statTile(value: data.reactionsCount,
-                             label: pluralRu(data.reactionsCount, "реакция", "реакции", "реакций"),
+                             label: pluralRu(data.reactionsCount,
+                                             t("stories.viewers.reaction.one", "реакция"),
+                                             t("stories.viewers.reaction.few", "реакции"),
+                                             t("stories.viewers.reaction.many", "реакций")),
                              icon: "heart")
                 }
                 .frame(maxWidth: .infinity)
@@ -64,7 +67,7 @@ struct StoryViewersSheet: View {
             }
 
             if !data.reactions.isEmpty {
-                Section("Реакции") {
+                Section(t("stories.viewers.reactions", "Реакции")) {
                     ForEach(data.reactions) { bucket in
                         HStack(spacing: 10) {
                             Text(bucket.emoji).font(.system(size: 22))
@@ -77,9 +80,9 @@ struct StoryViewersSheet: View {
                 }
             }
 
-            Section("Просмотры") {
+            Section(t("stories.viewers.views", "Просмотры")) {
                 if data.viewers.isEmpty {
-                    Text("Пока никто не посмотрел.")
+                    Text(t("stories.viewers.empty", "Пока никто не посмотрел."))
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(data.viewers) { viewer in

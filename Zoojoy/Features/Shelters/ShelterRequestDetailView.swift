@@ -139,14 +139,14 @@ struct ShelterRequestDetailView: View {
                 }
             }
         }
-        .navigationTitle(model.request?.requester.name ?? "Заявка")
+        .navigationTitle(model.request?.requester.name ?? t("shelterRequest.title", "Заявка"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.request == nil { await model.load() } }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.error != nil && model.request != nil },
             set: { if !$0 { model.error = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.error ?? "") }
     }
 
@@ -154,11 +154,11 @@ struct ShelterRequestDetailView: View {
         List {
             Section { hero(request) }
 
-            Section("Документы") {
+            Section(t("shelterRequest.documents", "Документы")) {
                 let docs = request.documents ?? []
                 if docs.isEmpty {
-                    ShelterEmptyState(icon: "doc.text", title: "Документы не приложены",
-                                      message: "Запросите документы у усыновителя, чтобы продолжить.")
+                    ShelterEmptyState(icon: "doc.text", title: t("shelterRequest.noDocuments", "Документы не приложены"),
+                                      message: t("shelterRequest.noDocumentsHint", "Запросите документы у усыновителя, чтобы продолжить."))
                 } else {
                     ForEach(docs) { doc in
                         HStack {
@@ -176,7 +176,7 @@ struct ShelterRequestDetailView: View {
                 }
             }
 
-            Section("Животное") {
+            Section(t("shelterRequest.animal", "Животное")) {
                 NavigationLink {
                     AnimalDetailView(slug: request.animal.slug)
                 } label: {
@@ -192,22 +192,22 @@ struct ShelterRequestDetailView: View {
                 }
             }
 
-            Section("Действия") {
+            Section(t("shelterRequest.actions", "Действия")) {
                 Button {
                     Task { await model.setStatus(.underReview) }
-                } label: { Label("На рассмотрение", systemImage: "eye") }
+                } label: { Label(t("shelterRequest.action.underReview", "На рассмотрение"), systemImage: "eye") }
                     .disabled(request.status == .underReview)
                 Button {
                     Task { await model.setStatus(.infoRequired) }
-                } label: { Label("Запросить документы", systemImage: "paperclip") }
+                } label: { Label(t("shelterRequest.action.requestDocuments", "Запросить документы"), systemImage: "paperclip") }
                     .disabled(request.status == .infoRequired)
                 Button {
                     Task { await model.respond("approve") }
-                } label: { Label("Одобрить", systemImage: "checkmark") }
+                } label: { Label(t("shelterRequest.action.approve", "Одобрить"), systemImage: "checkmark") }
                     .disabled(request.status == .approved || request.status == .signed)
                 Button(role: .destructive) {
                     confirmDecline = true
-                } label: { Label("Отклонить", systemImage: "xmark") }
+                } label: { Label(t("shelterRequest.action.decline", "Отклонить"), systemImage: "xmark") }
                     .disabled(request.status == .declined)
             }
 
@@ -217,8 +217,8 @@ struct ShelterRequestDetailView: View {
                     set: { _ in Task { await model.togglePriority() } }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Поднять приоритет")
-                        Text(request.isPriority ? "Заявка в приоритете" : "Стандартная обработка")
+                        Text(t("shelterRequest.raisePriority", "Поднять приоритет"))
+                        Text(request.isPriority ? t("shelterRequest.priorityOn", "Заявка в приоритете") : t("shelterRequest.priorityOff", "Стандартная обработка"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -227,9 +227,9 @@ struct ShelterRequestDetailView: View {
                     showAssign = true
                 } label: {
                     HStack {
-                        Label("Куратор", systemImage: "person.crop.circle.badge.checkmark")
+                        Label(t("shelterRequest.curator", "Куратор"), systemImage: "person.crop.circle.badge.checkmark")
                         Spacer()
-                        Text(request.assignedTo?.name ?? "Не назначен")
+                        Text(request.assignedTo?.name ?? t("shelterRequest.unassigned", "Не назначен"))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -243,7 +243,7 @@ struct ShelterRequestDetailView: View {
                         if model.startingChat {
                             ProgressView()
                         } else {
-                            Label("Открыть чат с усыновителем", systemImage: "message.fill")
+                            Label(t("shelterRequest.openChatWithAdopter", "Открыть чат с усыновителем"), systemImage: "message.fill")
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -258,18 +258,18 @@ struct ShelterRequestDetailView: View {
         )) { conversationId in
             ConversationView(conversationId: conversationId)
         }
-        .confirmationDialog("Отклонить заявку?", isPresented: $confirmDecline, titleVisibility: .visible) {
-            Button("Отклонить", role: .destructive) { Task { await model.respond("decline") } }
-            Button("Отмена", role: .cancel) {}
+        .confirmationDialog(t("shelterRequest.declineConfirmTitle", "Отклонить заявку?"), isPresented: $confirmDecline, titleVisibility: .visible) {
+            Button(t("shelterRequest.action.decline", "Отклонить"), role: .destructive) { Task { await model.respond("decline") } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Усыновитель получит уведомление.")
+            Text(t("shelterRequest.declineConfirmBody", "Усыновитель получит уведомление."))
         }
-        .confirmationDialog("Назначить куратора", isPresented: $showAssign, titleVisibility: .visible) {
-            Button("Не назначен") { Task { await model.assign(nil) } }
+        .confirmationDialog(t("shelterRequest.assignCurator", "Назначить куратора"), isPresented: $showAssign, titleVisibility: .visible) {
+            Button(t("shelterRequest.unassigned", "Не назначен")) { Task { await model.assign(nil) } }
             ForEach(model.members) { member in
                 Button(member.name) { Task { await model.assign(member.userId) } }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         }
     }
 
@@ -279,7 +279,7 @@ struct ShelterRequestDetailView: View {
             Text(request.requester.name).font(.headline)
             Text("@\(request.requester.username)").font(.caption).foregroundStyle(.secondary)
             if let joined = request.requester.dateJoined {
-                Text("С нами с \(joined.ruShort)").font(.caption).foregroundStyle(.secondary)
+                Text("\(t("shelterRequest.withUsSince", "С нами с")) \(joined.ruShort)").font(.caption).foregroundStyle(.secondary)
             }
             if let paws = request.requester.pawsBalance {
                 Label("\(paws)", systemImage: "pawprint.fill").font(.caption.weight(.semibold))

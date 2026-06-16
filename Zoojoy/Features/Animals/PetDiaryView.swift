@@ -110,11 +110,11 @@ struct PetDiaryView: View {
                     if model.entries.isEmpty {
                         Section {
                             ContentUnavailableView(
-                                "Дневник пуст",
+                                t("diary.empty.title", "Дневник пуст"),
                                 systemImage: "book",
                                 description: Text(isOwner
-                                    ? "Добавьте первую запись — прививку, визит к врачу или важный момент."
-                                    : "Владелец ещё не делал записей о питомце.")
+                                    ? t("diary.empty.owner", "Добавьте первую запись — прививку, визит к врачу или важный момент.")
+                                    : t("diary.empty.viewer", "Владелец ещё не делал записей о питомце."))
                             )
                         }
                     } else {
@@ -124,7 +124,7 @@ struct PetDiaryView: View {
                                     if isOwner {
                                         Button(role: .destructive) {
                                             Task { await model.delete(entry.id) }
-                                        } label: { Label("Удалить", systemImage: "trash") }
+                                        } label: { Label(t("common.delete", "Удалить"), systemImage: "trash") }
                                         .disabled(model.deleting.contains(entry.id))
                                     }
                                 }
@@ -134,7 +134,7 @@ struct PetDiaryView: View {
                 .refreshable { await model.load() }
             }
         }
-        .navigationTitle("Дневник питомца")
+        .navigationTitle(t("diary.title", "Дневник питомца"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if isOwner {
@@ -147,9 +147,9 @@ struct PetDiaryView: View {
             DiaryComposer { entry in await model.create(entry) }
         }
         .task { if model.entries.isEmpty { await model.load() } }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 }
 
@@ -175,7 +175,7 @@ private struct DiaryEntryRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             if let reminder = entry.nextReminderAt {
-                Label("Напомним \(reminder.ruShort)", systemImage: "bell")
+                Label("\(t("diary.remindOn", "Напомним")) \(reminder.ruShort)", systemImage: "bell")
                     .font(.caption2.bold()).foregroundStyle(.orange)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Color.orange.opacity(0.12), in: Capsule())
@@ -198,29 +198,29 @@ private struct DiaryComposer: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Тип") {
-                    Picker("Тип", selection: $kind) {
+                Section(t("diary.field.kind", "Тип")) {
+                    Picker(t("diary.field.kind", "Тип"), selection: $kind) {
                         ForEach(DiaryKind.allCases, id: \.self) { k in
                             Text(k.label).tag(k)
                         }
                     }
                 }
-                Section("Заголовок") {
-                    TextField(kind == .vaccine ? "Например: Прививка от бешенства" : "Краткое название",
+                Section(t("volunteer.titleLabel", "Заголовок")) {
+                    TextField(kind == .vaccine ? t("diary.title.placeholderVaccine", "Например: Прививка от бешенства") : t("diary.title.placeholder", "Краткое название"),
                               text: $title)
                 }
-                Section("Подробности") {
-                    TextField("Что произошло, наблюдения, реакция питомца…",
+                Section(t("diary.field.details", "Подробности")) {
+                    TextField(t("diary.details.placeholder", "Что произошло, наблюдения, реакция питомца…"),
                               text: $details, axis: .vertical).lineLimit(3...8)
                 }
                 if kind == .vaccine || kind == .vet {
-                    Section("Напомнить через") {
-                        Picker("Напомнить", selection: $reminderDays) {
-                            Text("Без").tag(Int?.none)
-                            Text("30 дн").tag(Int?.some(30))
-                            Text("90 дн").tag(Int?.some(90))
-                            Text("180 дн").tag(Int?.some(180))
-                            Text("Год").tag(Int?.some(365))
+                    Section(t("diary.field.remindAfter", "Напомнить через")) {
+                        Picker(t("diary.field.remind", "Напомнить"), selection: $reminderDays) {
+                            Text(t("diary.remind.none", "Без")).tag(Int?.none)
+                            Text(t("diary.remind.30d", "30 дн")).tag(Int?.some(30))
+                            Text(t("diary.remind.90d", "90 дн")).tag(Int?.some(90))
+                            Text(t("diary.remind.180d", "180 дн")).tag(Int?.some(180))
+                            Text(t("diary.remind.year", "Год")).tag(Int?.some(365))
                         }.pickerStyle(.segmented)
                     }
                 }
@@ -243,7 +243,7 @@ private struct DiaryComposer: View {
                         }
                     } label: {
                         HStack {
-                            if busy { ProgressView() } else { Text("Сохранить").bold() }
+                            if busy { ProgressView() } else { Text(t("common.save", "Сохранить")).bold() }
                         }.frame(maxWidth: .infinity)
                     }
                     .disabled(busy ||
@@ -253,11 +253,11 @@ private struct DiaryComposer: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Новая запись")
+            .navigationTitle(t("diary.composer.title", "Новая запись"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(t("common.cancel", "Отмена")) { dismiss() }
                 }
             }
         }

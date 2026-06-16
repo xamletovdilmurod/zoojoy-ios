@@ -229,22 +229,22 @@ struct StoryViewerView: View {
                 UserProfileView(username: target.username)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("Закрыть") { profileUser = nil }
+                            Button(t("common.close", "Закрыть")) { profileUser = nil }
                         }
                     }
             }
         }
-        .confirmationDialog("Удалить историю?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) { Task { await deleteCurrent() } }
-            Button("Отмена", role: .cancel) {}
+        .confirmationDialog(t("stories.viewer.deleteTitle", "Удалить историю?"), isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button(t("common.delete", "Удалить"), role: .destructive) { Task { await deleteCurrent() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Это действие нельзя отменить. Истории всё равно автоматически удаляются через 24 часа.")
+            Text(t("stories.viewer.deleteBody", "Это действие нельзя отменить. Истории всё равно автоматически удаляются через 24 часа."))
         }
-        .alert("Не удалось", isPresented: Binding(
+        .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
             get: { actionError != nil },
             set: { if !$0 { actionError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
             Text(actionError ?? "")
         }
@@ -304,7 +304,7 @@ struct StoryViewerView: View {
     private var peekPill: some View {
         HStack(spacing: 5) {
             Image(systemName: "eye.slash").font(.system(size: 11))
-            Text("предпросмотр").font(.system(size: 11, weight: .bold))
+            Text(t("stories.viewer.preview", "предпросмотр")).font(.system(size: 11, weight: .bold))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10).padding(.vertical, 4)
@@ -381,7 +381,7 @@ struct StoryViewerView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "person.2.fill")
-                        Text("Кто посмотрел · \(story.viewsCount)")
+                        Text("\(t("stories.viewer.whoViewed", "Кто посмотрел")) · \(story.viewsCount)")
                             .font(.system(size: 13, weight: .bold))
                     }
                     .foregroundStyle(.white)
@@ -517,7 +517,7 @@ struct StoryViewerByUsername: View {
             } else if let error {
                 VStack(spacing: 12) {
                     Text(error).foregroundStyle(.white)
-                    Button("Закрыть") { onClose() }.tint(.white)
+                    Button(t("common.close", "Закрыть")) { onClose() }.tint(.white)
                 }
             } else {
                 StoryViewerLoadingSkeleton()

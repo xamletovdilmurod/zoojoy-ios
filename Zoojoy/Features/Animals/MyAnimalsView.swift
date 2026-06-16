@@ -45,11 +45,11 @@ struct MyAnimalsView: View {
                         .transition(.opacity)
                 } else if model.animals.isEmpty {
                     ContentUnavailableView {
-                        Label("У вас пока нет объявлений", systemImage: "square.stack.3d.up")
+                        Label(t("myAnimals.emptyTitle", "У вас пока нет объявлений"), systemImage: "square.stack.3d.up")
                     } description: {
-                        Text("Опубликуйте питомца, и потенциальные хозяева увидят его в каталоге.")
+                        Text(t("myAnimals.emptyDescription", "Опубликуйте питомца, и потенциальные хозяева увидят его в каталоге."))
                     } actions: {
-                        Button("Создать объявление") { showNew = true }
+                        Button(t("myAnimals.createListing", "Создать объявление")) { showNew = true }
                             .buttonStyle(.borderedProminent)
                     }
                     .transition(.opacity)
@@ -68,7 +68,7 @@ struct MyAnimalsView: View {
                     .transition(.opacity)
                 }
             }
-            .navigationTitle("Мои объявления")
+            .navigationTitle(t("profileOwner.rowMyListings", "Мои объявления"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showNew = true } label: { Image(systemName: "plus") }

@@ -45,10 +45,10 @@ struct ChannelsListView: View {
                     .font(.title2)
                     .foregroundStyle(.white)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Создать канал")
+                    Text(t("channels.create", "Создать канал"))
                         .font(.headline)
                         .foregroundStyle(.white)
-                    Text("Только для модераторов")
+                    Text(t("channels.modsOnly", "Только для модераторов"))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.8))
                 }
@@ -85,10 +85,10 @@ struct ChannelsListView: View {
                                             .font(.title2)
                                             .foregroundStyle(.white)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text("Создать канал")
+                                            Text(t("channels.create", "Создать канал"))
                                                 .font(.headline)
                                                 .foregroundStyle(.white)
-                                            Text("Только для модераторов")
+                                            Text(t("channels.modsOnly", "Только для модераторов"))
                                                 .font(.caption)
                                                 .foregroundStyle(.white.opacity(0.8))
                                         }
@@ -100,9 +100,9 @@ struct ChannelsListView: View {
                         }
 
                         if model.channels.isEmpty {
-                            ContentUnavailableView("Пока нет каналов",
+                            ContentUnavailableView(t("channels.empty.title", "Пока нет каналов"),
                                                    systemImage: "antenna.radiowaves.left.and.right",
-                                                   description: Text("Скоро появятся первые публикации"))
+                                                   description: Text(t("channels.empty.desc", "Скоро появятся первые публикации")))
                         } else {
                             Section {
                                 ForEach(model.channels) { channel in
@@ -121,7 +121,7 @@ struct ChannelsListView: View {
                     .refreshable { await model.load() }
                 }
             }
-            .navigationTitle("Каналы")
+            .navigationTitle(t("home.channelsTitle", "Каналы"))
         }
         .task { if model.channels.isEmpty { await model.load() } }
     }
@@ -156,7 +156,7 @@ struct ChannelRow: View {
             Spacer(minLength: 8)
 
             if channel.isSubscribed {
-                Text("Подписан")
+                Text(t("channels.subscribed", "Подписан"))
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
@@ -167,7 +167,7 @@ struct ChannelRow: View {
         .padding(.vertical, 4)
     }
 
-    private var subtitle: String {
+    @MainActor private var subtitle: String {
         let subs = "\(channel.subscribersCount) " + pluralRu(channel.subscribersCount, "подписчик", "подписчика", "подписчиков")
         let posts = "\(channel.postsCount) " + pluralRu(channel.postsCount, "пост", "поста", "постов")
         return "\(subs) · \(posts)"

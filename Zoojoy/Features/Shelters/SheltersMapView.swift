@@ -55,6 +55,16 @@ struct SheltersMapView: View {
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var selected: Shelter?
 
+    /// Localized "<n> shelters on the map" caption. The bundled key carries the
+    /// per-language phrasing (RU uses the precise plural fallback below); the
+    /// `{{count}}` token is substituted with the live pin count.
+    private var pinCountLabel: String {
+        let n = model.pinned.count
+        let fallback = "\(n) " + pluralRu(n, "приют", "приюта", "приютов") + " на карте"
+        return t("shelters.mapPinCount", fallback)
+            .replacingOccurrences(of: "{{count}}", with: "\(n)")
+    }
+
     var body: some View {
         Map(position: $cameraPosition) {
             ForEach(model.pinned) { shelter in
@@ -82,14 +92,14 @@ struct SheltersMapView: View {
         .overlay(alignment: .top) {
             HStack {
                 Image(systemName: model.loading ? "hourglass" : "mappin.and.ellipse")
-                Text("\(model.pinned.count) " + pluralRu(model.pinned.count, "приют", "приюта", "приютов") + " на карте")
+                Text(pinCountLabel)
                     .font(.subheadline.weight(.semibold))
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
         }
-        .navigationTitle("Карта приютов")
+        .navigationTitle(t("shelters.mapTitle", "Карта приютов"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $selected) { shelter in
             ShelterView(slug: shelter.slug)

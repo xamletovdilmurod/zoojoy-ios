@@ -46,7 +46,7 @@ struct NewCuratorRequestView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    reasonLabel("Причина")
+                    reasonLabel(t("volunteer.curatorReasonLabel", "Причина"))
                     FlowLayout(spacing: 8) {
                         ForEach(CuratorReason.allCases) { r in
                             Button { model.reason = r } label: {
@@ -63,8 +63,8 @@ struct NewCuratorRequestView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    reasonLabel("Описание")
-                    TextField("Опишите ситуацию: что произошло, кто участвует, чем нужна помощь.",
+                    reasonLabel(t("volunteer.descLabel", "Описание"))
+                    TextField(t("volunteer.curatorDescPlaceholder", "Опишите ситуацию: что произошло, кто участвует, чем нужна помощь."),
                               text: $model.description, axis: .vertical)
                         .lineLimit(6...12)
                         .padding(14)
@@ -76,9 +76,9 @@ struct NewCuratorRequestView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    optionalLabel("Связанный питомец")
+                    optionalLabel(t("volunteer.curatorLinkedPet", "Связанный питомец"))
                     Button { showAnimalPicker = true } label: {
-                        pickerRow(icon: "heart", placeholder: model.animalLabel ?? "Выбрать питомца",
+                        pickerRow(icon: "heart", placeholder: model.animalLabel ?? t("volunteer.curatorPickPet", "Выбрать питомца"),
                                   selected: model.animalLabel != nil) {
                             if model.animalSlug != nil { model.animalSlug = nil; model.animalLabel = nil }
                         }
@@ -87,9 +87,9 @@ struct NewCuratorRequestView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    optionalLabel("Связанный приют")
+                    optionalLabel(t("volunteer.curatorLinkedShelter", "Связанный приют"))
                     Button { showShelterPicker = true } label: {
-                        pickerRow(icon: "house", placeholder: model.shelterLabel ?? "Выбрать приют",
+                        pickerRow(icon: "house", placeholder: model.shelterLabel ?? t("volunteer.curatorPickShelter", "Выбрать приют"),
                                   selected: model.shelterLabel != nil) {
                             if model.shelterId != nil { model.shelterId = nil; model.shelterLabel = nil }
                         }
@@ -102,7 +102,7 @@ struct NewCuratorRequestView: View {
                 } label: {
                     Group {
                         if model.saving { ProgressView().tint(.white) }
-                        else { Text(model.canSubmit ? "Отправить запрос" : "Опишите ситуацию подробнее")
+                        else { Text(model.canSubmit ? t("volunteer.curatorSubmit", "Отправить запрос") : t("volunteer.curatorDescribeMore", "Опишите ситуацию подробнее"))
                                 .font(.system(size: 16, weight: .heavy)) }
                     }
                     .foregroundStyle(model.canSubmit || model.saving ? .white : Color(red: 0.79, green: 0.50, blue: 0.37))
@@ -118,7 +118,7 @@ struct NewCuratorRequestView: View {
                 .buttonStyle(.plain).disabled(!model.canSubmit)
                 .padding(.top, 6)
 
-                Text("Опишите ситуацию подробно — куратор увидит запрос сразу после отправки.")
+                Text(t("volunteer.curatorHint", "Опишите ситуацию подробно — куратор увидит запрос сразу после отправки."))
                     .font(.caption2).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).multilineTextAlignment(.center)
             }
@@ -126,7 +126,7 @@ struct NewCuratorRequestView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
-        .navigationTitle("Новый запрос")
+        .navigationTitle(t("volunteer.curatorNewRequestTitle", "Новый запрос"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $createdId) { id in
             CuratorRequestView(id: id)
@@ -143,9 +143,9 @@ struct NewCuratorRequestView: View {
                 model.shelterLabel = name
             }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.error ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.error ?? "") }
     }
 
     private func reasonLabel(_ text: String) -> some View {
@@ -156,7 +156,7 @@ struct NewCuratorRequestView: View {
     private func optionalLabel(_ text: String) -> some View {
         HStack(spacing: 6) {
             reasonLabel(text)
-            Text("необязательно").font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(t("common.optional", "необязательно")).font(.system(size: 10)).foregroundStyle(.secondary)
         }
     }
 
@@ -202,8 +202,8 @@ private struct CuratorAnimalPicker: View {
                 } else if let error, animals.isEmpty {
                     LoadFailureView(message: error) { Task { await load() } }
                 } else if animals.isEmpty {
-                    ContentUnavailableView("Нет питомцев", systemImage: "pawprint",
-                                           description: Text("У вас пока нет объявлений."))
+                    ContentUnavailableView(t("volunteer.curatorNoPets", "Нет питомцев"), systemImage: "pawprint",
+                                           description: Text(t("volunteer.curatorNoListings", "У вас пока нет объявлений.")))
                 } else {
                     List(animals) { animal in
                         Button {
@@ -221,9 +221,9 @@ private struct CuratorAnimalPicker: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("Выбрать питомца")
+            .navigationTitle(t("volunteer.curatorPickPet", "Выбрать питомца"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(t("common.close", "Закрыть")) { dismiss() } } }
         }
         .task { await load() }
     }
@@ -253,7 +253,7 @@ private struct CuratorShelterPicker: View {
                 } else if let error, shelters.isEmpty {
                     LoadFailureView(message: error) { Task { await load() } }
                 } else if shelters.isEmpty {
-                    ContentUnavailableView("Нет приютов", systemImage: "house")
+                    ContentUnavailableView(t("volunteer.curatorNoShelters", "Нет приютов"), systemImage: "house")
                 } else {
                     List(shelters) { shelter in
                         Button {
@@ -276,9 +276,9 @@ private struct CuratorShelterPicker: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("Выбрать приют")
+            .navigationTitle(t("volunteer.curatorPickShelter", "Выбрать приют"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(t("common.close", "Закрыть")) { dismiss() } } }
         }
         .task { await load() }
     }

@@ -54,7 +54,7 @@ struct GoogleAuthView: View {
         case .idle:
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large).tint(AuthPalette.coral)
-                Text("Вход через Google…").font(.system(size: 15, weight: .bold))
+                Text(t("auth.google.signingIn", "Вход через Google…")).font(.system(size: 15, weight: .bold))
             }
         case .code:
             codeEntry
@@ -63,9 +63,9 @@ struct GoogleAuthView: View {
         case .error:
             AuthResultCard(
                 success: false,
-                title: "Не удалось войти",
-                message: model.errorMessage ?? "Что-то пошло не так.",
-                ctaTitle: "Войти другим способом",
+                title: t("auth.google.signInFailed", "Не удалось войти"),
+                message: model.errorMessage ?? t("common.somethingWentWrong", "Что-то пошло не так."),
+                ctaTitle: t("auth.signInAnotherWay", "Войти другим способом"),
                 action: { dismiss() }
             )
         }
@@ -74,10 +74,10 @@ struct GoogleAuthView: View {
     private var codeEntry: some View {
         VStack(spacing: 0) {
             AuthBouncingCat(size: 96).padding(.bottom, 8)
-            Text("Введите код из письма")
+            Text(t("auth.code.title", "Введите код из письма"))
                 .font(.system(size: 22, weight: .black))
-            (Text("Мы отправили 6-значный код на\n")
-                + Text(model.email ?? "ваш email").bold().foregroundColor(.primary))
+            (Text(t("auth.code.sentTo", "Мы отправили 6-значный код на\n"))
+                + Text(model.email ?? t("auth.code.yourEmail", "ваш email")).bold().foregroundColor(.primary))
                 .font(.system(size: 14))
                 .foregroundStyle(AuthPalette.warm)
                 .multilineTextAlignment(.center)
@@ -101,7 +101,7 @@ struct GoogleAuthView: View {
                 .padding(.bottom, 16)
 
             AuthPrimaryButton(
-                title: "Подтвердить", icon: nil,
+                title: t("common.confirm", "Подтвердить"), icon: nil,
                 busy: model.busy, disabled: model.code.count < 6,
                 action: { Task { await model.submitCode() } }
             )
@@ -116,9 +116,9 @@ struct GoogleAuthView: View {
     private var twoFactorEntry: some View {
         VStack(spacing: 0) {
             AuthBouncingCat(size: 96).padding(.bottom, 8)
-            Text("Облачный пароль")
+            Text(t("auth.cloudPassword", "Облачный пароль"))
                 .font(.system(size: 22, weight: .black))
-            Text("Введите 2FA пароль, который вы задали в настройках Zoojoy.")
+            Text(t("auth.twofa.prompt", "Введите 2FA пароль, который вы задали в настройках Zoojoy."))
                 .font(.system(size: 14)).foregroundStyle(AuthPalette.warm)
                 .multilineTextAlignment(.center)
                 .padding(.top, 8).padding(.bottom, 24)
@@ -135,7 +135,7 @@ struct GoogleAuthView: View {
                 .padding(.bottom, 16)
 
             AuthPrimaryButton(
-                title: "Войти", icon: nil,
+                title: t("auth.signIn", "Войти"), icon: nil,
                 busy: model.busy, disabled: model.cloud.isEmpty,
                 action: { Task { await model.submit2FA() } }
             )
@@ -149,6 +149,7 @@ struct GoogleAuthView: View {
 
     /// Kicks off the web auth session only when the view was opened by
     /// the in-app button (no deep-link params were supplied).
+    @MainActor
     private func startIfNeeded() async {
         guard initialExchange == nil, initialVerifyToken == nil, initialError == nil else { return }
         let startURL = APIClient.baseURL.appendingPathComponent("auth/google/start/")
@@ -161,7 +162,7 @@ struct GoogleAuthView: View {
             if (error as? WebAuthController.AuthError) == .cancelled {
                 dismiss()
             } else {
-                model.fail("Не удалось открыть Google. Попробуй ещё раз.")
+                model.fail(t("auth.google.openFailed", "Не удалось открыть Google. Попробуй ещё раз."))
             }
         }
     }
@@ -247,7 +248,7 @@ final class GoogleAuthModel: ObservableObject {
             mode = .idle
             return
         }
-        errorMessage = "Нет данных для авторизации"
+        errorMessage = t("auth.google.noAuthData", "Нет данных для авторизации")
         mode = .error
     }
 
@@ -302,13 +303,13 @@ final class GoogleAuthModel: ObservableObject {
 
     private func humanError(_ code: String) -> String {
         switch code {
-        case "missing_code":       return "Не получилось получить код от Google."
-        case "bad_state":          return "Сессия истекла. Попробуйте ещё раз."
+        case "missing_code":       return t("auth.google.err.missingCode", "Не получилось получить код от Google.")
+        case "bad_state":          return t("auth.google.err.badState", "Сессия истекла. Попробуйте ещё раз.")
         case "token_not_json", "no_id_token", "verify_failed":
-            return "Не удалось подтвердить ответ Google."
-        case "no_verified_email":  return "Google не вернул подтверждённый email."
-        case "email_send_failed":  return "Не удалось отправить письмо с кодом. Попробуйте позже."
-        case "server_error":       return "Серверная ошибка. Попробуйте ещё раз."
+            return t("auth.google.err.verifyFailed", "Не удалось подтвердить ответ Google.")
+        case "no_verified_email":  return t("auth.google.err.noVerifiedEmail", "Google не вернул подтверждённый email.")
+        case "email_send_failed":  return t("auth.google.err.emailSendFailed", "Не удалось отправить письмо с кодом. Попробуйте позже.")
+        case "server_error":       return t("auth.google.err.serverError", "Серверная ошибка. Попробуйте ещё раз.")
         default:                   return code
         }
     }

@@ -58,13 +58,13 @@ struct ShopView: View {
                 content
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Магазин")
+            .navigationTitle(t("shop.title", "Магазин"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text("Магазин").font(.headline)
-                        Text("\(model.total) товаров")
+                        Text(t("shop.title", "Магазин")).font(.headline)
+                        Text("\(model.total) \(t("shop.itemsCountSuffix", "товаров"))")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
@@ -112,7 +112,7 @@ struct ShopView: View {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.products.isEmpty {
             Spacer()
-            Text("По выбранному фильтру товары не найдены.")
+            Text(t("shop.emptyFilter", "По выбранному фильтру товары не найдены."))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).padding(.horizontal, 24)
             Spacer()
@@ -157,10 +157,10 @@ struct ProductGridCard: View {
                     Text(mktPrice(product.priceUzs))
                         .font(.callout.weight(.black))
                         .foregroundStyle(Color.mktCoral)
-                    Text("сум").font(.caption2).foregroundStyle(Color.mktCoral)
+                    Text(t("shop.currencySum", "сум")).font(.caption2).foregroundStyle(Color.mktCoral)
                 }
                 if !product.inStock {
-                    Text("Нет в наличии")
+                    Text(t("shop.outOfStock", "Нет в наличии"))
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.red)
                 }

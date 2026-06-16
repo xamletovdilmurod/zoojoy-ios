@@ -180,9 +180,13 @@ enum DirHTML {
 }
 
 /// "5 мин · 1 240 просмотров" meta line shared by article card + reader.
+@MainActor
 func dirArticleMeta(readMinutes: Int, viewCount: Int) -> String {
-    let views = pluralRu(viewCount, "просмотр", "просмотра", "просмотров")
-    return "\(readMinutes) мин · \(viewCount) \(views)"
+    let views = pluralRu(viewCount,
+                         t("directory.article.views.one", "просмотр"),
+                         t("directory.article.views.few", "просмотра"),
+                         t("directory.article.views.many", "просмотров"))
+    return "\(readMinutes) \(t("directory.article.minutesShort", "мин")) · \(viewCount) \(views)"
 }
 
 /// Opens a URL via the system handler (Safari / Telegram / phone dialer).

@@ -44,7 +44,7 @@ struct ChannelSubscribersView: View {
             } else if let error = model.error, model.subscribers.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.subscribers.isEmpty {
-                ContentUnavailableView("Пока никто не подписан",
+                ContentUnavailableView(t("channels.subscribers.empty", "Пока никто не подписан"),
                                        systemImage: "person.2",
                                        description: nil)
             } else {
@@ -60,7 +60,7 @@ struct ChannelSubscribersView: View {
                 .refreshable { await model.load() }
             }
         }
-        .navigationTitle("Подписчики")
+        .navigationTitle(t("channels.subscribers.title", "Подписчики"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !model.subscribers.isEmpty {
@@ -104,7 +104,7 @@ struct SubscriberRow: View {
                             .foregroundStyle(.tint)
                     }
                     if subscriber.isOwner {
-                        Text("ВЛАДЕЛЕЦ")
+                        Text(t("channels.subscribers.ownerBadge", "ВЛАДЕЛЕЦ"))
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(Color(red: 1.0, green: 0.42, blue: 0.42))
                             .padding(.horizontal, 7)

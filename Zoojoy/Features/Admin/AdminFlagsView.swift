@@ -46,8 +46,8 @@ struct AdminFlagsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("", selection: $model.showReviewed) {
-                Text("Новые").tag(false)
-                Text("Просмотренные").tag(true)
+                Text(t("admin.flags.tab.new", "Новые")).tag(false)
+                Text(t("admin.flags.tab.reviewed", "Просмотренные")).tag(true)
             }
             .pickerStyle(.segmented)
             .padding()
@@ -62,7 +62,7 @@ struct AdminFlagsView: View {
                 } else if let error = model.error, model.flags.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.flags.isEmpty {
-                    AdmEmpty(title: "Нет флагов в этой категории", systemImage: "checkmark.circle.fill")
+                    AdmEmpty(title: t("admin.flags.empty", "Нет флагов в этой категории"), systemImage: "checkmark.circle.fill")
                 } else {
                     List(model.flags) { flag in
                         FlagCard(flag: flag, busy: model.busyId == flag.id,
@@ -75,7 +75,7 @@ struct AdminFlagsView: View {
                 }
             }
         }
-        .navigationTitle("AI-флаги")
+        .navigationTitle(t("admin.flags.title", "AI-флаги"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.flags.isEmpty { await model.load() } }
     }
@@ -127,11 +127,11 @@ private struct FlagCard: View {
                     HStack(spacing: 6) {
                         Text(flag.matchedRuleLabel.isEmpty ? flag.matchedRule : flag.matchedRuleLabel)
                             .font(.caption.bold())
-                        AdmStatusPill(text: flag.wasBlocked ? "ЗАБЛОКИРОВАНО" : "ПРОПУЩЕНО",
+                        AdmStatusPill(text: flag.wasBlocked ? t("admin.flags.status.blocked", "ЗАБЛОКИРОВАНО") : t("admin.flags.status.passed", "ПРОПУЩЕНО"),
                                       color: flag.wasBlocked ? .red : .orange)
                     }
                     if !flag.matchedTerm.isEmpty {
-                        Text("Совпадение: «\(flag.matchedTerm)»")
+                        Text("\(t("admin.flags.match", "Совпадение")): «\(flag.matchedTerm)»")
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                     flaggedUserRow
@@ -164,7 +164,7 @@ private struct FlagCard: View {
                     .buttonStyle(.bordered).tint(.green)
                 }
                 Button { onReview() } label: {
-                    Text("Просто просмотрено").font(.caption.bold()).frame(maxWidth: .infinity)
+                    Text(t("admin.flags.justReviewed", "Просто просмотрено")).font(.caption.bold()).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered).tint(.secondary)
                 .disabled(busy)

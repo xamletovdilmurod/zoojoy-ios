@@ -88,10 +88,10 @@ struct ChatComposer: View {
         .onChange(of: fieldFocused) { _, focused in
             if focused && showEmojiPanel { showEmojiPanel = false }
         }
-        .alert("Доступ к микрофону", isPresented: $micDenied) {
-            Button("OK", role: .cancel) {}
+        .alert(t("composer.micAccessTitle", "Доступ к микрофону"), isPresented: $micDenied) {
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
-            Text("Разрешите доступ к микрофону в Настройках.")
+            Text(t("composer.micAccessBody", "Разрешите доступ к микрофону в Настройках."))
         }
     }
 
@@ -117,7 +117,7 @@ struct ChatComposer: View {
     private var inputPill: some View {
         HStack(alignment: .bottom, spacing: 0) {
             emojiButton
-            TextField(editing ? "Измени сообщение…" : "Сообщение",
+            TextField(editing ? t("chat.editMessage", "Измени сообщение…") : t("chat.message", "Сообщение"),
                       text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .focused($fieldFocused)
@@ -279,7 +279,7 @@ struct ChatComposer: View {
             Spacer(minLength: 0)
 
             if locked {
-                Text("Зафиксировано")
+                Text(t("composer.locked", "Зафиксировано"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Button { finishRecording(send: true) } label: {
@@ -295,7 +295,7 @@ struct ChatComposer: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.caption.weight(.bold))
-                    Text(aboutToCancel ? "Отпустите для отмены" : "Влево — отмена")
+                    Text(aboutToCancel ? t("composer.releaseToCancel", "Отпустите для отмены") : t("composer.slideToCancel", "Влево — отмена"))
                         .font(.caption2.weight(.medium))
                 }
                 .foregroundStyle(aboutToCancel ? .red : .secondary)
@@ -412,12 +412,16 @@ private struct BlinkModifier: ViewModifier {
 struct InlineEmojiPanel: View {
     let onPick: (String) -> Void
 
-    private static let groups: [(String, [String])] = [
-        ("Смайлы", ["😀","😁","😂","🤣","😊","😍","😘","😉","😎","🥳","😋","🤗","🤔","😴","😭","😢","😡","🥺","😅","😇"]),
-        ("Жесты",  ["👍","👎","👏","🙏","💪","✌️","🤝","👌","🤙","👋","🫶","🤞","✊","🖐️"]),
-        ("Сердца", ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","💕","💖","💔","❣️"]),
-        ("Звери",  ["🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔","🐧","🦄","🐝","🦋"]),
-        ("Прочее", ["🔥","⭐️","🌟","✨","🎉","🎂","🍕","☕️","🌸","🌈","⚡️","💯","🐾","🎵"]),
+    /// Header text is localized in the section `header:` builder (a
+    /// @MainActor view context) — `t(...)` may not run in this stored
+    /// `static let`, so each group carries its localization key + the
+    /// original Russian fallback alongside its emojis.
+    private static let groups: [(key: String, ru: String, emojis: [String])] = [
+        ("composer.emoji.smileys", "Смайлы", ["😀","😁","😂","🤣","😊","😍","😘","😉","😎","🥳","😋","🤗","🤔","😴","😭","😢","😡","🥺","😅","😇"]),
+        ("composer.emoji.gestures", "Жесты",  ["👍","👎","👏","🙏","💪","✌️","🤝","👌","🤙","👋","🫶","🤞","✊","🖐️"]),
+        ("composer.emoji.hearts", "Сердца", ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","💕","💖","💔","❣️"]),
+        ("composer.emoji.animals", "Звери",  ["🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔","🐧","🦄","🐝","🦋"]),
+        ("composer.emoji.other", "Прочее", ["🔥","⭐️","🌟","✨","🎉","🎂","🍕","☕️","🌸","🌈","⚡️","💯","🐾","🎵"]),
     ]
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
@@ -425,10 +429,10 @@ struct InlineEmojiPanel: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
-                ForEach(Self.groups, id: \.0) { group in
+                ForEach(Self.groups, id: \.key) { group in
                     Section {
                         LazyVGrid(columns: columns, spacing: 6) {
-                            ForEach(group.1, id: \.self) { emoji in
+                            ForEach(group.emojis, id: \.self) { emoji in
                                 Button { onPick(emoji) } label: {
                                     Text(emoji).font(.system(size: 30))
                                         .frame(maxWidth: .infinity, minHeight: 38)
@@ -437,7 +441,7 @@ struct InlineEmojiPanel: View {
                             }
                         }
                     } header: {
-                        Text(group.0)
+                        Text(t(group.key, group.ru))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

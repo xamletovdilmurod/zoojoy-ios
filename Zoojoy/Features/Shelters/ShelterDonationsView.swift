@@ -68,7 +68,7 @@ struct ShelterDonationsView: View {
                 donationsSkeleton
             }
         }
-        .navigationTitle("Донаты")
+        .navigationTitle(t("shelter.donations.title", "Донаты"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .task { if model.response == nil { await model.load() } }
@@ -94,23 +94,23 @@ struct ShelterDonationsView: View {
 
             Section {
                 HStack {
-                    statTile("calendar", "За месяц", shelterFmt(model.monthlyReceived))
+                    statTile("calendar", t("shelter.donations.stat.month", "За месяц"), shelterFmt(model.monthlyReceived))
                     Divider()
-                    statTile("person.badge.plus", "Новые", "\(model.newDonors30d)")
+                    statTile("person.badge.plus", t("shelter.donations.stat.new", "Новые"), "\(model.newDonors30d)")
                     Divider()
-                    statTile("chart.line.uptrend.xyaxis", "Средний", shelterFmt(model.averageDonation))
+                    statTile("chart.line.uptrend.xyaxis", t("shelter.donations.stat.average", "Средний"), shelterFmt(model.averageDonation))
                 }
                 .frame(height: 64)
             }
 
-            Section("QR-код приюта") {
+            Section(t("shelter.donations.qrSection", "QR-код приюта")) {
                 qrCard(response)
             }
 
-            Section("Последние пожертвования") {
+            Section(t("shelter.donations.recentSection", "Последние пожертвования")) {
                 if response.donations.isEmpty {
-                    ShelterEmptyState(icon: "heart", title: "Пока пусто",
-                                      message: "Поделитесь QR — первые пожертвования появятся здесь.")
+                    ShelterEmptyState(icon: "heart", title: t("shelter.donations.empty.title", "Пока пусто"),
+                                      message: t("shelter.donations.empty.message", "Поделитесь QR — первые пожертвования появятся здесь."))
                 } else {
                     ForEach(response.donations) { donation in
                         donationRow(donation)
@@ -126,16 +126,16 @@ struct ShelterDonationsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(shelterFmt(model.totalReceived)).font(.largeTitle.bold())
-                Text("сум").font(.title3).foregroundStyle(.secondary)
+                Text(t("shelter.donations.currencySum", "сум")).font(.title3).foregroundStyle(.secondary)
             }
-            Text("получено за всё время").font(.caption).foregroundStyle(.secondary)
+            Text(t("shelter.donations.receivedAllTime", "получено за всё время")).font(.caption).foregroundStyle(.secondary)
             if model.goal > 0 {
                 ProgressView(value: Double(model.pct), total: 100)
                     .tint(.pink)
-                Text("\(model.pct)% от цели · \(shelterFmt(model.goal)) сум")
+                Text("\(model.pct)\(t("shelter.donations.goalProgress", "% от цели · "))\(shelterFmt(model.goal)) \(t("shelter.donations.currencySum", "сум"))")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Цель сбора пока не задана — попросите куратора настроить её в профиле приюта.")
+                Text(t("shelter.donations.goalUnset", "Цель сбора пока не задана — попросите куратора настроить её в профиле приюта."))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -161,15 +161,15 @@ struct ShelterDonationsView: View {
             .frame(width: 220, height: 220)
             .id(model.amount ?? -1)
 
-            Text("Покажите QR жертвователю — оплата пройдёт через Zoojoy.")
+            Text(t("shelter.donations.qrHint", "Покажите QR жертвователю — оплата пройдёт через Zoojoy."))
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
 
-            TextField("Сумма (необязательно)", text: $model.amountText)
+            TextField(t("shelter.donations.amountPlaceholder", "Сумма (необязательно)"), text: $model.amountText)
                 .keyboardType(.numberPad)
                 .textFieldStyle(.roundedBorder)
 
-            ShareLink(item: "\(response.shelter.name) — QR для пожертвований\n\(SheltersAPI.donationQrURL(shelterId: response.shelter.id, amount: model.amount).absoluteString)") {
-                Label("Поделиться", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+            ShareLink(item: "\(response.shelter.name)\(t("shelter.donations.shareSuffix", " — QR для пожертвований"))\n\(SheltersAPI.donationQrURL(shelterId: response.shelter.id, amount: model.amount).absoluteString)") {
+                Label(t("publicProfile.share", "Поделиться"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
         }

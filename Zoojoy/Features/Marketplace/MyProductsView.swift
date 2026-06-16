@@ -55,36 +55,36 @@ struct MyProductsView: View {
                 listContent
             }
         }
-        .navigationTitle("Мои товары")
+        .navigationTitle(t("myProducts.title", "Мои товары"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if model.errorStatus != 403 {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text("Мои товары").font(.headline)
-                        Text("\(model.products.count) карточек")
+                        Text(t("myProducts.title", "Мои товары")).font(.headline)
+                        Text("\(model.products.count) \(t("myProducts.cardsCount", "карточек"))")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
         }
         .task { if model.products.isEmpty { await model.load() } }
-        .alert("Удалить товар?", isPresented: Binding(
+        .alert(t("myProducts.deleteTitle", "Удалить товар?"), isPresented: Binding(
             get: { pendingDelete != nil },
             set: { if !$0 { pendingDelete = nil } }
         )) {
-            Button("Отмена", role: .cancel) {}
-            Button("Удалить", role: .destructive) {
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+            Button(t("common.delete", "Удалить"), role: .destructive) {
                 if let p = pendingDelete { Task { await model.delete(p.id) } }
             }
         } message: {
-            Text("«\(pendingDelete?.title ?? "")» будет удалён без возможности восстановить.")
+            Text("«\(pendingDelete?.title ?? "")» \(t("myProducts.deleteIrreversible", "будет удалён без возможности восстановить."))")
         }
-        .alert("Не удалось удалить", isPresented: Binding(
+        .alert(t("myProducts.deleteFailed", "Не удалось удалить"), isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
             Text(model.actionError ?? "")
         }
@@ -93,12 +93,12 @@ struct MyProductsView: View {
     private var forbiddenState: some View {
         VStack(spacing: 12) {
             Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Color.mktCoral)
-            Text("Раздел только для продавцов")
+            Text(t("myProducts.sellersOnly", "Раздел только для продавцов"))
                 .font(.title3.weight(.heavy)).multilineTextAlignment(.center)
             NavigationLink {
                 BecomeSellerView()
             } label: {
-                Text("Подать заявку").font(.headline).foregroundStyle(.white)
+                Text(t("myProducts.applyAction", "Подать заявку")).font(.headline).foregroundStyle(.white)
                     .padding(.horizontal, 24).padding(.vertical, 12)
                     .background(Color.mktCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
@@ -117,9 +117,9 @@ struct MyProductsView: View {
                 } else if model.products.isEmpty {
                     VStack(spacing: 6) {
                         Image(systemName: "shippingbox").font(.largeTitle).foregroundStyle(.tertiary)
-                        Text("У вас пока нет товаров.")
+                        Text(t("myProducts.emptyTitle", "У вас пока нет товаров."))
                             .font(.subheadline).foregroundStyle(.secondary)
-                        Text("Добавьте первый — это займёт минуту.")
+                        Text(t("myProducts.emptySubtitle", "Добавьте первый — это займёт минуту."))
                             .font(.caption).foregroundStyle(.tertiary)
                     }
                     .padding(24)
@@ -183,7 +183,7 @@ struct MyProductRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text(mktPrice(product.priceUzs)).font(.callout.weight(.black))
                             .foregroundStyle(Color.mktCoral)
-                        Text("сум").font(.caption2).foregroundStyle(Color.mktCoral)
+                        Text(t("common.sum", "сум")).font(.caption2).foregroundStyle(Color.mktCoral)
                     }
                 }
                 .padding(12)
@@ -196,7 +196,7 @@ struct MyProductRow: View {
                 NavigationLink {
                     ProductEditView(mode: .edit(product), onChanged: onChanged)
                 } label: {
-                    Label("Изменить", systemImage: "pencil")
+                    Label(t("publicProfile.edit", "Изменить"), systemImage: "pencil")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(Color.mktCoral)
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -206,7 +206,7 @@ struct MyProductRow: View {
                 Divider().frame(height: 28).overlay(Color.mktCoral.opacity(0.15))
 
                 Button(action: onDelete) {
-                    Label("Удалить", systemImage: "trash")
+                    Label(t("common.delete", "Удалить"), systemImage: "trash")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity).padding(.vertical, 10)

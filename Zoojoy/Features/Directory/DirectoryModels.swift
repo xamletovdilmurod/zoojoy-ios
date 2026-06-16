@@ -93,47 +93,52 @@ func dirIsEmergencyLabel(_ label: String) -> Bool {
 }
 
 /// Russian category label for the detail-screen eyebrow.
+@MainActor
 func dirCategoryDetailLabel(_ value: String) -> String {
     switch value {
-    case "vet":          return "Ветеринария"
-    case "ngo":          return "ННО / сообщество"
-    case "boarding":     return "Передержка / отель"
-    case "grooming":     return "Грумминг"
-    case "vet_store":    return "Вет-магазин"
-    case "vet_pharmacy": return "Вет-аптека"
-    case "channel":      return "Канал / группа"
-    case "pet_friendly": return "Pet-friendly заведения"
-    default:             return "Справочник"
+    case "vet":          return t("directory.cat.vet", "Ветеринария")
+    case "ngo":          return t("directory.cat.ngo", "ННО / сообщество")
+    case "boarding":     return t("directory.cat.boarding", "Передержка / отель")
+    case "grooming":     return t("directory.cat.grooming", "Грумминг")
+    case "vet_store":    return t("directory.cat.vetStore", "Вет-магазин")
+    case "vet_pharmacy": return t("directory.cat.vetPharmacy", "Вет-аптека")
+    case "channel":      return t("directory.cat.channel", "Канал / группа")
+    case "pet_friendly": return t("directory.cat.petFriendly", "Pet-friendly заведения")
+    default:             return t("home.directoryTitle", "Справочник")
     }
 }
 
 /// Russian category title for the category-list screen header.
+@MainActor
 func dirCategoryListTitle(_ value: String) -> String {
     switch value {
-    case "vet":          return "Ветеринары"
-    case "ngo":          return "Сообщества защиты"
-    case "boarding":     return "Передержки и отели"
-    case "grooming":     return "Грумминг"
-    case "vet_store":    return "Вет-магазины"
-    case "vet_pharmacy": return "Вет-аптеки"
-    case "channel":      return "Каналы и группы"
-    case "pet_friendly": return "Pet-friendly заведения"
-    default:             return "Справочник"
+    case "vet":          return t("directory.catList.vet", "Ветеринары")
+    case "ngo":          return t("directory.catList.ngo", "Сообщества защиты")
+    case "boarding":     return t("directory.catList.boarding", "Передержки и отели")
+    case "grooming":     return t("directory.cat.grooming", "Грумминг")
+    case "vet_store":    return t("directory.catList.vetStore", "Вет-магазины")
+    case "vet_pharmacy": return t("directory.catList.vetPharmacy", "Вет-аптеки")
+    case "channel":      return t("directory.catList.channel", "Каналы и группы")
+    case "pet_friendly": return t("directory.cat.petFriendly", "Pet-friendly заведения")
+    default:             return t("home.directoryTitle", "Справочник")
     }
 }
 
 /// Options for the submit-an-entry category picker. Mirrors the RN
-/// `CATEGORIES` tuple list (value, Russian label).
-let dirSubmitCategories: [(value: String, label: String)] = [
-    ("vet", "Ветеринария"),
-    ("ngo", "ННО / сообщество"),
-    ("boarding", "Передержка / отель"),
-    ("grooming", "Грумминг"),
-    ("vet_store", "Вет-магазин"),
-    ("vet_pharmacy", "Вет-аптека"),
-    ("channel", "Канал / группа"),
-    ("pet_friendly", "Pet-friendly заведения"),
-]
+/// `CATEGORIES` tuple list (value, localized label).
+@MainActor
+var dirSubmitCategories: [(value: String, label: String)] {
+    [
+        ("vet", t("directory.cat.vet", "Ветеринария")),
+        ("ngo", t("directory.cat.ngo", "ННО / сообщество")),
+        ("boarding", t("directory.cat.boarding", "Передержка / отель")),
+        ("grooming", t("directory.cat.grooming", "Грумминг")),
+        ("vet_store", t("directory.cat.vetStore", "Вет-магазин")),
+        ("vet_pharmacy", t("directory.cat.vetPharmacy", "Вет-аптека")),
+        ("channel", t("directory.cat.channel", "Канал / группа")),
+        ("pet_friendly", t("directory.cat.petFriendly", "Pet-friendly заведения")),
+    ]
+}
 
 /// Result of submitting a new directory entry.
 struct DirectorySubmitResult: Decodable {

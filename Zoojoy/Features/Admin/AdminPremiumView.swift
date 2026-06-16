@@ -56,7 +56,7 @@ struct AdminPremiumView: View {
                 } else if let error = model.error, model.requests.isEmpty {
                     LoadFailureView(message: error) { Task { await model.load() } }
                 } else if model.requests.isEmpty {
-                    AdmEmpty(title: "Здесь пока пусто", systemImage: "rosette")
+                    AdmEmpty(title: t("admin.empty.generic", "Здесь пока пусто"), systemImage: "rosette")
                 } else {
                     List(model.requests) { r in
                         PremiumCard(request: r,
@@ -70,7 +70,7 @@ struct AdminPremiumView: View {
                 }
             }
         }
-        .navigationTitle("Premium")
+        .navigationTitle(t("admin.premium.title", "Premium"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.requests.isEmpty { await model.load() } }
         .sheet(item: $rejectFor) { r in
@@ -108,7 +108,7 @@ private struct PremiumCard: View {
 
             if !request.reason.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("ПРИЧИНА").font(.caption2.bold()).foregroundStyle(.secondary)
+                    Text(t("admin.premium.reason", "ПРИЧИНА")).font(.caption2.bold()).foregroundStyle(.secondary)
                     Text(request.reason).font(.subheadline)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,7 +118,7 @@ private struct PremiumCard: View {
 
             if !request.decisionNote.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("ОТВЕТ МОДЕРАТОРА").font(.caption2.bold()).foregroundStyle(.pink)
+                    Text(t("admin.premium.moderatorReply", "ОТВЕТ МОДЕРАТОРА")).font(.caption2.bold()).foregroundStyle(.pink)
                     Text(request.decisionNote).font(.subheadline)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,11 +133,11 @@ private struct PremiumCard: View {
             if request.status == .pending {
                 HStack(spacing: 8) {
                     Button(role: .destructive) { onReject() } label: {
-                        Text("Отклонить").font(.subheadline.bold()).frame(maxWidth: .infinity)
+                        Text(t("admin.premium.reject", "Отклонить")).font(.subheadline.bold()).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered).tint(.red)
                     Button { onApprove() } label: {
-                        Text("Одобрить").font(.subheadline.bold()).frame(maxWidth: .infinity)
+                        Text(t("admin.premium.approve", "Одобрить")).font(.subheadline.bold()).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent).tint(.green)
                 }
@@ -157,22 +157,22 @@ private struct RejectNoteSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("\(request.user.name) увидит ваш ответ.")
+                    Text("\(request.user.name) \(t("admin.premium.willSeeReply", "увидит ваш ответ."))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Section("Причина отклонения") {
-                    TextField("Например: Заполните профиль и попробуйте снова.", text: $note, axis: .vertical)
+                Section(t("admin.premium.rejectReason", "Причина отклонения")) {
+                    TextField(t("admin.premium.rejectPlaceholder", "Например: Заполните профиль и попробуйте снова."), text: $note, axis: .vertical)
                         .lineLimit(3...8)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .navigationTitle("Отклонить запрос")
+            .navigationTitle(t("admin.premium.rejectRequest", "Отклонить запрос"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { onCancel() } }
+                ToolbarItem(placement: .cancellationAction) { Button(t("common.cancel", "Отмена")) { onCancel() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Отклонить", role: .destructive) {
+                    Button(t("admin.premium.reject", "Отклонить"), role: .destructive) {
                         onReject(note.trimmingCharacters(in: .whitespacesAndNewlines))
                     }
                 }

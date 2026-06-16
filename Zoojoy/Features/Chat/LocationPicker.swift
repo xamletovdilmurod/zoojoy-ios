@@ -33,9 +33,13 @@ struct LocationPickerView: View {
         _liveMinutes = State(initialValue: initialLiveMinutes)
     }
 
-    private static let liveOptions: [(mins: Int, label: String)] = [
-        (15, "15 мин"), (60, "1 час"), (480, "8 часов"),
-    ]
+    private var liveOptions: [(mins: Int, label: String)] {
+        [
+            (15, t("locationPicker.live15", "15 мин")),
+            (60, t("locationPicker.live1h", "1 час")),
+            (480, t("locationPicker.live8h", "8 часов")),
+        ]
+    }
 
     private var isLive: Bool { liveMinutes > 0 }
     private var accent: Color {
@@ -49,7 +53,7 @@ struct LocationPickerView: View {
                 centrePin
             }
             .safeAreaInset(edge: .bottom) { bottomPanel }
-            .navigationTitle("Поделиться местом")
+            .navigationTitle(t("locationPicker.title", "Поделиться местом"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -57,7 +61,7 @@ struct LocationPickerView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { recentre() } label: {
-                        Label("Я здесь", systemImage: "location.fill")
+                        Label(t("locationPicker.imHere", "Я здесь"), systemImage: "location.fill")
                             .font(.subheadline.weight(.semibold))
                     }
                     .disabled(locator.coordinate == nil)
@@ -134,7 +138,7 @@ struct LocationPickerView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: isLive ? "location.fill.viewfinder" : "paperplane.fill")
-                    Text(isLive ? "Транслировать геопозицию" : "Отправить эту геопозицию")
+                    Text(isLive ? t("locationPicker.shareLive", "Транслировать геопозицию") : t("locationPicker.sendStatic", "Отправить эту геопозицию"))
                         .font(.subheadline.weight(.bold))
                 }
                 .foregroundStyle(.white)
@@ -154,10 +158,10 @@ struct LocationPickerView: View {
         HStack(spacing: 8) {
             Image(systemName: "dot.radiowaves.left.and.right")
                 .foregroundStyle(isLive ? accent : .secondary)
-            Text("Транслировать")
+            Text(t("locationPicker.broadcast", "Транслировать"))
                 .font(.subheadline.weight(.semibold))
             Spacer()
-            ForEach(Self.liveOptions, id: \.mins) { opt in
+            ForEach(liveOptions, id: \.mins) { opt in
                 Button {
                     withAnimation(.snappy) {
                         liveMinutes = liveMinutes == opt.mins ? 0 : opt.mins

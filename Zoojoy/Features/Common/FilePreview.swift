@@ -70,11 +70,11 @@ struct FilePreviewSheet: View {
                         .ignoresSafeArea(edges: .bottom)
                 } else if failed {
                     ContentUnavailableView {
-                        Label("Не удалось открыть файл", systemImage: "doc.questionmark")
+                        Label(t("filePreview.openFailed", "Не удалось открыть файл"), systemImage: "doc.questionmark")
                     } description: {
-                        Text("Документ не получилось загрузить.")
+                        Text(t("filePreview.downloadFailed", "Документ не получилось загрузить."))
                     } actions: {
-                        Button("Повторить") {
+                        Button(t("common.retry", "Повторить")) {
                             Task { await resolve() }
                         }
                         .pressable()
@@ -82,15 +82,15 @@ struct FilePreviewSheet: View {
                 } else {
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Загрузка…").font(.subheadline).foregroundStyle(.secondary)
+                        Text(t("common.loading", "Загрузка…")).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
             }
-            .navigationTitle(item.suggestedName ?? "Документ")
+            .navigationTitle(item.suggestedName ?? t("filePreview.title", "Документ"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Закрыть") { onClose() }
+                    Button(t("common.close", "Закрыть")) { onClose() }
                 }
             }
         }

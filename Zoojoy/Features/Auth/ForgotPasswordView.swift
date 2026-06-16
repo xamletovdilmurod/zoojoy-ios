@@ -18,9 +18,9 @@ struct ForgotPasswordView: View {
             if sent {
                 AuthResultCard(
                     success: true,
-                    title: "Письмо отправлено",
-                    message: "Если email найден — мы отправили ссылку для сброса. Проверь входящие и папку «Спам».",
-                    ctaTitle: "← Вернуться ко входу",
+                    title: t("auth.forgotSentTitle", "Письмо отправлено"),
+                    message: t("auth.forgotSentMessage", "Если email найден — мы отправили ссылку для сброса. Проверь входящие и папку «Спам»."),
+                    ctaTitle: t("auth.backToLogin", "← Вернуться ко входу"),
                     action: { dismiss() }
                 )
             } else {
@@ -36,9 +36,9 @@ struct ForgotPasswordView: View {
             Spacer()
             AuthIconHero(icon: "envelope.fill", size: 80)
                 .padding(.bottom, 24)
-            Text("Сброс пароля")
+            Text(t("auth.forgotTitle", "Сброс пароля"))
                 .font(.system(size: 28, weight: .black))
-            Text("Укажи email — отправим ссылку для сброса пароля")
+            Text(t("auth.forgotSubtitle", "Укажи email — отправим ссылку для сброса пароля"))
                 .font(.system(size: 15))
                 .foregroundStyle(AuthPalette.warm)
                 .multilineTextAlignment(.center)
@@ -47,7 +47,7 @@ struct ForgotPasswordView: View {
                 .padding(.horizontal, 16)
 
             VStack(alignment: .leading, spacing: 6) {
-                AuthFieldLabel(text: "Эл. почта")
+                AuthFieldLabel(text: t("auth.email", "Эл. почта"))
                 AuthInputRow(icon: "envelope") {
                     TextField("you@example.com", text: $email)
                         .keyboardType(.emailAddress)
@@ -66,7 +66,7 @@ struct ForgotPasswordView: View {
             }
 
             AuthPrimaryButton(
-                title: "Отправить ссылку",
+                title: t("auth.forgotSubmit", "Отправить ссылку"),
                 icon: "paperplane.fill",
                 busy: busy,
                 disabled: email.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -90,7 +90,7 @@ struct ForgotPasswordView: View {
                 try await AuthExtraAPI.forgotPassword(email: trimmed)
                 sent = true
             } catch {
-                self.error = "Не удалось отправить письмо"
+                self.error = t("auth.forgotFailed", "Не удалось отправить письмо")
             }
             busy = false
         }

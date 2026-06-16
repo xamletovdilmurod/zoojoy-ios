@@ -31,7 +31,8 @@ final class SecurityViewModel: ObservableObject {
 
     func changePassword() async {
         guard !currentPw.isEmpty, newPw.count >= 8 else {
-            alert = .init(title: "Заполните поля", message: "Новый пароль — минимум 8 символов")
+            alert = .init(title: t("security.fillFields", "Заполните поля"),
+                          message: t("security.newPasswordMin", "Новый пароль — минимум 8 символов"))
             return
         }
         let curSnapshot = currentPw
@@ -41,18 +42,20 @@ final class SecurityViewModel: ObservableObject {
         }
         do {
             try await ProfileAPI.changePassword(current: curSnapshot, new: newSnapshot)
-            alert = .init(title: "Готово", message: "Пароль обновлён")
+            alert = .init(title: t("publicProfile.done", "Готово"),
+                          message: t("security.passwordUpdated", "Пароль обновлён"))
         } catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 currentPw = curSnapshot; newPw = newSnapshot
             }
-            alert = .init(title: "Ошибка", message: zjErrorMessage(error))
+            alert = .init(title: t("common.error", "Ошибка"), message: zjErrorMessage(error))
         }
     }
 
     func toggle2FA(enabled: Bool) async -> Bool {
         guard !tfCurrent.isEmpty, !tfCloud.isEmpty else {
-            alert = .init(title: "Заполните оба поля", message: "Текущий и облачный пароли")
+            alert = .init(title: t("security.fillBothFields", "Заполните оба поля"),
+                          message: t("security.currentAndCloudPasswords", "Текущий и облачный пароли"))
             return false
         }
         let curSnapshot = tfCurrent
@@ -63,17 +66,17 @@ final class SecurityViewModel: ObservableObject {
         do {
             if enabled {
                 try await ProfileAPI.disable2FA(currentPassword: curSnapshot, cloudPassword: cloudSnapshot)
-                alert = .init(title: "2FA отключена", message: "")
+                alert = .init(title: t("security.twoFactorDisabled", "2FA отключена"), message: "")
             } else {
                 try await ProfileAPI.setup2FA(currentPassword: curSnapshot, cloudPassword: cloudSnapshot)
-                alert = .init(title: "2FA включена", message: "")
+                alert = .init(title: t("security.twoFactorEnabled", "2FA включена"), message: "")
             }
             return true
         } catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 tfCurrent = curSnapshot; tfCloud = cloudSnapshot
             }
-            alert = .init(title: "Ошибка", message: zjErrorMessage(error))
+            alert = .init(title: t("common.error", "Ошибка"), message: zjErrorMessage(error))
             return false
         }
     }
@@ -86,18 +89,20 @@ final class SecurityViewModel: ObservableObject {
         }
         do {
             try await ProfileAPI.setBackupEmail(currentPassword: curSnapshot, backupEmail: emailSnapshot)
-            alert = .init(title: "Готово", message: "Резервный email обновлён")
+            alert = .init(title: t("publicProfile.done", "Готово"),
+                          message: t("security.backupEmailUpdated", "Резервный email обновлён"))
         } catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 beCurrent = curSnapshot; beEmail = emailSnapshot
             }
-            alert = .init(title: "Ошибка", message: zjErrorMessage(error))
+            alert = .init(title: t("common.error", "Ошибка"), message: zjErrorMessage(error))
         }
     }
 
     func deleteAccount() async -> Bool {
         guard !deletePw.isEmpty else {
-            alert = .init(title: "Пароль нужен", message: "Введите текущий пароль, чтобы подтвердить")
+            alert = .init(title: t("security.passwordNeeded", "Пароль нужен"),
+                          message: t("security.enterCurrentToConfirm", "Введите текущий пароль, чтобы подтвердить"))
             return false
         }
         delBusy = true; defer { delBusy = false }
@@ -105,7 +110,7 @@ final class SecurityViewModel: ObservableObject {
             try await ProfileAPI.deleteAccount(password: deletePw)
             return true
         } catch {
-            alert = .init(title: "Ошибка", message: zjErrorMessage(error))
+            alert = .init(title: t("common.error", "Ошибка"), message: zjErrorMessage(error))
             return false
         }
     }
@@ -129,7 +134,7 @@ struct SecurityView: View {
             backupEmailSection
             deleteSection
         }
-        .navigationTitle("Безопасность")
+        .navigationTitle(t("profile.security", "Безопасность"))
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
@@ -137,28 +142,28 @@ struct SecurityView: View {
         .alert(item: $model.alert) { item in
             Alert(title: Text(item.title),
                   message: item.message.isEmpty ? nil : Text(item.message),
-                  dismissButton: .default(Text("OK")))
+                  dismissButton: .default(Text(t("common.ok", "OK"))))
         }
-        .confirmationDialog("Удалить аккаунт навсегда?",
+        .confirmationDialog(t("security.deleteForeverTitle", "Удалить аккаунт навсегда?"),
                             isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button("Удалить навсегда", role: .destructive) {
+            Button(t("security.deleteForever", "Удалить навсегда"), role: .destructive) {
                 Task { if await model.deleteAccount() { await auth.logout() } }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Это действие необратимо. Профиль, объявления, переписки и сохранённое будут удалены.")
+            Text(t("security.deleteIrreversibleMessage", "Это действие необратимо. Профиль, объявления, переписки и сохранённое будут удалены."))
         }
     }
 
     private var passwordSection: some View {
-        Section("Смена пароля") {
-            SecureField("Текущий пароль", text: $model.currentPw).textContentType(.password)
-            SecureField("Новый пароль", text: $model.newPw).textContentType(.newPassword)
+        Section(t("security.changePassword", "Смена пароля")) {
+            SecureField(t("security.currentPassword", "Текущий пароль"), text: $model.currentPw).textContentType(.password)
+            SecureField(t("security.newPassword", "Новый пароль"), text: $model.newPw).textContentType(.newPassword)
             Button {
                 Task { await model.changePassword() }
             } label: {
                 if model.cpBusy { ProgressView().frame(maxWidth: .infinity) }
-                else { Text("Обновить пароль").frame(maxWidth: .infinity) }
+                else { Text(t("security.updatePassword", "Обновить пароль")).frame(maxWidth: .infinity) }
             }
             .disabled(model.cpBusy)
         }
@@ -166,56 +171,56 @@ struct SecurityView: View {
 
     private var twoFactorSection: some View {
         Section {
-            Text(has2FA ? "После входа будем запрашивать облачный пароль."
-                        : "Второй пароль после обычного логина.")
+            Text(has2FA ? t("security.twoFactorOnHint", "После входа будем запрашивать облачный пароль.")
+                        : t("security.twoFactorOffHint", "Второй пароль после обычного логина."))
                 .font(.caption).foregroundStyle(.secondary)
-            SecureField("Текущий пароль", text: $model.tfCurrent)
-            SecureField("Облачный пароль (мин. 4)", text: $model.tfCloud)
+            SecureField(t("security.currentPassword", "Текущий пароль"), text: $model.tfCurrent)
+            SecureField(t("security.cloudPasswordMin", "Облачный пароль (мин. 4)"), text: $model.tfCloud)
             Button(role: has2FA ? .destructive : nil) {
                 Task {
                     if await model.toggle2FA(enabled: has2FA) { await store.refresh() }
                 }
             } label: {
                 if model.tfBusy { ProgressView().frame(maxWidth: .infinity) }
-                else { Text(has2FA ? "Отключить 2FA" : "Включить 2FA").frame(maxWidth: .infinity) }
+                else { Text(has2FA ? t("security.disableTwoFactor", "Отключить 2FA") : t("security.enableTwoFactor", "Включить 2FA")).frame(maxWidth: .infinity) }
             }
             .disabled(model.tfBusy)
         } header: {
-            Text("2FA — \(has2FA ? "включена" : "отключена")")
+            Text("2FA — \(has2FA ? t("security.statusEnabled", "включена") : t("security.statusDisabled", "отключена"))")
         }
     }
 
     private var backupEmailSection: some View {
         Section {
-            Text("Используется для восстановления доступа.")
+            Text(t("security.backupEmailHint", "Используется для восстановления доступа."))
                 .font(.caption).foregroundStyle(.secondary)
             TextField("backup@example.com", text: $model.beEmail)
                 .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-            SecureField("Текущий пароль", text: $model.beCurrent)
+            SecureField(t("security.currentPassword", "Текущий пароль"), text: $model.beCurrent)
             Button {
                 Task { await model.saveBackupEmail() }
             } label: {
                 if model.beBusy { ProgressView().frame(maxWidth: .infinity) }
-                else { Text("Сохранить").frame(maxWidth: .infinity) }
+                else { Text(t("common.save", "Сохранить")).frame(maxWidth: .infinity) }
             }
             .disabled(model.beBusy)
-        } header: { Text("Резервный email") }
+        } header: { Text(t("security.backupEmail", "Резервный email")) }
     }
 
     private var deleteSection: some View {
         Section {
-            Text("Необратимо удалит профиль, объявления, переписки и сохранённое.")
+            Text(t("security.deleteIrreversibleHint", "Необратимо удалит профиль, объявления, переписки и сохранённое."))
                 .font(.caption).foregroundStyle(.red.opacity(0.8))
-            SecureField("Текущий пароль", text: $model.deletePw)
+            SecureField(t("security.currentPassword", "Текущий пароль"), text: $model.deletePw)
             Button(role: .destructive) {
                 showDeleteConfirm = true
             } label: {
                 if model.delBusy { ProgressView().frame(maxWidth: .infinity) }
-                else { Text("Удалить аккаунт навсегда").frame(maxWidth: .infinity) }
+                else { Text(t("security.deleteAccountForever", "Удалить аккаунт навсегда")).frame(maxWidth: .infinity) }
             }
             .disabled(model.delBusy)
         } header: {
-            Label("Удалить аккаунт", systemImage: "exclamationmark.triangle.fill")
+            Label(t("security.deleteAccount", "Удалить аккаунт"), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
         }
     }

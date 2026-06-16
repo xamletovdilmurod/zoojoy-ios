@@ -44,9 +44,9 @@ struct BlockedUsersView: View {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.users.isEmpty {
                 ContentUnavailableView {
-                    Label("Список пуст", systemImage: "person.crop.circle.badge.checkmark")
+                    Label(t("blockedUsers.emptyTitle", "Список пуст"), systemImage: "person.crop.circle.badge.checkmark")
                 } description: {
-                    Text("Здесь появятся пользователи, которых вы заблокируете в чате.")
+                    Text(t("blockedUsers.emptyBody", "Здесь появятся пользователи, которых вы заблокируете в чате."))
                 }
             } else {
                 List {
@@ -58,12 +58,12 @@ struct BlockedUsersView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(user.username).font(.subheadline.weight(.heavy)).lineLimit(1)
                                 if let at = user.blockedAt {
-                                    Text("Заблокирован: \(at.ruShort)")
+                                    Text("\(t("publicProfile.blocked", "Заблокирован")): \(at.ruShort)")
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
-                            Button("Разблокировать") { pendingUnblock = user }
+                            Button(t("userProfile.unblock", "Разблокировать")) { pendingUnblock = user }
                                 .font(.caption.weight(.bold))
                                 .buttonStyle(.borderless)
                                 .foregroundStyle(profileCoral)
@@ -73,21 +73,21 @@ struct BlockedUsersView: View {
                 }
             }
         }
-        .navigationTitle("Заблокированные")
+        .navigationTitle(t("blockedUsers.title", "Заблокированные"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .refreshable { await model.load() }
-        .confirmationDialog("Разблокировать?", isPresented: .init(
+        .confirmationDialog(t("blockedUsers.unblockAskTitle", "Разблокировать?"), isPresented: .init(
             get: { pendingUnblock != nil }, set: { if !$0 { pendingUnblock = nil } }
         ), titleVisibility: .visible, presenting: pendingUnblock) { user in
-            Button("Разблокировать") { Task { await model.unblock(user.id) } }
-            Button("Отмена", role: .cancel) {}
+            Button(t("userProfile.unblock", "Разблокировать")) { Task { await model.unblock(user.id) } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: { user in
-            Text("\(user.username) снова сможет писать вам и видеть ваши объявления.")
+            Text("\(user.username) \(t("blockedUsers.unblockAskBody", "снова сможет писать вам и видеть ваши объявления."))")
         }
-        .alert("Ошибка", isPresented: .init(get: { model.actionError != nil },
+        .alert(t("common.error", "Ошибка"), isPresented: .init(get: { model.actionError != nil },
                                             set: { if !$0 { model.actionError = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.actionError ?? "") }
     }
 }

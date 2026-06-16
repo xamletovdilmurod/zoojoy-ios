@@ -46,25 +46,25 @@ struct NewChannelView: View {
         Form {
             Section {
                 ChannelImagePickerRow(
-                    title: "Обложка (16:9)",
+                    title: t("channels.new.cover", "Обложка (16:9)"),
                     systemImage: "photo",
                     item: $coverItem,
                     file: $model.cover
                 )
                 ChannelImagePickerRow(
-                    title: "Аватар",
+                    title: t("channels.new.avatar", "Аватар"),
                     systemImage: "camera",
                     item: $avatarItem,
                     file: $model.avatar
                 )
             }
 
-            Section("Название") {
+            Section(t("channels.new.titleLabel", "Название")) {
                 TextField("Zoojoy", text: $model.title)
             }
 
-            Section("Описание") {
-                TextField("О чём этот канал?", text: $model.description, axis: .vertical)
+            Section(t("channels.new.descLabel", "Описание")) {
+                TextField(t("channels.new.descPlaceholder", "О чём этот канал?"), text: $model.description, axis: .vertical)
                     .lineLimit(4...10)
             }
 
@@ -75,7 +75,7 @@ struct NewChannelView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Новый канал")
+        .navigationTitle(t("channels.new.title", "Новый канал"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .toolbar {
@@ -83,7 +83,7 @@ struct NewChannelView: View {
                 if model.saving {
                     ProgressView()
                 } else {
-                    Button("Создать") {
+                    Button(t("channels.new.create", "Создать")) {
                         Task {
                             if let channel = await model.create() {
                                 createdSlug = channel.slug

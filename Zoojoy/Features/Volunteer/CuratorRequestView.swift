@@ -113,12 +113,12 @@ struct CuratorRequestView: View {
                 detail(req)
             }
         }
-        .navigationTitle(model.request.map { "Запрос #\($0.id)" } ?? "Запрос")
+        .navigationTitle(model.request.map { "\(t("volunteer.curatorRequestTitle", "Запрос")) #\($0.id)" } ?? t("volunteer.curatorRequestTitle", "Запрос"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showResolve) { resolveSheet }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
         .task {
             model.primeFromCache()
             if model.request == nil { await model.load() }
@@ -140,44 +140,44 @@ struct CuratorRequestView: View {
                             VolBadge(text: req.status.label, tint: req.status.tint)
                         }
                         if let d = req.createdAt {
-                            Text("Создано \(d.ruDateTime)").font(.caption).foregroundStyle(.secondary).padding(.top, 8)
+                            Text("\(t("volunteer.createdAt", "Создано")) \(d.ruDateTime)").font(.caption).foregroundStyle(.secondary).padding(.top, 8)
                         }
                         if isMine || isAssigned {
-                            Label(isMine ? "Вы автор обращения" : "Вы куратор по этому запросу",
+                            Label(isMine ? t("volunteer.youAreRequester", "Вы автор обращения") : t("volunteer.youAreCurator", "Вы куратор по этому запросу"),
                                   systemImage: "person.crop.circle.badge.checkmark")
                                 .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
                         }
                     }
 
-                    section("Описание") {
+                    section(t("volunteer.descLabel", "Описание")) {
                         card { Text(req.description.isEmpty ? "—" : req.description).font(.system(size: 15)).lineSpacing(4) }
                     }
 
-                    section("Автор") { partyCard(req.requester) }
+                    section(t("volunteer.author", "Автор")) { partyCard(req.requester) }
 
                     if let curator = req.assignedTo {
-                        section("Куратор") { partyCard(curator) }
+                        section(t("volunteer.curator", "Куратор")) { partyCard(curator) }
                     }
 
                     if let shelter = req.shelterDetail {
-                        section("Приют") {
+                        section(t("volunteer.shelterFallback", "Приют")) {
                             shelterLinkCard(shelter)
                         }
                     }
 
                     if let animal = req.animalDetail {
-                        section("Питомец") {
+                        section(t("volunteer.pet", "Питомец")) {
                             animalLinkCard(animal)
                         }
                     }
 
                     if !req.resolutionNote.isEmpty && (req.status == .resolved || req.status == .closed) {
-                        section("Решение") {
+                        section(t("volunteer.resolution", "Решение")) {
                             card(stroke: Color(red: 0.06, green: 0.73, blue: 0.51).opacity(0.3)) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "checkmark.circle.fill").font(.caption)
                                         .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
-                                    Text("ЗАПРОС ЗАКРЫТ").font(.system(size: 11, weight: .black)).kerning(0.5)
+                                    Text(t("volunteer.requestClosed", "ЗАПРОС ЗАКРЫТ")).font(.system(size: 11, weight: .black)).kerning(0.5)
                                         .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
                                     if let r = req.resolvedAt {
                                         Text("· \(r.ruDateTime)").font(.caption2).foregroundStyle(.secondary)
@@ -199,7 +199,7 @@ struct CuratorRequestView: View {
                             guard let me = meParty else { return }
                             Task { await model.assign(as: me) }
                         } label: {
-                            Text("Взять в работу").font(.system(size: 15, weight: .heavy))
+                            Text(t("volunteer.takeInWork", "Взять в работу")).font(.system(size: 15, weight: .heavy))
                                 .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 15)
                                 .background(volCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
@@ -207,7 +207,7 @@ struct CuratorRequestView: View {
                     }
                     if canResolve {
                         Button { showResolve = true } label: {
-                            Text("Отметить как решено").font(.system(size: 15, weight: .heavy))
+                            Text(t("volunteer.markResolved", "Отметить как решено")).font(.system(size: 15, weight: .heavy))
                                 .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
                                 .frame(maxWidth: .infinity).padding(.vertical, 15)
                                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -388,10 +388,10 @@ private struct ResolveSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Закрыть запрос").font(.system(size: 20, weight: .black))
-                Text("Опишите, чем закончилась ситуация — этот текст увидит автор обращения.")
+                Text(t("volunteer.closeRequest", "Закрыть запрос")).font(.system(size: 20, weight: .black))
+                Text(t("volunteer.resolvePrompt", "Опишите, чем закончилась ситуация — этот текст увидит автор обращения."))
                     .font(.system(size: 13)).foregroundStyle(.secondary)
-                TextField("Например: связались с волонтёром, питомца забрали к ветеринару, конфликт улажен.",
+                TextField(t("volunteer.resolvePlaceholder", "Например: связались с волонтёром, питомца забрали к ветеринару, конфликт улажен."),
                           text: $note, axis: .vertical)
                     .lineLimit(5...10)
                     .padding(14)
@@ -399,7 +399,7 @@ private struct ResolveSheet: View {
                 Button { onSubmit(note.trimmingCharacters(in: .whitespaces)) } label: {
                     Group {
                         if busy { ProgressView().tint(.white) }
-                        else { Text("Закрыть запрос").font(.system(size: 15, weight: .heavy)) }
+                        else { Text(t("volunteer.closeRequest", "Закрыть запрос")).font(.system(size: 15, weight: .heavy)) }
                     }
                     .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 14)
                     .background(ready ? volCoral : Color.gray.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -409,7 +409,7 @@ private struct ResolveSheet: View {
             }
             .padding(20)
             .dismissKeyboardOnTap()
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(t("common.close", "Закрыть")) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
     }

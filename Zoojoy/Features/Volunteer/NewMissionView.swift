@@ -27,7 +27,7 @@ final class NewMissionViewModel: ObservableObject {
         return t.hasPrefix("http://") || t.hasPrefix("https://")
     }
     var showLinkHint: Bool { needsLink && !linkOK }
-    var linkLabel: String { needsLink ? "Ссылка (обязательно)" : "Ссылка (необязательно)" }
+    var linkLabel: String { needsLink ? t("volunteer.linkParenRequired", "Ссылка (обязательно)") : t("volunteer.linkParenOptional", "Ссылка (необязательно)") }
 
     var canSubmit: Bool {
         title.trimmingCharacters(in: .whitespaces).count >= 2
@@ -81,7 +81,7 @@ struct NewMissionView: View {
                 coverPicker
 
                 VStack(alignment: .leading, spacing: 6) {
-                    VolSectionLabel(text: "Вид помощи")
+                    VolSectionLabel(text: t("volunteer.helpKind", "Вид помощи"))
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach([MissionKind.foster, .transport, .vetCare, .content, .marketing, .socialFollow, .other]) { k in
@@ -95,7 +95,7 @@ struct NewMissionView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    VolSectionLabel(text: "Срочность")
+                    VolSectionLabel(text: t("volunteer.urgencyLabel", "Срочность"))
                     HStack(spacing: 8) {
                         ForEach(MissionUrgency.allCases) { u in
                             Button { model.urgency = u } label: {
@@ -114,31 +114,31 @@ struct NewMissionView: View {
                     }
                 }
 
-                VolField(title: "Заголовок", text: $model.title, placeholder: "Нужна передержка для котёнка")
-                VolField(title: "Описание", text: $model.description, placeholder: "Расскажите подробности…", multiline: true)
-                VolField(title: "Город", text: $model.city, placeholder: "Ташкент")
-                VolField(title: "Телефон", text: $model.phone, placeholder: "+998 90 123 45 67", keyboard: .phonePad)
+                VolField(title: t("volunteer.titleLabel", "Заголовок"), text: $model.title, placeholder: t("volunteer.titlePlaceholder", "Нужна передержка для котёнка"))
+                VolField(title: t("volunteer.descLabel", "Описание"), text: $model.description, placeholder: t("volunteer.descPlaceholder", "Расскажите подробности…"), multiline: true)
+                VolField(title: t("create.cityLabel", "Город"), text: $model.city, placeholder: t("create.cityHint", "Ташкент"))
+                VolField(title: t("volunteer.phoneShort", "Телефон"), text: $model.phone, placeholder: "+998 90 123 45 67", keyboard: .phonePad)
                 VolField(title: "Telegram", text: $model.telegram, placeholder: "@your_username", autocapitalization: .never, disableAutocorrection: true)
 
                 VStack(alignment: .leading, spacing: 6) {
                     VolField(title: model.linkLabel, text: $model.externalUrl,
                              placeholder: "https://t.me/zoojoy_uz", keyboard: .URL, autocapitalization: .never, disableAutocorrection: true)
                     if model.showLinkHint {
-                        Text("Для подписки укажите корректную ссылку (http/https).")
+                        Text(t("volunteer.linkHintHttp", "Для подписки укажите корректную ссылку (http/https)."))
                             .font(.system(size: 11, weight: .bold)).foregroundStyle(volCoral)
                     }
                 }
 
-                VolField(title: "Награда / благодарность", text: $model.reward, placeholder: "Например: корм в подарок")
+                VolField(title: t("volunteer.rewardShort", "Награда / благодарность"), text: $model.reward, placeholder: t("volunteer.rewardPlaceholder", "Например: корм в подарок"))
 
-                Text("Миссию увидят все пользователи. Указывайте только проверенную информацию.")
+                Text(t("volunteer.publicNotice", "Миссию увидят все пользователи. Указывайте только проверенную информацию."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
-        .navigationTitle("Новая миссия")
+        .navigationTitle(t("volunteer.newTitle", "Новая миссия"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -148,7 +148,7 @@ struct NewMissionView: View {
                     }
                 } label: {
                     if model.saving { ProgressView() }
-                    else { Text("Опубликовать").font(.system(size: 13, weight: .black)) }
+                    else { Text(t("volunteer.publish", "Опубликовать")).font(.system(size: 13, weight: .black)) }
                 }
                 .disabled(!model.canSubmit)
             }
@@ -156,10 +156,10 @@ struct NewMissionView: View {
         .navigationDestination(item: $createdId) { id in
             MissionView(id: id)
         }
-        .alert("Не удалось опубликовать", isPresented: Binding(
+        .alert(t("volunteer.publishFailedTitle", "Не удалось опубликовать"), isPresented: Binding(
             get: { model.error != nil }, set: { if !$0 { model.error = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.error ?? "") }
         .onChange(of: coverItem) { _, item in Task { await model.pickCover(item) } }
     }
@@ -172,7 +172,7 @@ struct NewMissionView: View {
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: "photo").font(.system(size: 32)).foregroundStyle(volCoral)
-                        Text("Добавить обложку").font(.system(size: 14, weight: .bold)).foregroundStyle(volCoral)
+                        Text(t("volunteer.addCover", "Добавить обложку")).font(.system(size: 14, weight: .bold)).foregroundStyle(volCoral)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(volCoral.opacity(0.12))

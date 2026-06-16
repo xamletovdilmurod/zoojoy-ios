@@ -31,13 +31,13 @@ struct SellersListView: View {
         NavigationStack {
             content
                 .background(Color(.systemGroupedBackground))
-                .navigationTitle("Продавцы")
+                .navigationTitle(t("marketplace.sellers.title", "Продавцы"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
-                            Text("Продавцы").font(.headline)
-                            Text("\(model.sellers.count) магазинов")
+                            Text(t("marketplace.sellers.title", "Продавцы")).font(.headline)
+                            Text("\(model.sellers.count) \(t("marketplace.sellers.shopsCount", "магазинов"))")
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                     }
@@ -57,13 +57,13 @@ struct SellersListView: View {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else if model.sellers.isEmpty {
             VStack(spacing: 16) {
-                Text("Пока ни одного продавца. Хотите стать первым?")
+                Text(t("marketplace.sellers.emptyPrompt", "Пока ни одного продавца. Хотите стать первым?"))
                     .font(.subheadline).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 NavigationLink {
                     BecomeSellerView()
                 } label: {
-                    Text("Подать заявку")
+                    Text(t("marketplace.sellers.apply", "Подать заявку"))
                         .font(.headline).foregroundStyle(.white)
                         .padding(.horizontal, 24).padding(.vertical, 12)
                         .background(Color.mktCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -100,7 +100,7 @@ struct SellerRow: View {
                     Text(seller.storeName).font(.headline)
                     if seller.isVerified { MktVerifiedTick(size: 14) }
                 }
-                Text("\(seller.city) · \(seller.productsCount) товаров")
+                Text("\(seller.city) · \(seller.productsCount) \(t("marketplace.sellers.productsCount", "товаров"))")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

@@ -32,7 +32,7 @@ struct DirectoryView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Справочник")
+                .navigationTitle(t("home.directoryTitle", "Справочник"))
                 .navigationBarTitleDisplayMode(.large)
                 .navigationDestination(for: String.self) { category in
                     DirectoryCategoryView(category: category)
@@ -49,7 +49,7 @@ struct DirectoryView: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Ветеринары, передержки, груминг, сообщества")
+                    Text(t("directory.subtitle", "Ветеринары, передержки, груминг, сообщества"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
@@ -127,9 +127,9 @@ struct DirectoryView: View {
             HStack(spacing: 12) {
                 Image(systemName: "plus.circle.fill").font(.system(size: 22))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Знаете место, которого здесь нет?")
+                    Text(t("directory.submitCTA.title", "Знаете место, которого здесь нет?"))
                         .font(.system(size: 15, weight: .heavy))
-                    Text("Предложите его — мы проверим и добавим")
+                    Text(t("directory.submitCTA.subtitle", "Предложите его — мы проверим и добавим"))
                         .font(.system(size: 11))
                         .opacity(0.85)
                 }

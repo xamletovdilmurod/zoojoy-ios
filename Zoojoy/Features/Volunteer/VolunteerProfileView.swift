@@ -83,7 +83,7 @@ struct VolunteerProfileView: View {
                 form(profile)
             }
         }
-        .navigationTitle("Я хочу помогать")
+        .navigationTitle(t("volunteer.ctaIWant", "Я хочу помогать"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if model.profile != nil {
@@ -92,16 +92,16 @@ struct VolunteerProfileView: View {
                         Task { if await model.save() { dismiss() } }
                     } label: {
                         if model.saving { ProgressView() }
-                        else { Text("Сохранить").font(.system(size: 13, weight: .black)) }
+                        else { Text(t("common.save", "Сохранить")).font(.system(size: 13, weight: .black)) }
                     }
                     .disabled(model.saving)
                 }
             }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.actionError ?? "") }
         .task { if model.profile == nil { await model.load() } }
     }
@@ -136,8 +136,8 @@ struct VolunteerProfileView: View {
 
                 Toggle(isOn: $model.isActive) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Готов(а) помогать").font(.system(size: 15, weight: .black))
-                        Text("Приюты смогут пригласить вас на миссии напрямую.")
+                        Text(t("volunteer.profile.readyToggle", "Готов(а) помогать")).font(.system(size: 15, weight: .black))
+                        Text(t("volunteer.profile.readyDesc", "Приюты смогут пригласить вас на миссии напрямую."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -147,15 +147,15 @@ struct VolunteerProfileView: View {
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
 
                 VStack(alignment: .leading, spacing: 8) {
-                    VolSectionLabel(text: "Чем готов помогать")
+                    VolSectionLabel(text: t("volunteer.profile.skillsLabel", "Чем готов помогать"))
                     VolSkillChips(kinds: [.foster, .transport, .vetCare, .content, .marketing, .other],
                                   selected: model.skills) { model.toggle($0) }
                 }
 
-                VolField(title: "Город", text: $model.city, placeholder: "Ташкент")
-                VolField(title: "О себе", text: $model.bio, placeholder: "Пара слов о вашем опыте…", multiline: true)
+                VolField(title: t("create.cityLabel", "Город"), text: $model.city, placeholder: t("create.cityHint", "Ташкент"))
+                VolField(title: t("volunteer.bioLabel", "О себе"), text: $model.bio, placeholder: t("volunteer.profile.bioHint", "Пара слов о вашем опыте…"), multiline: true)
 
-                Text("Эта информация видна приютам, ищущим волонтёров.")
+                Text(t("volunteer.profile.visibleFooter", "Эта информация видна приютам, ищущим волонтёров."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(16)
@@ -169,10 +169,10 @@ struct VolunteerProfileView: View {
                 .frame(width: 56, height: 56)
                 .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text("УРОВЕНЬ").font(.system(size: 11, weight: .black)).kerning(1.4)
+                Text(t("volunteer.levelLabel", "УРОВЕНЬ")).font(.system(size: 11, weight: .black)).kerning(1.4)
                     .foregroundStyle(.white.opacity(0.85))
                 Text(profile.tier.label).font(.system(size: 22, weight: .black)).foregroundStyle(.white)
-                Text("\(profile.missionsCompleted) " + pluralRu(profile.missionsCompleted, "миссия завершена", "миссии завершено", "миссий завершено"))
+                Text("\(profile.missionsCompleted) " + pluralRu(profile.missionsCompleted, t("volunteer.profile.missionDoneOne", "миссия завершена"), t("volunteer.profile.missionDoneFew", "миссии завершено"), t("volunteer.profile.missionDoneMany", "миссий завершено")))
                     .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.92))
             }
             Spacer(minLength: 0)

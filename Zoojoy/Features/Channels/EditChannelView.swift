@@ -89,14 +89,14 @@ struct EditChannelView: View {
             } else if let error = model.error, model.channel == nil {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if let channel = model.channel, !channel.canPost {
-                ContentUnavailableView("Нет доступа",
+                ContentUnavailableView(t("channels.edit.noAccess", "Нет доступа"),
                                        systemImage: "lock.fill",
-                                       description: Text("Только владелец канала или модератор может редактировать."))
+                                       description: Text(t("channels.edit.noAccessDesc", "Только владелец канала или модератор может редактировать.")))
             } else {
                 form
             }
         }
-        .navigationTitle("Редактирование")
+        .navigationTitle(t("chat.editing", "Редактирование"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .toolbar {
@@ -104,7 +104,7 @@ struct EditChannelView: View {
                 if model.saving {
                     ProgressView()
                 } else if model.channel?.canPost == true {
-                    Button("Сохранить") {
+                    Button(t("common.save", "Сохранить")) {
                         Task { if await model.save() { dismiss() } }
                     }
                     .disabled(!model.canSave)
@@ -124,14 +124,14 @@ struct EditChannelView: View {
         Form {
             Section {
                 ChannelImagePickerRow(
-                    title: "Обложка (16:9)",
+                    title: t("channels.edit.cover", "Обложка (16:9)"),
                     systemImage: "photo",
                     item: $coverItem,
                     file: $model.cover,
                     existingURL: model.channel?.coverURL
                 )
                 ChannelImagePickerRow(
-                    title: "Аватар",
+                    title: t("channels.edit.avatar", "Аватар"),
                     systemImage: "camera",
                     item: $avatarItem,
                     file: $model.avatar,
@@ -139,12 +139,12 @@ struct EditChannelView: View {
                 )
             }
 
-            Section("Название") {
-                TextField("Название канала", text: $model.title)
+            Section(t("channels.edit.titleLabel", "Название")) {
+                TextField(t("channels.edit.titlePlaceholder", "Название канала"), text: $model.title)
             }
 
-            Section("Описание") {
-                TextField("О чём этот канал?", text: $model.description, axis: .vertical)
+            Section(t("volunteer.descLabel", "Описание")) {
+                TextField(t("channels.edit.descPlaceholder", "О чём этот канал?"), text: $model.description, axis: .vertical)
                     .lineLimit(4...10)
             }
 

@@ -3,9 +3,7 @@ import PhotosUI
 
 @MainActor
 final class WallpaperViewModel: ObservableObject {
-    enum Mode: String, CaseIterable { case personal, global
-        var label: String { self == .personal ? "Личные" : "Общие" }
-    }
+    enum Mode: String, CaseIterable { case personal, global }
 
     let convoId: Int
     @Published var mode: Mode = .personal
@@ -26,7 +24,8 @@ final class WallpaperViewModel: ObservableObject {
 
     func submit() async {
         guard let pickedData else {
-            alert = .init(title: "Выберите фото", message: "Сначала выберите изображение из галереи.")
+            alert = .init(title: t("wallpaper.pickPhotoTitle", "Выберите фото"),
+                          message: t("wallpaper.pickPhotoMessage", "Сначала выберите изображение из галереи."))
             return
         }
         let snapshot = done
@@ -36,7 +35,7 @@ final class WallpaperViewModel: ObservableObject {
             do { try await ProfileAPI.setPersonalWallpaper(convoId: convoId, image: pickedData) }
             catch {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = snapshot }
-                alert = .init(title: "Не удалось", message: zjErrorMessage(error))
+                alert = .init(title: t("publicProfile.failedTitle", "Не удалось"), message: zjErrorMessage(error))
             }
         case .global:
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = true }
@@ -46,7 +45,7 @@ final class WallpaperViewModel: ObservableObject {
                     caption: caption.trimmingCharacters(in: .whitespacesAndNewlines))
             } catch {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = snapshot }
-                alert = .init(title: "Не удалось", message: zjErrorMessage(error))
+                alert = .init(title: t("publicProfile.failedTitle", "Не удалось"), message: zjErrorMessage(error))
             }
         }
     }
@@ -57,7 +56,7 @@ final class WallpaperViewModel: ObservableObject {
         do { try await ProfileAPI.clearGlobalWallpaper(convoId: convoId) }
         catch {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { done = snapshot }
-            alert = .init(title: "Не удалось", message: zjErrorMessage(error))
+            alert = .init(title: t("publicProfile.failedTitle", "Не удалось"), message: zjErrorMessage(error))
         }
     }
 }
@@ -89,8 +88,8 @@ struct WallpaperView: View {
                 previewTile
                 modePicker
                 Text(model.mode == .personal
-                     ? "Эти обои увидите только вы в этой переписке. У собеседника останутся его обои."
-                     : "Партнёру отправится предложение установить эти обои для обоих. Они начнут показываться, когда партнёр согласится.")
+                     ? t("wallpaper.personalHint", "Эти обои увидите только вы в этой переписке. У собеседника останутся его обои.")
+                     : t("wallpaper.globalHint", "Партнёру отправится предложение установить эти обои для обоих. Они начнут показываться, когда партнёр согласится."))
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if model.mode == .global { captionField }
@@ -100,13 +99,15 @@ struct WallpaperView: View {
             .padding()
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Обои чата")
+        .navigationTitle(t("chatDetail.chatWallpaper", "Обои чата"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if model.busy { ProgressView() }
                 else {
-                    Button(model.mode == .global ? "Предложить" : "Готово") {
+                    Button(model.mode == .global
+                           ? t("wallpaper.propose", "Предложить")
+                           : t("publicProfile.done", "Готово")) {
                         Task { await model.submit() }
                     }
                     .disabled(model.pickedData == nil)
@@ -116,15 +117,15 @@ struct WallpaperView: View {
         .onChange(of: model.done) { if model.done { dismiss() } }
         .alert(item: $model.alert) { item in
             Alert(title: Text(item.title), message: Text(item.message),
-                  dismissButton: .default(Text("OK")) {
-                      if item.title == "Предложение отправлено" { dismiss() }
+                  dismissButton: .default(Text(t("common.ok", "OK"))) {
+                      if item.title == t("wallpaper.proposalSent", "Предложение отправлено") { dismiss() }
                   })
         }
-        .confirmationDialog("Снять общие обои?", isPresented: $showClearConfirm, titleVisibility: .visible) {
-            Button("Снять", role: .destructive) { Task { await model.clearGlobal() } }
-            Button("Отмена", role: .cancel) {}
+        .confirmationDialog(t("wallpaper.clearGlobalConfirmTitle", "Снять общие обои?"), isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button(t("wallpaper.clear", "Снять"), role: .destructive) { Task { await model.clearGlobal() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Обои перестанут показываться у обоих участников.")
+            Text(t("wallpaper.clearGlobalConfirmMessage", "Обои перестанут показываться у обоих участников."))
         }
     }
 
@@ -141,8 +142,8 @@ struct WallpaperView: View {
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "photo").font(.largeTitle).foregroundStyle(.secondary)
-                        Text("Выбрать фото").font(.subheadline.weight(.semibold))
-                        Text("Из вашей галереи").font(.caption).foregroundStyle(.secondary)
+                        Text(t("wallpaper.choosePhoto", "Выбрать фото")).font(.subheadline.weight(.semibold))
+                        Text(t("wallpaper.fromYourGallery", "Из вашей галереи")).font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: 200)
                 }
@@ -155,17 +156,23 @@ struct WallpaperView: View {
     }
 
     private var modePicker: some View {
-        Picker("Режим", selection: $model.mode) {
-            ForEach(WallpaperViewModel.Mode.allCases, id: \.self) { Text($0.label).tag($0) }
+        Picker(t("wallpaper.mode", "Режим"), selection: $model.mode) {
+            ForEach(WallpaperViewModel.Mode.allCases, id: \.self) { Text(modeLabel($0)).tag($0) }
         }
         .pickerStyle(.segmented)
     }
 
+    private func modeLabel(_ mode: WallpaperViewModel.Mode) -> String {
+        mode == .personal
+            ? t("chatList.tabPrivate", "Личные")
+            : t("wallpaper.modeGlobal", "Общие")
+    }
+
     private var captionField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("ОПИСАНИЕ (НЕОБЯЗАТЕЛЬНО)")
+            Text(t("wallpaper.captionLabel", "ОПИСАНИЕ (НЕОБЯЗАТЕЛЬНО)"))
                 .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-            TextField("Зачем эти обои? (макс. 240 символов)", text: $model.caption, axis: .vertical)
+            TextField(t("wallpaper.captionPlaceholder", "Зачем эти обои? (макс. 240 символов)"), text: $model.caption, axis: .vertical)
                 .lineLimit(2...4)
                 .onChange(of: model.caption) {
                     if model.caption.count > 240 { model.caption = String(model.caption.prefix(240)) }
@@ -182,7 +189,9 @@ struct WallpaperView: View {
         Button {
             Task { await model.submit() }
         } label: {
-            Label(model.mode == .global ? "Предложить общие обои" : "Установить эти обои",
+            Label(model.mode == .global
+                    ? t("wallpaper.proposeGlobal", "Предложить общие обои")
+                    : t("wallpaper.setThisWallpaper", "Установить эти обои"),
                   systemImage: model.mode == .global ? "paperplane.fill" : "checkmark")
                 .font(.headline).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 16)
@@ -195,7 +204,7 @@ struct WallpaperView: View {
         Button(role: .destructive) {
             showClearConfirm = true
         } label: {
-            Label("Снять общие обои", systemImage: "trash")
+            Label(t("wallpaper.clearGlobal", "Снять общие обои"), systemImage: "trash")
                 .frame(maxWidth: .infinity).padding(.vertical, 14)
                 .foregroundStyle(profileCoral)
                 .background(Color(.secondarySystemGroupedBackground),

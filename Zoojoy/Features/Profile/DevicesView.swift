@@ -46,13 +46,13 @@ struct DevicesView: View {
             } else if let error = model.error, model.devices.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.devices.isEmpty {
-                ContentUnavailableView("Нет активных устройств", systemImage: "iphone")
+                ContentUnavailableView(t("profile.devices.empty", "Нет активных устройств"), systemImage: "iphone")
             } else {
                 List {
                     Section {
                         Label(model.callerIsPrimary
-                              ? "Вы на первичном устройстве — можете отключать любые другие сессии."
-                              : "Отключать чужие сессии может только первичное (самое старое) устройство.",
+                              ? t("profile.devices.primaryHint", "Вы на первичном устройстве — можете отключать любые другие сессии.")
+                              : t("profile.devices.nonPrimaryHint", "Отключать чужие сессии может только первичное (самое старое) устройство."),
                               systemImage: "info.circle")
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -63,21 +63,21 @@ struct DevicesView: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.devices)
             }
         }
-        .navigationTitle("Мои устройства")
+        .navigationTitle(t("profile.devices", "Мои устройства"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .refreshable { await model.load() }
-        .confirmationDialog("Отключить устройство?", isPresented: .init(
+        .confirmationDialog(t("profile.devices.kickConfirm", "Отключить устройство?"), isPresented: .init(
             get: { pendingKick != nil }, set: { if !$0 { pendingKick = nil } }
         ), titleVisibility: .visible, presenting: pendingKick) { device in
-            Button("Отключить", role: .destructive) { Task { await model.kick(device.id) } }
-            Button("Отмена", role: .cancel) {}
+            Button(t("profile.devices.kick", "Отключить"), role: .destructive) { Task { await model.kick(device.id) } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: { device in
-            Text("\(device.deviceLabel.isEmpty ? "Неизвестное устройство" : device.deviceLabel) — \(device.ipAddress ?? "—")")
+            Text("\(device.deviceLabel.isEmpty ? t("profile.devices.unknown", "Неизвестное устройство") : device.deviceLabel) — \(device.ipAddress ?? "—")")
         }
-        .alert("Ошибка", isPresented: .init(get: { model.actionError != nil },
+        .alert(t("common.error", "Ошибка"), isPresented: .init(get: { model.actionError != nil },
                                             set: { if !$0 { model.actionError = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.actionError ?? "") }
     }
 
@@ -87,18 +87,18 @@ struct DevicesView: View {
             ProfileIconChip(systemName: d.source == "mobile" ? "iphone" : "desktopcomputer",
                             tint: d.source == "mobile" ? profileCoral : profileViolet, size: 44)
             VStack(alignment: .leading, spacing: 3) {
-                Text(d.deviceLabel.isEmpty ? "Неизвестное устройство" : d.deviceLabel)
+                Text(d.deviceLabel.isEmpty ? t("profile.devices.unknown", "Неизвестное устройство") : d.deviceLabel)
                     .font(.subheadline.weight(.heavy))
-                Text("IP: \(d.ipAddress ?? "—")").font(.caption2).foregroundStyle(.secondary)
+                Text("\(t("profile.devices.ip", "IP:")) \(d.ipAddress ?? "—")").font(.caption2).foregroundStyle(.secondary)
                 if let last = d.lastSeen {
-                    Text("Активен: \(last.ruDateTime)").font(.caption2).foregroundStyle(.secondary)
+                    Text("\(t("profile.devices.lastSeen", "Активен:")) \(last.ruDateTime)").font(.caption2).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 6) {
                     if d.isCurrent {
-                        tag("ЭТО УСТРОЙСТВО", color: .green)
+                        tag(t("profile.devices.thisDevice", "ЭТО УСТРОЙСТВО"), color: .green)
                     }
                     if d.isPrimary {
-                        tag("ПЕРВИЧНОЕ", color: profileViolet, systemImage: "star.fill")
+                        tag(t("profile.devices.primary", "ПЕРВИЧНОЕ"), color: profileViolet, systemImage: "star.fill")
                     }
                 }
             }

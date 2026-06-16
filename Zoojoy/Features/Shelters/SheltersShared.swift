@@ -3,18 +3,27 @@ import SwiftUI
 /// Russian relative-time string used across the shelter screens
 /// ("только что" / "5 мин назад" / "3 ч назад" / "2 дн назад" /
 /// "4 нед назад" / "14.06"). Mirrors the RN `relativeTime` helper.
+@MainActor
 func shelterRelativeTime(_ date: Date?) -> String {
     guard let date else { return "" }
     let s = max(0, Int(Date().timeIntervalSince(date)))
-    if s < 60 { return "только что" }
+    if s < 60 { return t("notifications.justNow", "только что") }
     let m = s / 60
-    if m < 60 { return "\(m) мин назад" }
+    if m < 60 {
+        return t("notifications.minutesAgo", "\(m) мин назад").replacingOccurrences(of: "{{n}}", with: "\(m)")
+    }
     let h = m / 60
-    if h < 24 { return "\(h) ч назад" }
+    if h < 24 {
+        return t("notifications.hoursAgo", "\(h) ч назад").replacingOccurrences(of: "{{n}}", with: "\(h)")
+    }
     let d = h / 24
-    if d < 7 { return "\(d) дн назад" }
+    if d < 7 {
+        return t("lostPets.daysAgo", "\(d) дн назад").replacingOccurrences(of: "{{d}}", with: "\(d)")
+    }
     let w = d / 7
-    if w < 5 { return "\(w) нед назад" }
+    if w < 5 {
+        return t("shelters.weeksAgo", "\(w) нед назад").replacingOccurrences(of: "{{n}}", with: "\(w)")
+    }
     let f = DateFormatter()
     f.locale = Locale(identifier: "ru_RU")
     f.dateFormat = "dd.MM"

@@ -25,13 +25,13 @@ final class ShelterRequestsViewModel: ObservableObject {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .all: return "Все"
-            case .pending: return "Новые"
-            case .underReview: return "На рассмотрении"
-            case .infoRequired: return "Нужна инфо"
-            case .approved: return "Одобрены"
-            case .declined: return "Отклонены"
-            case .signed: return "Завершены"
+            case .all: return t("catalog.all", "Все")
+            case .pending: return t("shelterRequests.filter.new", "Новые")
+            case .underReview: return t("volunteer.status.pending", "На рассмотрении")
+            case .infoRequired: return t("shelterRequests.filter.infoRequired", "Нужна инфо")
+            case .approved: return t("shelterRequests.filter.approved", "Одобрены")
+            case .declined: return t("shelterRequests.filter.declined", "Отклонены")
+            case .signed: return t("shelterRequests.filter.completed", "Завершены")
             }
         }
         func matches(_ r: ShelterRequest) -> Bool {
@@ -86,7 +86,7 @@ struct ShelterRequestsView: View {
                 listContent
             }
         }
-        .navigationTitle("Заявки")
+        .navigationTitle(t("profileOwner.statRequests", "Заявки"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.requests.isEmpty { await model.load() } }
     }
@@ -113,8 +113,8 @@ struct ShelterRequestsView: View {
             .listRowSeparator(.hidden)
 
             if model.filtered.isEmpty {
-                ContentUnavailableView("Заявок пока нет", systemImage: "tray",
-                    description: Text("Когда усыновители заинтересуются вашими питомцами, их заявки появятся здесь."))
+                ContentUnavailableView(t("shelterRequests.empty.title", "Заявок пока нет"), systemImage: "tray",
+                    description: Text(t("shelterRequests.empty.description", "Когда усыновители заинтересуются вашими питомцами, их заявки появятся здесь.")))
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(model.filtered) { request in
@@ -154,7 +154,7 @@ struct ShelterRequestRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(request.animal.title).font(.caption.weight(.semibold)).lineLimit(1)
-                    Text(request.introMessage.isEmpty ? "Без сообщения" : request.introMessage)
+                    Text(request.introMessage.isEmpty ? t("shelterRequests.noMessage", "Без сообщения") : request.introMessage)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }

@@ -64,11 +64,11 @@ struct AgreementView: View {
         Group {
             if let ar = model.request {
                 if ar.status != .approved {
-                    ContentUnavailableView("Заявка ещё не одобрена владельцем", systemImage: "info.circle")
+                    ContentUnavailableView(t("agreement.notApprovedYet", "Заявка ещё не одобрена владельцем"), systemImage: "info.circle")
                 } else if let ctx = model.context {
                     content(ctx)
                 } else {
-                    ProgressView("Загрузка…")
+                    ProgressView(t("common.loading", "Загрузка…"))
                 }
             } else if model.loading {
                 ScrollView { SkeletonList(count: 4, style: .card) }
@@ -78,16 +78,16 @@ struct AgreementView: View {
                 Color.clear
             }
         }
-        .navigationTitle("Регламент платформы")
+        .navigationTitle(t("agreement.title", "Регламент платформы"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.request == nil { await model.load() } }
-        .alert("Ошибка подписания", isPresented: Binding(
+        .alert(t("agreement.signError", "Ошибка подписания"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
-        .alert("Соглашение подписано 🎉", isPresented: $model.signed) {
-            Button("OK") { onSigned(); dismiss() }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        .alert(t("agreement.signed", "Соглашение подписано 🎉"), isPresented: $model.signed) {
+            Button(t("common.ok", "OK")) { onSigned(); dismiss() }
         } message: {
-            Text("Документ отправлен в чат с владельцем. Не забывайте присылать видео-отчёты раз в 3 дня.")
+            Text(t("agreement.signedMessage", "Документ отправлен в чат с владельцем. Не забывайте присылать видео-отчёты раз в 3 дня."))
         }
     }
 
@@ -101,19 +101,19 @@ struct AgreementView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                     VStack(alignment: .leading) {
                         Text(ctx.animal.title).font(.headline)
-                        Text("Передаёт @\(ctx.animal.owner.username)")
+                        Text(t("agreement.transferredBy", "Передаёт @") + ctx.animal.owner.username)
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Text("v\(ctx.rulesVersion)").font(.caption2.bold()).foregroundStyle(.pink)
                 }
 
-                card(title: "Регламент", systemImage: "book") {
-                    Text(ctx.rulesTextRu.isEmpty ? Self.defaultRules : ctx.rulesTextRu)
+                card(title: t("agreement.rules", "Регламент"), systemImage: "book") {
+                    Text(ctx.rulesTextRu.isEmpty ? defaultRules : ctx.rulesTextRu)
                         .font(.subheadline)
                 }
 
-                card(title: "Обязательства усыновителя", systemImage: "checklist") {
+                card(title: t("agreement.obligations", "Обязательства усыновителя"), systemImage: "checklist") {
                     ForEach(ctx.obligations) { ob in
                         Button { model.toggle(ob.key) } label: {
                             HStack(alignment: .top, spacing: 10) {
@@ -128,15 +128,15 @@ struct AgreementView: View {
                     }
                 }
 
-                card(title: "Подпись", systemImage: "signature") {
+                card(title: t("agreement.signature", "Подпись"), systemImage: "signature") {
                     SignaturePad(strokes: $strokes, current: $current)
                         .frame(height: 200)
                         .background(Color.white)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.pink.opacity(0.3)))
-                    Button("Очистить") { strokes = []; current = [] }
+                    Button(t("chatDetail.clear", "Очистить")) { strokes = []; current = [] }
                         .font(.caption.bold()).foregroundStyle(.pink)
-                    Text("Распишитесь пальцем — это будет сохранено в документе.")
+                    Text(t("agreement.signHint", "Распишитесь пальцем — это будет сохранено в документе."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
@@ -145,7 +145,7 @@ struct AgreementView: View {
                 } label: {
                     HStack {
                         if model.busy { ProgressView().tint(.white) }
-                        else { Label("Подписать и отправить", systemImage: "checkmark.seal") }
+                        else { Label(t("agreement.signAndSend", "Подписать и отправить"), systemImage: "checkmark.seal") }
                     }
                     .font(.headline).frame(maxWidth: .infinity).padding()
                     .background(model.allTicked ? AnyShapeStyle(.tint)
@@ -155,7 +155,7 @@ struct AgreementView: View {
                 }
                 .disabled(!model.allTicked || model.busy)
 
-                Text("После подписания у вас есть \(ctx.coolingOffHours) ч, чтобы отозвать соглашение без штрафа.")
+                Text(t("agreement.coolingOffPrefix", "После подписания у вас есть ") + "\(ctx.coolingOffHours)" + t("agreement.coolingOffSuffix", " ч, чтобы отозвать соглашение без штрафа."))
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
@@ -163,15 +163,16 @@ struct AgreementView: View {
         }
     }
 
+    @MainActor
     private func submitSignature() {
         let allStrokes = current.isEmpty ? strokes : strokes + [current]
         guard allStrokes.contains(where: { $0.count > 1 }) else {
-            model.actionError = "Распишитесь на белом поле выше."
+            model.actionError = t("agreement.signOnFieldAbove", "Распишитесь на белом поле выше.")
             return
         }
         guard let png = SignatureRenderer.renderPNG(strokes: allStrokes,
                                                      size: CGSize(width: 600, height: 200)) else {
-            model.actionError = "Не удалось получить подпись."
+            model.actionError = t("agreement.signCaptureFailed", "Не удалось получить подпись.")
             return
         }
         Task { await model.sign(signaturePNG: png) }
@@ -189,8 +190,11 @@ struct AgreementView: View {
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
     }
 
-    static let defaultRules =
-        "Платформа Zoojoy не несёт ответственности за дальнейшую судьбу питомца после передачи. Принимающая сторона обязуется обеспечивать уход, ветеринарное обслуживание и регулярные видео-отчёты."
+    @MainActor
+    private var defaultRules: String {
+        t("agreement.defaultRules",
+          "Платформа Zoojoy не несёт ответственности за дальнейшую судьбу питомца после передачи. Принимающая сторона обязуется обеспечивать уход, ветеринарное обслуживание и регулярные видео-отчёты.")
+    }
 }
 
 // MARK: - Signature pad (native Canvas + drag gesture)

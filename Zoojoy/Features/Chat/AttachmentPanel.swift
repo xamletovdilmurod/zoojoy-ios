@@ -111,6 +111,18 @@ struct AttachmentPanel: View {
         }
     }
 
+    @MainActor
+    private func label(for opt: AttachOption) -> String {
+        switch opt {
+        case .photoVideo:   return t("attachment.photoVideo", "Фото/Видео")
+        case .file:         return t("chatDetail.fileLabel", "Файл")
+        case .location:     return t("attachment.location", "Геопозиция")
+        case .liveLocation: return t("attachment.liveLocation", "Трансляция")
+        case .contact:      return t("attachment.contact", "Контакт")
+        case .circle:       return t("attachment.circle", "Кружок")
+        }
+    }
+
     private func tile(_ opt: AttachOption) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -130,7 +142,7 @@ struct AttachmentPanel: View {
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(.white)
                 }
-                Text(opt.label)
+                Text(label(for: opt))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)

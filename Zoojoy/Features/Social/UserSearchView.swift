@@ -132,11 +132,11 @@ struct UserSearchView: View {
     enum Tab: String, CaseIterable, Identifiable {
         case people, channels, groups
         var id: String { rawValue }
-        var label: String {
+        @MainActor var label: String {
             switch self {
-            case .people:   return "Люди"
-            case .channels: return "Каналы"
-            case .groups:   return "Группы"
+            case .people:   return t("userSearch.tabPeople", "Люди")
+            case .channels: return t("home.channelsTitle", "Каналы")
+            case .groups:   return t("chatList.tabGroups", "Группы")
             }
         }
         var symbol: String {
@@ -152,9 +152,9 @@ struct UserSearchView: View {
 
     private var placeholder: String {
         switch tab {
-        case .people:   return "Поиск по @username или имени"
-        case .channels: return "Поиск каналов"
-        case .groups:   return "Поиск групп"
+        case .people:   return t("userSearch.placeholderPeople", "Поиск по @username или имени")
+        case .channels: return t("userSearch.placeholderChannels", "Поиск каналов")
+        case .groups:   return t("userSearch.placeholderGroups", "Поиск групп")
         }
     }
 
@@ -164,7 +164,7 @@ struct UserSearchView: View {
                 tabBar
                 content
             }
-            .navigationTitle("Поиск")
+            .navigationTitle(t("userSearch.title", "Поиск"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: placeholder)
@@ -217,7 +217,7 @@ struct UserSearchView: View {
 
     private var peopleResults: some View {
         List {
-            Section(trimmed.isEmpty ? "Верифицированные пользователи" : "Результаты для «\(trimmed)»") {
+            Section(trimmed.isEmpty ? t("userSearch.verifiedUsers", "Верифицированные пользователи") : t("userSearch.resultsFor", "Результаты для «\(trimmed)»")) {
                 if model.fetching && model.people.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -225,8 +225,8 @@ struct UserSearchView: View {
                     LoadFailureView(message: error) { model.queryChanged() }
                 } else if model.people.isEmpty {
                     Text(trimmed.isEmpty
-                         ? "Введите запрос, чтобы найти пользователей."
-                         : "Никого не нашли. Попробуйте другой запрос.")
+                         ? t("userSearch.emptyPrompt", "Введите запрос, чтобы найти пользователей.")
+                         : t("userSearch.peopleNotFound", "Никого не нашли. Попробуйте другой запрос."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ForEach(model.people) { user in
@@ -246,14 +246,14 @@ struct UserSearchView: View {
     private var channelsResults: some View {
         let list = model.filteredChannels(trimmed)
         return List {
-            Section(trimmed.isEmpty ? "Все каналы" : "Каналы — «\(trimmed)»") {
+            Section(trimmed.isEmpty ? t("userSearch.allChannels", "Все каналы") : t("userSearch.channelsFor", "Каналы — «\(trimmed)»")) {
                 if model.channelsLoading && model.channels.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
                 } else if let error = model.channelsError, model.channels.isEmpty {
                     LoadFailureView(message: error) { Task { await model.loadChannels() } }
                 } else if list.isEmpty {
-                    Text(trimmed.isEmpty ? "Каналов пока нет." : "Каналов не найдено.")
+                    Text(trimmed.isEmpty ? t("userSearch.noChannelsYet", "Каналов пока нет.") : t("userSearch.channelsNotFound", "Каналов не найдено."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ForEach(list) { channel in
@@ -274,14 +274,14 @@ struct UserSearchView: View {
     private var groupsResults: some View {
         let list = model.filteredGroups(trimmed)
         return List {
-            Section(trimmed.isEmpty ? "Ваши группы" : "Группы — «\(trimmed)»") {
+            Section(trimmed.isEmpty ? t("userSearch.yourGroups", "Ваши группы") : t("userSearch.groupsFor", "Группы — «\(trimmed)»")) {
                 if model.groupsLoading && model.groups.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
                 } else if let error = model.groupsError, model.groups.isEmpty {
                     LoadFailureView(message: error) { Task { await model.loadGroups() } }
                 } else if list.isEmpty {
-                    Text(trimmed.isEmpty ? "Вы пока не в группах." : "Групп не найдено.")
+                    Text(trimmed.isEmpty ? t("userSearch.notInGroups", "Вы пока не в группах.") : t("userSearch.groupsNotFound", "Групп не найдено."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     ForEach(list) { group in
@@ -364,8 +364,8 @@ private struct ChannelSearchRow: View {
                     Text(channel.title).font(.subheadline.weight(.heavy)).lineLimit(1)
                     if channel.isVerified { SocVerifiedTick(tier: .verified, size: 13) }
                 }
-                Text("\(channel.subscribersCount) подписчиков"
-                     + (channel.isSubscribed ? " · вы подписаны" : ""))
+                Text(t("userSearch.subscribersCount", "\(channel.subscribersCount) подписчиков")
+                     + (channel.isSubscribed ? t("userSearch.youSubscribed", " · вы подписаны") : ""))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -381,8 +381,8 @@ private struct GroupSearchRow: View {
     let group: Conversation
 
     private var title: String {
-        let t = group.title ?? ""
-        return t.isEmpty ? "Группа" : t
+        let raw = group.title ?? ""
+        return raw.isEmpty ? t("chatDetail.groupFallback", "Группа") : raw
     }
 
     var body: some View {

@@ -157,7 +157,7 @@ private struct StoriesRailErrorView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .bold))
-                    Text("Повторить")
+                    Text(t("chat.list.retry", "Повторить"))
                         .font(.system(size: 12, weight: .bold))
                 }
                 .foregroundStyle(storyCoral)
@@ -200,7 +200,7 @@ private struct StoryCreateCell: View {
                         .foregroundStyle(storyCoral)
                 }
                 .frame(width: 64, height: 64)
-                Text("Создать")
+                Text(t("stories.create", "Создать"))
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -252,7 +252,7 @@ private struct StoryRingCell: View {
                 .animation(seen ? nil : .easeInOut(duration: 0.7).repeatForever(autoreverses: true),
                            value: pulse)
 
-                Text(isMine ? "Вы" : bundle.author.name)
+                Text(isMine ? t("stories.youLabel", "Вы") : bundle.author.name)
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
                     .frame(maxWidth: 60)

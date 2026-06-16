@@ -22,22 +22,35 @@ func storyRingGradient(_ kind: StoryKind) -> [Color] {
 }
 
 /// "только что" / "5 мин назад" / "3 ч назад" / "2 д назад".
+@MainActor
 func storyRelTime(_ date: Date) -> String {
     let sec = max(0, Int(Date().timeIntervalSince(date)))
-    if sec < 60 { return "только что" }
-    if sec < 3600 { return "\(sec / 60) мин назад" }
-    if sec < 86400 { return "\(sec / 3600) ч назад" }
-    return "\(sec / 86400) д назад"
+    if sec < 60 { return t("notifications.justNow", "только что") }
+    if sec < 3600 { return "\(sec / 60) " + t("stories.time.minAgo", "мин назад") }
+    if sec < 86400 { return "\(sec / 3600) " + t("stories.time.hourAgo", "ч назад") }
+    return "\(sec / 86400) " + t("stories.time.dayAgo", "д назад")
 }
 
 /// "1 просмотр" / "2 просмотра" / "5 просмотров".
+@MainActor
 func storyViewsLabel(_ n: Int) -> String {
-    "\(n) " + pluralRu(n, "просмотр", "просмотра", "просмотров")
+    "\(n) " + pluralRu(
+        n,
+        t("stories.views.one", "просмотр"),
+        t("stories.views.few", "просмотра"),
+        t("stories.views.many", "просмотров")
+    )
 }
 
 /// "1 голос" / "2 голоса" / "5 голосов".
+@MainActor
 func storyVotesLabel(_ n: Int) -> String {
-    "\(n) " + pluralRu(n, "голос", "голоса", "голосов")
+    "\(n) " + pluralRu(
+        n,
+        t("stories.votes.one", "голос"),
+        t("stories.votes.few", "голоса"),
+        t("stories.votes.many", "голосов")
+    )
 }
 
 /// Circular author avatar with the coral-initial placeholder fallback,

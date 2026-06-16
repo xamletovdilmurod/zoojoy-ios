@@ -991,10 +991,10 @@ final class ConversationViewModel: ObservableObject {
     // MARK: - Header helpers
 
     var headerTitle: String {
-        if let c = conversation, c.isSavedMessages { return "Сохранённые сообщения" }
+        if let c = conversation, c.isSavedMessages { return t("chatList.savedTitle", "Сохранённые сообщения") }
         if let c = conversation, c.isGroup { return c.displayTitle }
         if let p = presence, let n = p.displayName, !n.isEmpty { return n }
-        return conversation?.displayTitle ?? "Чат"
+        return conversation?.displayTitle ?? t("tabs.chat", "Чат")
     }
 
     /// The header avatar URL — seeded from the conversation so it paints
@@ -1015,17 +1015,17 @@ final class ConversationViewModel: ObservableObject {
     /// group → member count; typing → "печатает…"; online → "в сети";
     /// presence loaded → last-seen; still loading → "загрузка…"; else "".
     var headerSubtitle: String {
-        if let c = conversation, c.isSavedMessages { return "Заметки только для вас" }
+        if let c = conversation, c.isSavedMessages { return t("chatDetail.savedNotesSub", "Заметки только для вас") }
         if let c = conversation, c.isGroup {
             let n = c.participants.count
-            return n > 0 ? "\(n) \(pluralRu(n, "участник", "участника", "участников"))" : "Группа"
+            return n > 0 ? "\(n) \(pluralRu(n, "участник", "участника", "участников"))" : t("chatDetail.groupFallback", "Группа")
         }
         if let p = presence {
-            if p.isTyping { return "\(p.displayName ?? "") печатает…" }
-            if p.isOnline { return "в сети" }
-            return "был(а) недавно"
+            if p.isTyping { return "\(p.displayName ?? "") \(t("chatDetail.typing", "печатает…"))" }
+            if p.isOnline { return t("publicProfile.online", "в сети") }
+            return t("chat.recentlySeen", "был(а) недавно")
         }
-        if !presenceFetched { return "загрузка…" }
+        if !presenceFetched { return t("chatDetail.loadingStatus", "загрузка…") }
         if let u = conversation?.otherUser?.username, !u.isEmpty { return "@\(u)" }
         return ""
     }
@@ -1208,7 +1208,7 @@ extension ConversationViewModel {
         func flush() {
             guard let day = currentDay, let first = bucket.first else { return }
             let key = "\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0)"
-            sections.append(DaySection(id: key, label: Self.dayLabel(first.createdAt), messages: bucket))
+            sections.append(DaySection(id: key, label: dayLabel(first.createdAt), messages: bucket))
             bucket = []
         }
 
@@ -1224,11 +1224,11 @@ extension ConversationViewModel {
         return sections
     }
 
-    static func dayLabel(_ date: Date?) -> String {
+    func dayLabel(_ date: Date?) -> String {
         guard let date else { return "" }
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return "Сегодня" }
-        if cal.isDateInYesterday(date) { return "Вчера" }
+        if cal.isDateInToday(date) { return t("chatDetail.today", "Сегодня") }
+        if cal.isDateInYesterday(date) { return t("chatDetail.yesterday", "Вчера") }
         let f = DateFormatter()
         f.locale = Locale(identifier: "ru_RU")
         f.dateFormat = "d MMMM"

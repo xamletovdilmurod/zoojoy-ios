@@ -77,9 +77,9 @@ struct ShelterMessagesView: View {
                 listContent
             }
         }
-        .navigationTitle("Сообщения")
+        .navigationTitle(t("chatList.title", "Сообщения"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $model.query, prompt: "Поиск по имени или сообщению")
+        .searchable(text: $model.query, prompt: t("shelters.messages.searchPrompt", "Поиск по имени или сообщению"))
         .task { if model.conversations.isEmpty { await model.load() } }
     }
 
@@ -91,7 +91,7 @@ struct ShelterMessagesView: View {
                         Button {
                             model.filter = f
                         } label: {
-                            Text("\(f.label) · \(model.count(f))")
+                            Text("\(filterLabel(f)) · \(model.count(f))")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .background(model.filter == f ? Color.accentColor : Color(.secondarySystemBackground),
@@ -106,11 +106,11 @@ struct ShelterMessagesView: View {
 
             if model.filtered.isEmpty {
                 ContentUnavailableView(
-                    model.conversations.isEmpty ? "Пока никто не написал" : "Ничего не найдено",
+                    model.conversations.isEmpty ? t("shelters.messages.emptyTitle", "Пока никто не написал") : t("catalog.nothingFound", "Ничего не найдено"),
                     systemImage: "message",
                     description: Text(model.conversations.isEmpty
-                        ? "Когда усыновитель напишет, чат появится здесь."
-                        : "Попробуйте другой фильтр или очистите поиск."))
+                        ? t("shelters.messages.emptyDesc", "Когда усыновитель напишет, чат появится здесь.")
+                        : t("shelters.messages.noMatchDesc", "Попробуйте другой фильтр или очистите поиск.")))
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(model.filtered) { convo in
@@ -125,6 +125,16 @@ struct ShelterMessagesView: View {
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
+    }
+
+    private func filterLabel(_ f: ShelterMessagesViewModel.Filter) -> String {
+        switch f {
+        case .all: return t("catalog.all", "Все")
+        case .new: return t("shelters.messages.filterNew", "Новые")
+        case .adoption: return t("catalog.adoption", "Усыновление")
+        case .support: return t("profile.supportLabel", "Поддержка")
+        case .archive: return t("catalog.archive", "Архив")
+        }
     }
 
     /// Map an inbox row into a `Conversation` seed so the pushed

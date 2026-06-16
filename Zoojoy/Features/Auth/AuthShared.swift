@@ -220,7 +220,7 @@ struct AuthIconHero: View {
 /// "Continue with Google" button — white card with the 4-colour G mark,
 /// mirroring the RN `GoogleSignInButton` chrome.
 struct AuthGoogleButton: View {
-    var label: String = "Войти через Google"
+    var label: String? = nil
     var disabled: Bool = false
     let action: () -> Void
 
@@ -228,7 +228,8 @@ struct AuthGoogleButton: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 GoogleGMark(size: 18)
-                Text(label).font(.system(size: 15, weight: .semibold))
+                Text(label ?? t("auth.google.signIn", "Войти через Google"))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.12))
             }
             .frame(maxWidth: .infinity)

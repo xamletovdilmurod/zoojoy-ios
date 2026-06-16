@@ -77,16 +77,16 @@ struct EditProfileView: View {
             contactSection
             backgroundSection
         }
-        .navigationTitle("Профиль")
+        .navigationTitle(t("tabs.profile", "Профиль"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Отмена") { dismiss() }
+                Button(t("common.cancel", "Отмена")) { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
                 if model.saving { ProgressView() }
                 else {
-                    Button("Готово") {
+                    Button(t("publicProfile.done", "Готово")) {
                         Task {
                             if await model.save() {
                                 await store.refresh()
@@ -97,7 +97,7 @@ struct EditProfileView: View {
                 }
             }
         }
-        .alert("Ошибка", isPresented: .init(get: { model.error != nil },
+        .alert(t("common.error", "Ошибка"), isPresented: .init(get: { model.error != nil },
                                             set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.error ?? "") }
@@ -119,7 +119,7 @@ struct EditProfileView: View {
                         }
                     }
                 PhotosPicker(selection: $model.avatarItem, matching: .images) {
-                    Text("Установить новое фото").font(.subheadline).foregroundStyle(.blue)
+                    Text(t("editProfile.setNewPhoto", "Установить новое фото")).font(.subheadline).foregroundStyle(.blue)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -128,26 +128,26 @@ struct EditProfileView: View {
     }
 
     private var identitySection: some View {
-        Section(footer: Text("Введите имя и добавьте фото профиля.")) {
-            TextField("Имя", text: $model.fullName)
-            TextField("Город", text: $model.city)
+        Section(footer: Text(t("editProfile.identityFooter", "Введите имя и добавьте фото профиля."))) {
+            TextField(t("editProfile.nameField", "Имя"), text: $model.fullName)
+            TextField(t("create.cityLabel", "Город"), text: $model.city)
         }
     }
 
     private var bioSection: some View {
-        Section(footer: Text("Можно добавить пару строк о себе.")) {
-            TextField("Несколько слов о себе", text: $model.bio, axis: .vertical)
+        Section(footer: Text(t("editProfile.bioFooter", "Можно добавить пару строк о себе."))) {
+            TextField(t("editProfile.bioPlaceholder", "Несколько слов о себе"), text: $model.bio, axis: .vertical)
                 .lineLimit(3...6)
         }
     }
 
     private var contactSection: some View {
         Section {
-            LabeledContent("Телефон") {
+            LabeledContent(t("editProfile.phoneLabel", "Телефон")) {
                 TextField("+998 90 000 00 00", text: $model.phone)
                     .keyboardType(.phonePad).multilineTextAlignment(.trailing)
             }
-            LabeledContent("Никнейм") {
+            LabeledContent(t("auth.username", "Никнейм")) {
                 TextField("@username", text: $model.username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -162,7 +162,7 @@ struct EditProfileView: View {
                                   iconSlug: model.backgroundText)
                 .frame(height: 130)
                 .overlay {
-                    Text(store.me?.displayName ?? "Вы")
+                    Text(store.me?.displayName ?? t("stories.youLabel", "Вы"))
                         .font(.title2.weight(.black))
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
@@ -171,16 +171,16 @@ struct EditProfileView: View {
                 .listRowInsets(EdgeInsets())
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("ЦВЕТ").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                Text(t("editProfile.colorHeading", "ЦВЕТ")).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 colorSwatches
-                Text("ЭМОДЗИ-УЗОР").font(.caption2.weight(.bold)).foregroundStyle(.secondary).padding(.top, 6)
+                Text(t("editProfile.emojiPatternHeading", "ЭМОДЗИ-УЗОР")).font(.caption2.weight(.bold)).foregroundStyle(.secondary).padding(.top, 6)
                 emojiSwatches
             }
             .padding(.vertical, 4)
         } header: {
-            Text("Фон профиля")
+            Text(t("editProfile.bgSectionHeader", "Фон профиля"))
         } footer: {
-            Text("Этот цвет и эмодзи-узор увидят все, кто откроет ваш профиль — узор замостит фон, как в Telegram.")
+            Text(t("editProfile.bgSectionFooter", "Этот цвет и эмодзи-узор увидят все, кто откроет ваш профиль — узор замостит фон, как в Telegram."))
         }
     }
 

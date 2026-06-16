@@ -87,10 +87,10 @@ final class MissionViewModel: ObservableObject {
         var optimistic = m
         optimistic.status = .done
         optimistic.statusLabel = MissionStatus.done.label
-        let who = optimistic.assignedTo?.name ?? "волонтёр"
+        let who = optimistic.assignedTo?.name ?? t("volunteer.volunteerFallback", "волонтёр")
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             mission = optimistic
-            completedMessage = "Миссия закрыта. Спасибо, \(who)!"
+            completedMessage = t("volunteer.missionClosedInlinePrefix", "Миссия закрыта. Спасибо, ") + who + "!"
         }
         do {
             _ = try await VolunteerAPI.completeMission(missionId: missionId)
@@ -129,28 +129,28 @@ struct MissionView: View {
                 detail(mission)
             }
         }
-        .navigationTitle("Миссия")
+        .navigationTitle(t("volunteer.detailTitle", "Миссия"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showApply) { applySheet }
-        .alert("Завершить миссию?", isPresented: $showCompleteConfirm) {
-            Button("Отмена", role: .cancel) {}
-            Button("Завершить", role: .destructive) { Task { await model.complete() } }
+        .alert(t("volunteer.completeAskTitle", "Завершить миссию?"), isPresented: $showCompleteConfirm) {
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+            Button(t("volunteer.complete", "Завершить"), role: .destructive) { Task { await model.complete() } }
         } message: {
             if let who = model.mission?.assignedTo?.name {
-                Text("Назначен(а): \(who). Миссия будет закрыта.")
+                Text(t("volunteer.completeMsgAssignedPrefix", "Назначен(а): ") + who + t("volunteer.completeMsgAssignedSuffix", ". Миссия будет закрыта."))
             } else {
-                Text("Миссия будет помечена как завершённая.")
+                Text(t("volunteer.completeMsgGeneric", "Миссия будет помечена как завершённая."))
             }
         }
-        .alert("Отклик отправлен", isPresented: $model.applySent) {
-            Button("OK", role: .cancel) {}
-        } message: { Text("Организатор миссии увидит ваш отклик.") }
-        .alert("Готово", isPresented: Binding(
+        .alert(t("volunteer.applySentInlineTitle", "Отклик отправлен"), isPresented: $model.applySent) {
+            Button(t("common.ok", "OK"), role: .cancel) {}
+        } message: { Text(t("volunteer.applySentInlineBody", "Организатор миссии увидит ваш отклик.")) }
+        .alert(t("publicProfile.done", "Готово"), isPresented: Binding(
             get: { model.completedMessage != nil }, set: { if !$0 { model.completedMessage = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.completedMessage ?? "") }
-        .alert("Ошибка", isPresented: Binding(
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.completedMessage ?? "") }
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
         .task {
             model.primeFromCache()
             if model.mission == nil { await model.load() }
@@ -167,7 +167,7 @@ struct MissionView: View {
                     titleBlock(mission)
 
                     VStack(alignment: .leading, spacing: 6) {
-                        VolSectionLabel(text: "Описание", systemImage: "doc.text")
+                        VolSectionLabel(text: t("volunteer.descLabel", "Описание"), systemImage: "doc.text")
                         Text(mission.description).font(.system(size: 15)).lineSpacing(4)
                     }
 
@@ -211,18 +211,21 @@ struct MissionView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 VolBadge(text: mission.kind.label.uppercased(), tint: mission.kind.tint, systemImage: mission.kind.icon)
-                if mission.urgency == .high { VolBadge(text: "СРОЧНО", tint: mission.urgency.tint, solid: true) }
+                if mission.urgency == .high { VolBadge(text: t("volunteer.badgeUrgent", "СРОЧНО"), tint: mission.urgency.tint, solid: true) }
                 if mission.isFeatured {
-                    VolBadge(text: "ОТ ZOOJOY", tint: Color(red: 1.0, green: 0.72, blue: 0.30), systemImage: "star.fill", solid: true)
+                    VolBadge(text: t("volunteer.fromZoojoy", "ОТ ZOOJOY"), tint: Color(red: 1.0, green: 0.72, blue: 0.30), systemImage: "star.fill", solid: true)
                 }
             }
             Text(mission.title).font(.system(size: 22, weight: .black)).fixedSize(horizontal: false, vertical: true)
 
             FlowLayout(spacing: 8) {
                 if !mission.city.isEmpty { metaPill(icon: "mappin.and.ellipse", text: mission.city) }
-                if let d = volParseDate(mission.deadline) { metaPill(icon: "clock", text: "до \(d.volDayMonth)") }
+                if let d = volParseDate(mission.deadline) { metaPill(icon: "clock", text: t("volunteer.byDatePrefix", "до ") + d.volDayMonth) }
                 metaPill(icon: "person.2.fill",
-                         text: "\(mission.applicationsCount) " + pluralRu(mission.applicationsCount, "отклик", "отклика", "откликов"))
+                         text: "\(mission.applicationsCount) " + pluralRu(mission.applicationsCount,
+                                                                            t("volunteer.pl.appOne", "отклик"),
+                                                                            t("volunteer.pl.appFew", "отклика"),
+                                                                            t("volunteer.pl.appMany", "откликов")))
             }
 
             if !mission.rewardText.isEmpty {
@@ -249,7 +252,7 @@ struct MissionView: View {
 
     private func postedBy(_ by: MissionUserMini) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            VolSectionLabel(text: "Опубликовал", systemImage: "person")
+            VolSectionLabel(text: t("volunteer.postedBy", "Опубликовал"), systemImage: "person")
             HStack(spacing: 12) {
                 VolUserAvatar(user: by)
                 VStack(alignment: .leading, spacing: 1) {
@@ -264,13 +267,13 @@ struct MissionView: View {
     @ViewBuilder private func linkedEntities(_ mission: Mission) -> some View {
         if mission.animalSlug != nil || mission.shelterSlug != nil {
             VStack(alignment: .leading, spacing: 8) {
-                VolSectionLabel(text: "Связано с", systemImage: "link")
+                VolSectionLabel(text: t("volunteer.linkedWith", "Связано с"), systemImage: "link")
                 if let animalSlug = mission.animalSlug {
                     NavigationLink {
                         AnimalDetailView(slug: animalSlug)
                     } label: {
                         linkedCard(icon: "pawprint.fill", tint: volCoral,
-                                   text: mission.animalTitle ?? "Объявление")
+                                   text: mission.animalTitle ?? t("home.fabNew", "Объявление"))
                     }.buttonStyle(.plain)
                 }
                 if let shelterSlug = mission.shelterSlug {
@@ -278,7 +281,7 @@ struct MissionView: View {
                         ShelterView(slug: shelterSlug)
                     } label: {
                         linkedCard(icon: "house.fill", tint: Color(red: 0.49, green: 0.36, blue: 0.99),
-                                   text: mission.shelterName ?? "Приют")
+                                   text: mission.shelterName ?? t("volunteer.shelterFallback", "Приют"))
                     }.buttonStyle(.plain)
                 }
             }
@@ -300,7 +303,7 @@ struct MissionView: View {
     @ViewBuilder private func externalLink(_ mission: Mission) -> some View {
         let isSocial = mission.kind == .socialFollow
         VStack(alignment: .leading, spacing: 8) {
-            VolSectionLabel(text: isSocial ? "Подписаться" : "Ссылка",
+            VolSectionLabel(text: isSocial ? t("volunteer.subscribeSection", "Подписаться") : t("volunteer.linkSection", "Ссылка"),
                             systemImage: isSocial ? "paperplane.fill" : "arrow.up.right.square")
             if let url = URL(string: mission.externalUrl) {
                 Link(destination: url) {
@@ -322,7 +325,7 @@ struct MissionView: View {
     @ViewBuilder private func contact(_ mission: Mission) -> some View {
         if !mission.contactTelegram.isEmpty || !mission.contactPhone.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                VolSectionLabel(text: "Контакты", systemImage: "phone")
+                VolSectionLabel(text: t("volunteer.contactsSection", "Контакты"), systemImage: "phone")
                 HStack(spacing: 8) {
                     if !mission.contactTelegram.isEmpty {
                         let handle = mission.contactTelegram.replacingOccurrences(of: "@", with: "")
@@ -336,7 +339,7 @@ struct MissionView: View {
                     if !mission.contactPhone.isEmpty {
                         if let url = URL(string: "tel:\(mission.contactPhone.replacingOccurrences(of: " ", with: ""))") {
                             Link(destination: url) {
-                                contactButton(icon: "phone.fill", text: "Позвонить",
+                                contactButton(icon: "phone.fill", text: t("volunteer.call", "Позвонить"),
                                                tint: Color(red: 0.06, green: 0.73, blue: 0.51))
                             }
                         }
@@ -360,14 +363,14 @@ struct MissionView: View {
 
     private func ownerActions(_ mission: Mission) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            VolSectionLabel(text: "Управление", systemImage: "gearshape")
+            VolSectionLabel(text: t("volunteer.manage", "Управление"), systemImage: "gearshape")
             HStack(spacing: 8) {
                 NavigationLink {
                     MissionApplicationsView(missionId: mission.id)
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "person.2.fill")
-                        Text("Отклики (\(mission.applicationsCount))").font(.system(size: 14, weight: .black))
+                        Text(t("volunteer.repliesCount", "Отклики") + " (\(mission.applicationsCount))").font(.system(size: 14, weight: .black))
                     }
                     .foregroundStyle(volCoral)
                     .frame(maxWidth: .infinity)
@@ -381,7 +384,7 @@ struct MissionView: View {
                     Button { showCompleteConfirm = true } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle.fill")
-                            Text("Завершить").font(.system(size: 14, weight: .black))
+                            Text(t("volunteer.complete", "Завершить")).font(.system(size: 14, weight: .black))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -408,10 +411,10 @@ struct MissionView: View {
             } else if mission.hasApplied {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark").foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
-                    Text("Отклик отправлен").font(.system(size: 15, weight: .black))
+                    Text(t("volunteer.applySentInlineTitle", "Отклик отправлен")).font(.system(size: 15, weight: .black))
                         .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
                     Spacer(minLength: 8)
-                    Button("Отозвать") { Task { await model.withdraw() } }
+                    Button(t("volunteer.withdraw", "Отозвать")) { Task { await model.withdraw() } }
                         .font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -424,7 +427,7 @@ struct MissionView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "paperplane.fill")
-                        Text("Откликнуться").font(.system(size: 15, weight: .black))
+                        Text(t("volunteer.apply", "Откликнуться")).font(.system(size: 15, weight: .black))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -445,10 +448,10 @@ struct MissionView: View {
     private var applySheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Откликнуться на миссию").font(.system(size: 20, weight: .black))
-                Text("Напишите пару слов организатору — это необязательно.")
+                Text(t("volunteer.applySheetTitle", "Откликнуться на миссию")).font(.system(size: 20, weight: .black))
+                Text(t("volunteer.applySheetInlineSub", "Напишите пару слов организатору — это необязательно."))
                     .font(.system(size: 13)).foregroundStyle(.secondary)
-                TextField("Здравствуйте! Готов(а) помочь…", text: $applyMsg, axis: .vertical)
+                TextField(t("volunteer.applySheetGreetPlaceholder", "Здравствуйте! Готов(а) помочь…"), text: $applyMsg, axis: .vertical)
                     .lineLimit(4...8)
                     .padding(14)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -460,7 +463,7 @@ struct MissionView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if model.busy { ProgressView().tint(.white) }
-                        else { Image(systemName: "paperplane.fill"); Text("Отправить отклик").font(.system(size: 15, weight: .black)) }
+                        else { Image(systemName: "paperplane.fill"); Text(t("volunteer.applySheetSendReply", "Отправить отклик")).font(.system(size: 15, weight: .black)) }
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -475,7 +478,7 @@ struct MissionView: View {
             .dismissKeyboardOnTap()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Закрыть") { showApply = false }
+                    Button(t("common.close", "Закрыть")) { showApply = false }
                 }
             }
         }

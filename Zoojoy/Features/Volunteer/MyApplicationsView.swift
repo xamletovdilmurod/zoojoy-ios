@@ -70,9 +70,9 @@ struct MyApplicationsView: View {
             } else if let error = model.error, model.apps.isEmpty {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else if model.apps.isEmpty {
-                ContentUnavailableView("Пока нет откликов",
+                ContentUnavailableView(t("volunteer.appsEmptyTitle", "Пока нет откликов"),
                                        systemImage: "tray",
-                                       description: Text("Откликнитесь на миссию — она появится здесь."))
+                                       description: Text(t("volunteer.appsEmptyHint", "Откликнитесь на миссию — она появится здесь.")))
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
@@ -98,7 +98,7 @@ struct MyApplicationsView: View {
                 .refreshable { await model.load() }
             }
         }
-        .navigationTitle("Мои отклики")
+        .navigationTitle(t("volunteer.ctaMyApplications", "Мои отклики"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.apps.isEmpty { await model.load() } }
     }

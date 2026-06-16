@@ -119,12 +119,21 @@ extension StoryKind {
 extension Date {
     /// "только что" / "5 мин назад" / "3 ч назад" / "2 дн назад" / date
     /// — the notifications-inbox `timeAgo` format.
-    var socTimeAgo: String {
+    @MainActor var socTimeAgo: String {
         let sec = max(0, Int(Date().timeIntervalSince(self)))
-        if sec < 60 { return "только что" }
-        if sec < 3600 { return "\(sec / 60) мин назад" }
-        if sec < 86_400 { return "\(sec / 3600) ч назад" }
-        if sec < 86_400 * 30 { return "\(sec / 86_400) дн назад" }
+        if sec < 60 { return t("notifications.justNow", "только что") }
+        if sec < 3600 {
+            return t("notifications.minutesAgo", "\(sec / 60) мин назад")
+                .replacingOccurrences(of: "{{n}}", with: "\(sec / 60)")
+        }
+        if sec < 86_400 {
+            return t("notifications.hoursAgo", "\(sec / 3600) ч назад")
+                .replacingOccurrences(of: "{{n}}", with: "\(sec / 3600)")
+        }
+        if sec < 86_400 * 30 {
+            return t("lostPets.daysAgo", "\(sec / 86_400) дн назад")
+                .replacingOccurrences(of: "{{d}}", with: "\(sec / 86_400)")
+        }
         let f = DateFormatter()
         f.locale = Locale(identifier: "ru_RU")
         f.dateStyle = .medium
@@ -133,14 +142,20 @@ extension Date {
 
     /// "только что" / "5 мин" / "3 ч" / "2 дн" / "4 нед" — compact badge
     /// on archived story thumbs (RN `agoShort`).
-    var socAgoShort: String {
+    @MainActor var socAgoShort: String {
         let m = max(0, Int(Date().timeIntervalSince(self) / 60))
-        if m < 60 { return "\(m) мин" }
+        if m < 60 {
+            return t("publicProfile.timeMin", "\(m) мин").replacingOccurrences(of: "{{n}}", with: "\(m)")
+        }
         let h = m / 60
-        if h < 24 { return "\(h) ч" }
+        if h < 24 {
+            return t("publicProfile.timeH", "\(h) ч").replacingOccurrences(of: "{{n}}", with: "\(h)")
+        }
         let d = h / 24
-        if d < 14 { return "\(d) дн" }
-        return "\(d / 7) нед"
+        if d < 14 {
+            return t("publicProfile.timeDn", "\(d) дн").replacingOccurrences(of: "{{n}}", with: "\(d)")
+        }
+        return t("publicProfile.timeWk", "\(d / 7) нед").replacingOccurrences(of: "{{n}}", with: "\(d / 7)")
     }
 
     /// "май 2026" — the profile "В сети с" / joined line.

@@ -101,11 +101,11 @@ struct NewGroupView: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-                Section("Название") {
-                    TextField("Команда Zoojoy", text: $model.title)
+                Section(t("newGroup.name", "Название")) {
+                    TextField(t("newGroup.namePlaceholder", "Команда Zoojoy"), text: $model.title)
                 }
                 if !model.picked.isEmpty {
-                    Section("Выбрано (\(model.picked.count))") {
+                    Section(t("newGroup.selected", "Выбрано") + " (\(model.picked.count))") {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(model.contacts.filter { model.picked.contains($0.user.id) }) { c in
@@ -123,11 +123,11 @@ struct NewGroupView: View {
                         }
                     }
                 }
-                Section("Контакты") {
+                Section(t("newGroup.contacts", "Контакты")) {
                     if model.loading {
                         ProgressView()
                     } else if model.contacts.isEmpty {
-                        Text("У вас пока нет контактов.").foregroundStyle(.secondary)
+                        Text(t("newGroup.noContacts", "У вас пока нет контактов.")).foregroundStyle(.secondary)
                     } else {
                         ForEach(model.filtered) { c in
                             Button { model.toggle(c.user.id) } label: {
@@ -147,23 +147,23 @@ struct NewGroupView: View {
                     }
                 }
             }
-            .searchable(text: $model.query, prompt: "Поиск в контактах")
-            .navigationTitle("Новая группа")
+            .searchable(text: $model.query, prompt: t("chatList.searchContacts", "Поиск в контактах"))
+            .navigationTitle(t("newGroup.title", "Новая группа"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(t("common.cancel", "Отмена")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Создать") {
+                    Button(t("newGroup.create", "Создать")) {
                         Task { if let id = await model.create() { onCreated(id) } }
                     }
                     .disabled(!model.canCreate)
                 }
             }
-            .alert("Не удалось", isPresented: Binding(get: { model.error != nil },
+            .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(get: { model.error != nil },
                                                       set: { if !$0 { model.error = nil } })) {
-                Button("OK", role: .cancel) {}
+                Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.error ?? "") }
         }
         .task { await model.load() }

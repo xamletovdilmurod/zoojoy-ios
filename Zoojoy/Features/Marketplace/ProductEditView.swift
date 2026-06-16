@@ -47,12 +47,12 @@ final class ProductEditViewModel: ObservableObject {
     }
 
     var navTitle: String {
-        if case .edit = mode { return "Изменить товар" }
-        return "Новый товар"
+        if case .edit = mode { return t("marketplace.edit.titleEdit", "Изменить товар") }
+        return t("marketplace.edit.titleNew", "Новый товар")
     }
     var submitLabel: String {
-        if case .edit = mode { return "Сохранить изменения" }
-        return "Создать товар"
+        if case .edit = mode { return t("marketplace.edit.submitEdit", "Сохранить изменения") }
+        return t("marketplace.edit.submitNew", "Создать товар")
     }
 
     func loadPicked() async {
@@ -88,9 +88,9 @@ final class ProductEditViewModel: ObservableObject {
         // the server flattens its per-field errors into one alert string, so
         // we catch the obvious cases here to keep the labels actionable.
         var errs: [String: String] = [:]
-        if trimmedTitle.isEmpty { errs["title"] = "Укажите название." }
-        if priceValue <= 0 { errs["price_uzs"] = "Укажите цену больше нуля." }
-        if trimmedDesc.isEmpty { errs["description"] = "Добавьте описание." }
+        if trimmedTitle.isEmpty { errs["title"] = t("marketplace.edit.errTitle", "Укажите название.") }
+        if priceValue <= 0 { errs["price_uzs"] = t("marketplace.edit.errPrice", "Укажите цену больше нуля.") }
+        if trimmedDesc.isEmpty { errs["description"] = t("marketplace.edit.errDescription", "Добавьте описание.") }
         guard errs.isEmpty else { fieldErrors = errs; return }
 
         busy = true
@@ -135,24 +135,24 @@ struct ProductEditView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                field("Название *", error: model.fieldErrors["title"]) {
+                field(t("marketplace.edit.fieldTitle", "Название *"), error: model.fieldErrors["title"]) {
                     TextField("", text: $model.title)
                         .textFieldStyle(.roundedBorder)
                 }
 
                 HStack(alignment: .top, spacing: 12) {
-                    field("Цена (сум) *", error: model.fieldErrors["price_uzs"]) {
+                    field(t("marketplace.edit.fieldPrice", "Цена (сум) *"), error: model.fieldErrors["price_uzs"]) {
                         TextField("", text: $model.price)
                             .keyboardType(.numberPad)
                             .textFieldStyle(.roundedBorder)
                     }
-                    field("В наличии") {
+                    field(t("marketplace.edit.fieldInStock", "В наличии")) {
                         Button {
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                                 model.inStock.toggle()
                             }
                         } label: {
-                            Text(model.inStock ? "✓ Да" : "✗ Нет")
+                            Text(model.inStock ? t("marketplace.edit.inStockYes", "✓ Да") : t("marketplace.edit.inStockNo", "✗ Нет"))
                                 .font(.subheadline.weight(.bold))
                                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                                 .foregroundStyle(model.inStock ? Color.mktCoral : .secondary)
@@ -168,7 +168,7 @@ struct ProductEditView: View {
                     .frame(width: 120)
                 }
 
-                field("Описание *", error: model.fieldErrors["description"]) {
+                field(t("marketplace.edit.fieldDescription", "Описание *"), error: model.fieldErrors["description"]) {
                     TextEditor(text: $model.description)
                         .frame(minHeight: 110)
                         .padding(4)
@@ -176,14 +176,14 @@ struct ProductEditView: View {
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
-                segmented("Для какого животного *", value: $model.animalType,
+                segmented(t("marketplace.edit.fieldAnimal", "Для какого животного *"), value: $model.animalType,
                           options: MktOptions.animalOptions, error: model.fieldErrors["animal_type"])
-                segmented("Категория *", value: $model.category,
+                segmented(t("marketplace.edit.fieldCategory", "Категория *"), value: $model.category,
                           options: MktOptions.categoryOptions, error: model.fieldErrors["category"])
-                segmented("Статус", value: $model.status, options: MktOptions.statusOptions)
+                segmented(t("marketplace.edit.fieldStatus", "Статус"), value: $model.status, options: MktOptions.statusOptions)
 
                 if !model.existing.isEmpty {
-                    field("Текущие фото") {
+                    field(t("marketplace.edit.currentPhotos", "Текущие фото")) {
                         thumbGrid {
                             ForEach(model.existing) { img in
                                 thumb(url: img.url, badgeColor: .red) {
@@ -194,7 +194,7 @@ struct ProductEditView: View {
                     }
                 }
 
-                field("Добавить фото") {
+                field(t("marketplace.edit.addPhoto", "Добавить фото")) {
                     thumbGrid {
                         ForEach(Array(model.newImages.enumerated()), id: \.offset) { idx, img in
                             thumb(image: UIImage(data: img.data),
@@ -204,7 +204,7 @@ struct ProductEditView: View {
                                      matching: .images) {
                             VStack(spacing: 2) {
                                 Image(systemName: "plus").font(.title3)
-                                Text("Фото").font(.caption2.weight(.bold))
+                                Text(t("attachment.photo", "Фото")).font(.caption2.weight(.bold))
                             }
                             .foregroundStyle(Color.mktCoral)
                             .frame(width: 80, height: 80)
@@ -244,11 +244,11 @@ struct ProductEditView: View {
         .onChange(of: model.didSave) { _, saved in
             if saved { onChanged(); dismiss() }
         }
-        .alert("Не удалось сохранить", isPresented: Binding(
+        .alert(t("marketplace.edit.saveFailed", "Не удалось сохранить"), isPresented: Binding(
             get: { model.alertError != nil },
             set: { if !$0 { model.alertError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
             Text(model.alertError ?? "")
         }

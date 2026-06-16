@@ -93,26 +93,26 @@ struct AdminSettingsView: View {
                 LoadFailureView(message: error) { Task { await model.load() } }
             } else {
                 Form {
-                    Section("Баннер сайта") {
-                        Toggle("Показывать баннер", isOn: bind(\.bannerEnabled, default: false))
+                    Section(t("admin.settings.bannerSection", "Баннер сайта")) {
+                        Toggle(t("admin.settings.bannerEnabled", "Показывать баннер"), isOn: bind(\.bannerEnabled, default: false))
                         field("RU", bind(\.bannerTextRu), multiline: true)
                         field("EN", bind(\.bannerTextEn), multiline: true)
                         field("UZ", bind(\.bannerTextUz), multiline: true)
                         saveButton { await model.saveBanner() }
                     }
 
-                    Section("Регламент усыновления") {
-                        field("Версия", bind(\.adoptionRulesVersion), placeholder: "v1.0")
+                    Section(t("admin.settings.adoptionRulesSection", "Регламент усыновления")) {
+                        field(t("admin.settings.version", "Версия"), bind(\.adoptionRulesVersion), placeholder: "v1.0")
                         field("RU", bind(\.adoptionRulesRu), multiline: true, tall: true)
                         field("EN", bind(\.adoptionRulesEn), multiline: true, tall: true)
                         field("UZ", bind(\.adoptionRulesUz), multiline: true, tall: true)
                         saveButton { await model.saveAdoptionRules() }
                     }
 
-                    Section("Версия приложения") {
-                        field("Последняя версия", bind(\.mobileLatestVersion), placeholder: "1.4.0")
-                        field("Минимальная поддерживаемая", bind(\.mobileMinVersion), placeholder: "1.0.0")
-                        field("Что нового (RU)", bind(\.mobileChangelogRu), multiline: true, tall: true)
+                    Section(t("admin.settings.appVersionSection", "Версия приложения")) {
+                        field(t("admin.settings.latestVersion", "Последняя версия"), bind(\.mobileLatestVersion), placeholder: "1.4.0")
+                        field(t("admin.settings.minVersion", "Минимальная поддерживаемая"), bind(\.mobileMinVersion), placeholder: "1.0.0")
+                        field(t("admin.settings.changelogRu", "Что нового (RU)"), bind(\.mobileChangelogRu), multiline: true, tall: true)
                         field("App Store URL", bind(\.mobileStoreUrlIos), autocaps: false)
                         field("Google Play URL", bind(\.mobileStoreUrlAndroid), autocaps: false)
                         saveButton { await model.saveVersion() }
@@ -122,15 +122,15 @@ struct AdminSettingsView: View {
             }
         }
         .dismissKeyboardOnTap()
-        .navigationTitle("Настройки сайта")
+        .navigationTitle(t("admin.settings.title", "Настройки сайта"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if !model.isReady { await model.load() } }
-        .alert("Сохранено ✓", isPresented: $model.savedToast) { Button("OK") {} }
-        .alert("Не удалось сохранить", isPresented: Binding(
+        .alert(t("admin.settings.savedToast", "Сохранено ✓"), isPresented: $model.savedToast) { Button(t("common.ok", "OK")) {} }
+        .alert(t("admin.settings.saveFailed", "Не удалось сохранить"), isPresented: Binding(
             get: { model.error != nil && model.isReady },
             set: { if !$0 { model.error = nil } }
         )) {
-            Button("OK") { model.error = nil }
+            Button(t("common.ok", "OK")) { model.error = nil }
         } message: { if let e = model.error { Text(e) } }
     }
 
@@ -151,13 +151,14 @@ struct AdminSettingsView: View {
         }
     }
 
+    @MainActor
     private func saveButton(_ action: @escaping () async -> Void) -> some View {
         Button {
             Task { await action() }
         } label: {
             HStack {
                 if model.saving { ProgressView() }
-                Text("Сохранить").bold()
+                Text(t("common.save", "Сохранить")).bold()
             }
             .frame(maxWidth: .infinity)
         }

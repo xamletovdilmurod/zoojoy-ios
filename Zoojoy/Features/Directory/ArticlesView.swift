@@ -67,7 +67,7 @@ struct ArticlesView: View {
                 chips
                 content
             }
-            .navigationTitle("Гайды")
+            .navigationTitle(t("articles.title", "Гайды"))
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: String.self) { slug in
                 ArticleView(slug: slug)
@@ -80,7 +80,7 @@ struct ArticlesView: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(key: "", label: "Все")
+                chip(key: "", label: t("catalog.all", "Все"))
                 ForEach(model.categories) { c in
                     chip(key: c.key, label: c.label)
                 }
@@ -120,7 +120,7 @@ struct ArticlesView: View {
         } else if model.items.isEmpty {
             VStack {
                 Spacer()
-                DirEmptyState(icon: "book", title: "Пока нет статей")
+                DirEmptyState(icon: "book", title: t("articles.empty", "Пока нет статей"))
                 Spacer()
             }
             .transition(.opacity)

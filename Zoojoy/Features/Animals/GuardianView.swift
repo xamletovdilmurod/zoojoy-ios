@@ -56,13 +56,13 @@ struct GuardianView: View {
                 Color.clear
             }
         }
-        .navigationTitle("Стать куратором")
+        .navigationTitle(t("guardian.title", "Стать куратором"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .task { if model.animal == nil { await model.load() } }
-        .alert("Заявка отправлена", isPresented: $model.submitted) {
-            Button("OK") { dismiss() }
-        } message: { Text("Приют свяжется с вами, чтобы обсудить детали.") }
+        .alert(t("volunteer.applySentTitle", "Заявка отправлена"), isPresented: $model.submitted) {
+            Button(t("common.ok", "OK")) { dismiss() }
+        } message: { Text(t("guardian.applySentMessage", "Приют свяжется с вами, чтобы обсудить детали.")) }
     }
 
     @ViewBuilder
@@ -74,23 +74,23 @@ struct GuardianView: View {
                         .frame(width: 64, height: 64)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     VStack(alignment: .leading) {
-                        Text("КУРАТОРСТВО").font(.caption2.bold()).foregroundStyle(.purple)
-                        Text("Помощь животному «\(animal.title)»").font(.headline)
+                        Text(t("guardian.badge", "КУРАТОРСТВО")).font(.caption2.bold()).foregroundStyle(.purple)
+                        Text(t("guardian.helpAnimal", "Помощь животному") + " «\(animal.title)»").font(.headline)
                     }
                 }
             }
             Section {
-                Text("Кураторство = вы помогаете конкретному животному, оставаясь дома. Это может быть регулярная сумма на корм, оплата лечения или волонтёрский труд.\n\nДеньги не идут через Zoojoy — после одобрения приют сам свяжется с вами.")
+                Text(t("guardian.explainer", "Кураторство = вы помогаете конкретному животному, оставаясь дома. Это может быть регулярная сумма на корм, оплата лечения или волонтёрский труд.\n\nДеньги не идут через Zoojoy — после одобрения приют сам свяжется с вами."))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            Section("Что хотите взять на себя? *") {
-                TextField("Например: 200 000 сум на корм каждый месяц. Или: оплата плановой стерилизации.",
+            Section(t("guardian.commitmentHeader", "Что хотите взять на себя? *")) {
+                TextField(t("guardian.commitmentPlaceholder", "Например: 200 000 сум на корм каждый месяц. Или: оплата плановой стерилизации."),
                           text: $model.commitment, axis: .vertical)
                     .lineLimit(4...8)
                 if let err = model.fieldError {
                     Text(err).font(.caption).foregroundStyle(.red)
                 } else {
-                    Text("Приют увидит этот текст и ваши контакты из профиля.")
+                    Text(t("guardian.commitmentHint", "Приют увидит этот текст и ваши контакты из профиля."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -100,7 +100,7 @@ struct GuardianView: View {
                 } label: {
                     HStack {
                         if model.busy { ProgressView() }
-                        else { Text("💜 Подать заявку приюту").bold() }
+                        else { Text("💜 " + t("guardian.submit", "Подать заявку приюту")).bold() }
                     }.frame(maxWidth: .infinity)
                 }
                 .disabled(model.busy ||

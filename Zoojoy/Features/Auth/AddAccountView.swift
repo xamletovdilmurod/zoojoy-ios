@@ -34,7 +34,7 @@ struct AddAccountView: View {
                 if model.pendingToken == nil {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
-                            AuthFieldLabel(text: "Эл. почта")
+                            AuthFieldLabel(text: t("addAccount.emailLabel", "Эл. почта"))
                             AuthInputRow(icon: "envelope") {
                                 TextField("you@example.com", text: $model.email)
                                     .keyboardType(.emailAddress)
@@ -44,7 +44,7 @@ struct AddAccountView: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: 6) {
-                            AuthFieldLabel(text: "Пароль")
+                            AuthFieldLabel(text: t("auth.password", "Пароль"))
                             AuthInputRow(icon: "lock", trailing: AnyView(eyeToggle)) {
                                 Group {
                                     if model.showPassword { TextField("••••••••", text: $model.password) }
@@ -59,7 +59,7 @@ struct AddAccountView: View {
                     .padding(.top, 4)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        AuthFieldLabel(text: "Облачный пароль")
+                        AuthFieldLabel(text: t("auth.cloudPassword", "Облачный пароль"))
                         AuthInputRow(icon: "shield") {
                             SecureField("••••", text: $model.cloud)
                                 .tracking(4)
@@ -75,7 +75,7 @@ struct AddAccountView: View {
                 }
 
                 AuthPrimaryButton(
-                    title: "Войти в аккаунт",
+                    title: t("addAccount.signInCta", "Войти в аккаунт"),
                     icon: "arrow.right.to.line",
                     busy: model.busy,
                     action: submit
@@ -105,11 +105,13 @@ struct AddAccountView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
             AuthIconHero(icon: "person.badge.plus", size: 56)
-            Text(model.pendingToken == nil ? "Добавить аккаунт" : "Двухэтапная проверка")
+            Text(model.pendingToken == nil
+                 ? t("addAccount.title", "Добавить аккаунт")
+                 : t("addAccount.twoFactorTitle", "Двухэтапная проверка"))
                 .font(.system(size: 28, weight: .black))
             Text(model.pendingToken == nil
-                 ? "Войди в другой аккаунт, не выходя из текущего."
-                 : "Введите облачный пароль для этого аккаунта.")
+                 ? t("addAccount.subtitleShort", "Войди в другой аккаунт, не выходя из текущего.")
+                 : t("addAccount.twoFactorSubtitle", "Введите облачный пароль для этого аккаунта."))
                 .font(.system(size: 14)).foregroundStyle(AuthPalette.warm)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -126,7 +128,7 @@ struct AddAccountView: View {
                 .background(Color(red: 0.039, green: 0.518, blue: 1.0))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text("ТЕКУЩИЙ АККАУНТ")
+                Text(t("addAccount.currentEyebrow", "ТЕКУЩИЙ АККАУНТ"))
                     .font(.system(size: 11, weight: .black)).tracking(0.6)
                     .foregroundStyle(Color(red: 0.039, green: 0.518, blue: 1.0))
                 Text(name).font(.system(size: 13.5, weight: .bold)).lineLimit(1)
@@ -172,7 +174,7 @@ final class AddAccountModel: ObservableObject {
     private func login() async {
         let trimmed = email.trimmingCharacters(in: .whitespaces).lowercased()
         guard !trimmed.isEmpty, !password.isEmpty else {
-            error = "Введите email и пароль"; return
+            error = t("addAccount.needEmailPassword", "Введите email и пароль"); return
         }
         error = nil
         busy = true

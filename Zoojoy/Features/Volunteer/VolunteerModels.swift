@@ -15,16 +15,17 @@ enum MissionKind: String, Codable, CaseIterable, Identifiable {
         self = MissionKind(rawValue: raw) ?? .other
     }
 
-    /// Russian label, matching the RN `volunteer.kind.<key>` strings.
-    var label: String {
+    /// Localized label, matching the RN `volunteer.kind.<key>` strings.
+    /// `@MainActor` because `t(...)` is.
+    @MainActor var label: String {
         switch self {
-        case .foster: return "Передержка"
-        case .transport: return "Транспорт"
-        case .vetCare: return "Ветпомощь"
-        case .content: return "Контент"
-        case .marketing: return "Маркетинг"
-        case .socialFollow: return "Подписка"
-        case .other: return "Другое"
+        case .foster: return t("volunteer.kind.foster", "Передержка")
+        case .transport: return t("volunteer.kind.transport", "Транспорт")
+        case .vetCare: return t("volunteer.kindShort.vetCare", "Ветпомощь")
+        case .content: return t("volunteer.kindShort.content", "Контент")
+        case .marketing: return t("volunteer.kindShort.marketing", "Маркетинг")
+        case .socialFollow: return t("volunteer.kindShort.socialFollow", "Подписка")
+        case .other: return t("create.otherSpecies", "Другое")
         }
     }
 
@@ -63,11 +64,11 @@ enum MissionUrgency: String, Codable, CaseIterable, Identifiable {
         self = MissionUrgency(rawValue: raw) ?? .medium
     }
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
-        case .low: return "Не срочно"
-        case .medium: return "Обычная"
-        case .high: return "Срочно"
+        case .low: return t("volunteer.urgencyShort.low", "Не срочно")
+        case .medium: return t("volunteer.urgencyShort.medium", "Обычная")
+        case .high: return t("volunteer.urgency.high", "Срочно")
         }
     }
 
@@ -89,12 +90,12 @@ enum MissionStatus: String, Codable {
         self = MissionStatus(rawValue: raw) ?? .open
     }
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
-        case .open: return "Открыта"
-        case .assigned: return "В работе"
-        case .done: return "Завершена"
-        case .cancelled: return "Отменена"
+        case .open: return t("volunteer.missionStatus.open", "Открыта")
+        case .assigned: return t("volunteer.missionStatusShort.assigned", "В работе")
+        case .done: return t("volunteer.missionStatus.done", "Завершена")
+        case .cancelled: return t("volunteer.missionStatus.cancelled", "Отменена")
         }
     }
 }
@@ -109,12 +110,12 @@ enum ApplicationStatus: String, Codable {
         self = ApplicationStatus(rawValue: raw) ?? .pending
     }
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
-        case .pending: return "Ожидает"
-        case .accepted: return "Принят"
-        case .declined: return "Отклонён"
-        case .withdrawn: return "Отозван"
+        case .pending: return t("volunteer.statusShort.pending", "Ожидает")
+        case .accepted: return t("volunteer.status.accepted", "Принят")
+        case .declined: return t("volunteer.status.declined", "Отклонён")
+        case .withdrawn: return t("volunteer.status.withdrawn", "Отозван")
         }
     }
 
@@ -137,12 +138,12 @@ enum VolunteerTier: String, Codable {
         self = VolunteerTier(rawValue: raw) ?? .rookie
     }
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
-        case .rookie: return "Новичок"
-        case .bronze: return "Бронза"
-        case .silver: return "Серебро"
-        case .gold: return "Золото"
+        case .rookie: return t("volunteer.tier.rookie", "Новичок")
+        case .bronze: return t("volunteer.tier.bronze", "Бронза")
+        case .silver: return t("volunteer.tier.silver", "Серебро")
+        case .gold: return t("volunteer.tier.gold", "Золото")
         }
     }
 
@@ -379,12 +380,12 @@ enum CuratorScope: String, CaseIterable, Identifiable {
     case open, assigned, mine, resolved
     var id: String { rawValue }
 
-    var label: String {
+    @MainActor var label: String {
         switch self {
-        case .open: return "Открытые"
-        case .assigned: return "Назначенные мне"
-        case .mine: return "Мои обращения"
-        case .resolved: return "Завершённые"
+        case .open: return t("curators.scope.open", "Открытые")
+        case .assigned: return t("curators.scope.assigned", "Назначенные мне")
+        case .mine: return t("curators.scope.mine", "Мои обращения")
+        case .resolved: return t("curators.scope.resolved", "Завершённые")
         }
     }
 }

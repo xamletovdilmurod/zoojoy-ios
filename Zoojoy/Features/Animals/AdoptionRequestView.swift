@@ -60,6 +60,7 @@ final class AdoptionRequestViewModel: ObservableObject {
 }
 
 /// Adoption request detail — the central screen of the handover flow.
+@MainActor
 struct AdoptionRequestView: View {
     @StateObject private var model: AdoptionRequestViewModel
     @EnvironmentObject private var auth: AuthStore
@@ -89,12 +90,12 @@ struct AdoptionRequestView: View {
                 Color.clear
             }
         }
-        .navigationTitle("Заявка на усыновление")
+        .navigationTitle(t("adoption.request.title", "Заявка на усыновление"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.request == nil { await model.load() } }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
     }
 
     @ViewBuilder
@@ -113,30 +114,30 @@ struct AdoptionRequestView: View {
 
                 if isOwner { trustCard(ar.adopterTrust) }
                 if !ar.introMessage.isEmpty {
-                    infoCard(title: "СООБЩЕНИЕ ОТ УСЫНОВИТЕЛЯ", body: ar.introMessage)
+                    infoCard(title: t("adoption.request.adopterMessage", "СООБЩЕНИЕ ОТ УСЫНОВИТЕЛЯ"), body: ar.introMessage)
                 }
                 if !ar.ownerReplyNote.isEmpty {
-                    infoCard(title: "ОТВЕТ ВЛАДЕЛЬЦА", body: ar.ownerReplyNote, tint: .pink)
+                    infoCard(title: t("adoption.request.ownerReply", "ОТВЕТ ВЛАДЕЛЬЦА"), body: ar.ownerReplyNote, tint: .pink)
                 }
 
                 actions(ar, isOwner: isOwner, isAdopter: isAdopter)
             }
             .padding()
         }
-        .confirmationDialog("Отклонить заявку?", isPresented: $showDecline, titleVisibility: .visible) {
-            Button("Отклонить", role: .destructive) { Task { await model.respond("decline") } }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("Усыновитель получит уведомление.") }
-        .confirmationDialog("Отозвать соглашение?", isPresented: $showRevoke, titleVisibility: .visible) {
-            Button("Отозвать", role: .destructive) { Task { await model.revoke() } }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("Сделка будет отменена без штрафа. Окно отзыва — 24 часа после подписания.") }
-        .confirmationDialog("Отменить заявку?", isPresented: $showCancel, titleVisibility: .visible) {
-            Button("Да, отменить", role: .destructive) {
+        .confirmationDialog(t("adoption.request.declineTitle", "Отклонить заявку?"), isPresented: $showDecline, titleVisibility: .visible) {
+            Button(t("adoption.request.decline", "Отклонить"), role: .destructive) { Task { await model.respond("decline") } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+        } message: { Text(t("adoption.request.declineBody", "Усыновитель получит уведомление.")) }
+        .confirmationDialog(t("adoption.request.revokeTitle", "Отозвать соглашение?"), isPresented: $showRevoke, titleVisibility: .visible) {
+            Button(t("volunteer.withdraw", "Отозвать"), role: .destructive) { Task { await model.revoke() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+        } message: { Text(t("adoption.request.revokeBody", "Сделка будет отменена без штрафа. Окно отзыва — 24 часа после подписания.")) }
+        .confirmationDialog(t("adoption.request.cancelTitle", "Отменить заявку?"), isPresented: $showCancel, titleVisibility: .visible) {
+            Button(t("adoption.request.cancelConfirm", "Да, отменить"), role: .destructive) {
                 Task { if await model.cancel() { dismiss() } }
             }
-            Button("Нет", role: .cancel) {}
-        } message: { Text("Можно подать снова позже.") }
+            Button(t("common.no", "Нет"), role: .cancel) {}
+        } message: { Text(t("adoption.request.cancelBody", "Можно подать снова позже.")) }
     }
 
     @ViewBuilder
@@ -148,7 +149,7 @@ struct AdoptionRequestView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(ar.animal.title).font(.headline)
                 Text(speciesLabel(ar.animal.species)).font(.caption).foregroundStyle(.secondary)
-                NavigationLink("Открыть карточку →") {
+                NavigationLink(t("adoption.request.openCard", "Открыть карточку →")) {
                     AnimalDetailView(slug: ar.animal.slug)
                 }.font(.caption.bold())
             }
@@ -161,8 +162,8 @@ struct AdoptionRequestView: View {
     @ViewBuilder
     private func partiesRow(_ ar: AdoptionRequest) -> some View {
         HStack(spacing: 12) {
-            partyCard("ПЕРЕДАЁТ", ar.owner)
-            partyCard("ПРИНИМАЕТ", ar.requester)
+            partyCard(t("adoption.request.partyGives", "ПЕРЕДАЁТ"), ar.owner)
+            partyCard(t("adoption.request.partyReceives", "ПРИНИМАЕТ"), ar.requester)
         }
     }
 
@@ -188,14 +189,14 @@ struct AdoptionRequestView: View {
     @ViewBuilder
     private func trustCard(_ trust: AdopterTrust) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Репутация усыновителя", systemImage: "shield").font(.subheadline.bold())
+            Label(t("adoption.request.adopterReputation", "Репутация усыновителя"), systemImage: "shield").font(.subheadline.bold())
             HStack {
-                trustChip("Завершено", trust.completedDeals, .green)
-                trustChip("Активно", trust.activeDeals, .orange)
-                trustChip("Брошено", trust.abandonedDeals, .red)
+                trustChip(t("adoption.request.dealsCompleted", "Завершено"), trust.completedDeals, .green)
+                trustChip(t("adoption.request.dealsActive", "Активно"), trust.activeDeals, .orange)
+                trustChip(t("adoption.request.dealsAbandoned", "Брошено"), trust.abandonedDeals, .red)
             }
             if trust.isBlacklisted {
-                Label("Этот пользователь в чёрном списке усыновителей. Подумайте дважды перед одобрением.",
+                Label(t("adoption.request.blacklistWarning", "Этот пользователь в чёрном списке усыновителей. Подумайте дважды перед одобрением."),
                       systemImage: "exclamationmark.octagon")
                     .font(.caption).foregroundStyle(.red)
             }
@@ -231,20 +232,20 @@ struct AdoptionRequestView: View {
         VStack(spacing: 12) {
             if isOwner && ar.status == .pending {
                 Button { Task { await model.respond("approve") } } label: {
-                    primaryLabel("Одобрить заявку", systemImage: "checkmark")
+                    primaryLabel(t("adoption.request.approve", "Одобрить заявку"), systemImage: "checkmark")
                 }.disabled(model.busy)
-                Button("Отклонить", role: .destructive) { showDecline = true }
+                Button(t("adoption.request.decline", "Отклонить"), role: .destructive) { showDecline = true }
                     .disabled(model.busy)
             }
             if isAdopter && ar.status == .approved {
                 NavigationLink {
                     AgreementView(requestId: ar.id) { Task { await model.load() } }
                 } label: {
-                    primaryLabel("Перейти к подписанию", systemImage: "signature")
+                    primaryLabel(t("adoption.request.goToSigning", "Перейти к подписанию"), systemImage: "signature")
                 }
             }
             if isAdopter && ar.status == .pending {
-                Button("Отменить заявку", role: .destructive) { showCancel = true }
+                Button(t("adoption.request.cancel", "Отменить заявку"), role: .destructive) { showCancel = true }
                     .disabled(model.busy)
             }
             if ar.status == .signed, let agreement = ar.agreement, let url = agreement.pdfURL {
@@ -252,8 +253,8 @@ struct AdoptionRequestView: View {
                     HStack {
                         Image(systemName: "doc.text")
                         VStack(alignment: .leading) {
-                            Text("Регламент платформы").font(.subheadline.bold())
-                            Text("Версия \(agreement.rulesVersion) · PDF")
+                            Text(t("adoption.request.platformRules", "Регламент платформы")).font(.subheadline.bold())
+                            Text("\(t("adoption.request.version", "Версия")) \(agreement.rulesVersion) · PDF")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -263,7 +264,7 @@ struct AdoptionRequestView: View {
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
                 }
                 if isAdopter && ar.inCoolingOff {
-                    Button("Отозвать соглашение (окно 24 ч)", role: .destructive) { showRevoke = true }
+                    Button(t("adoption.request.revoke24h", "Отозвать соглашение (окно 24 ч)"), role: .destructive) { showRevoke = true }
                         .disabled(model.busy)
                 }
             }
@@ -280,11 +281,12 @@ struct AdoptionRequestView: View {
         .foregroundStyle(.white)
     }
 
+    @MainActor
     private func speciesLabel(_ s: String) -> String {
         switch s {
-        case "cat": return "Кошка"
-        case "dog": return "Собака"
-        default: return "Питомец"
+        case "cat": return t("create.cat", "Кошка")
+        case "dog": return t("create.dog", "Собака")
+        default: return t("species.pet", "Питомец")
         }
     }
 }

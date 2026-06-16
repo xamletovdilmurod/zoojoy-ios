@@ -5,79 +5,108 @@ import UniformTypeIdentifiers
 
 struct MktPerk: Identifiable {
     let icon: String
-    let title: String
-    let body: String
-    var id: String { title }
+    let titleKey: String
+    let titleRu: String
+    let bodyKey: String
+    let bodyRu: String
+    var id: String { titleKey }
+
+    init(icon: String, titleKey: String, titleRu: String, bodyKey: String, bodyRu: String) {
+        self.icon = icon
+        self.titleKey = titleKey; self.titleRu = titleRu
+        self.bodyKey = bodyKey; self.bodyRu = bodyRu
+    }
+}
+
+struct MktQuizOption {
+    let value: String
+    let labelKey: String
+    let labelRu: String
 }
 
 struct MktQuizQuestion: Identifiable {
     enum Kind { case single, multi, text }
     let key: String
-    let label: String
+    let labelKey: String
+    let labelRu: String
     let kind: Kind
-    let options: [(value: String, label: String)]
+    let options: [MktQuizOption]
     var id: String { key }
 
-    init(_ key: String, _ label: String, _ kind: Kind,
-         _ options: [(value: String, label: String)] = []) {
-        self.key = key; self.label = label; self.kind = kind; self.options = options
+    init(_ key: String, _ labelKey: String, _ labelRu: String, _ kind: Kind,
+         _ options: [MktQuizOption] = []) {
+        self.key = key; self.labelKey = labelKey; self.labelRu = labelRu
+        self.kind = kind; self.options = options
     }
 }
 
 enum BecomeContent {
     static let sellerPerks: [MktPerk] = [
-        .init(icon: "square.grid.2x2", title: "CRM-кабинет", body: "Обзор продаж, активные чаты, статистика."),
-        .init(icon: "shippingbox", title: "Управление товарами", body: "Добавляйте и редактируйте карточки одной кнопкой."),
-        .init(icon: "message", title: "Чаты с покупателями", body: "Все запросы покупателей — в одном месте."),
-        .init(icon: "chart.bar", title: "Аналитика", body: "Просмотры, переходы, конверсии — обновляются ежедневно."),
-        .init(icon: "iphone", title: "Мобильный доступ", body: "Работайте из приложения Zoojoy."),
-        .init(icon: "shield", title: "Защита бренда", body: "Зелёная галочка верификации после первой модерации."),
+        .init(icon: "square.grid.2x2", titleKey: "become.perk.seller.crm.title", titleRu: "CRM-кабинет", bodyKey: "become.perk.seller.crm.body", bodyRu: "Обзор продаж, активные чаты, статистика."),
+        .init(icon: "shippingbox", titleKey: "become.perk.seller.products.title", titleRu: "Управление товарами", bodyKey: "become.perk.seller.products.body", bodyRu: "Добавляйте и редактируйте карточки одной кнопкой."),
+        .init(icon: "message", titleKey: "become.perk.seller.chats.title", titleRu: "Чаты с покупателями", bodyKey: "become.perk.seller.chats.body", bodyRu: "Все запросы покупателей — в одном месте."),
+        .init(icon: "chart.bar", titleKey: "become.perk.seller.analytics.title", titleRu: "Аналитика", bodyKey: "become.perk.seller.analytics.body", bodyRu: "Просмотры, переходы, конверсии — обновляются ежедневно."),
+        .init(icon: "iphone", titleKey: "become.perk.seller.mobile.title", titleRu: "Мобильный доступ", bodyKey: "become.perk.seller.mobile.body", bodyRu: "Работайте из приложения Zoojoy."),
+        .init(icon: "shield", titleKey: "become.perk.seller.brand.title", titleRu: "Защита бренда", bodyKey: "become.perk.seller.brand.body", bodyRu: "Зелёная галочка верификации после первой модерации."),
     ]
     static let shelterPerks: [MktPerk] = [
-        .init(icon: "square.grid.2x2", title: "Кабинет приюта", body: "Управление страницей, услугами и животными."),
-        .init(icon: "heart", title: "Заявки на усыновление", body: "Карточки животных собирают заявки автоматически."),
-        .init(icon: "message", title: "Чаты с волонтёрами", body: "Запросы на помощь, корм, волонтёрство."),
-        .init(icon: "person.3", title: "Витрина для аудитории", body: "Приют отображается на главной и в разделе «Приюты»."),
-        .init(icon: "iphone", title: "Мобильный доступ", body: "Управляйте приютом из приложения."),
-        .init(icon: "shield", title: "Прозрачность", body: "Верификация = больше доверия и пожертвований."),
+        .init(icon: "square.grid.2x2", titleKey: "home.shelterDashTitle", titleRu: "Кабинет приюта", bodyKey: "become.perk.shelter.cabinet.body", bodyRu: "Управление страницей, услугами и животными."),
+        .init(icon: "heart", titleKey: "become.perk.shelter.adoptions.title", titleRu: "Заявки на усыновление", bodyKey: "become.perk.shelter.adoptions.body", bodyRu: "Карточки животных собирают заявки автоматически."),
+        .init(icon: "message", titleKey: "become.perk.shelter.volunteerChats.title", titleRu: "Чаты с волонтёрами", bodyKey: "become.perk.shelter.volunteerChats.body", bodyRu: "Запросы на помощь, корм, волонтёрство."),
+        .init(icon: "person.3", titleKey: "become.perk.shelter.showcase.title", titleRu: "Витрина для аудитории", bodyKey: "become.perk.shelter.showcase.body", bodyRu: "Приют отображается на главной и в разделе «Приюты»."),
+        .init(icon: "iphone", titleKey: "become.perk.seller.mobile.title", titleRu: "Мобильный доступ", bodyKey: "become.perk.shelter.mobile.body", bodyRu: "Управляйте приютом из приложения."),
+        .init(icon: "shield", titleKey: "become.perk.shelter.transparency.title", titleRu: "Прозрачность", bodyKey: "become.perk.shelter.transparency.body", bodyRu: "Верификация = больше доверия и пожертвований."),
     ]
     static let volunteerPerks: [MktPerk] = [
-        .init(icon: "heart", title: "Прямая помощь", body: "Приюты получают ваш контакт для срочных задач: транспорт, передержка, корм."),
-        .init(icon: "person.3", title: "Сообщество", body: "Доступ к закрытому чату волонтёров и совместным акциям."),
-        .init(icon: "shield", title: "Бейдж волонтёра", body: "Зелёный бейдж в профиле — приюты быстрее доверяют опытным."),
-        .init(icon: "iphone", title: "Уведомления", body: "Push о срочных задачах в вашем городе — отвечайте, когда можете."),
-        .init(icon: "square.grid.2x2", title: "Учёт активности", body: "История помощи: какому приюту, что сделано, благодарности."),
-        .init(icon: "message", title: "Без обязательств", body: "Помогаете тогда, когда можете. Никаких подписок."),
+        .init(icon: "heart", titleKey: "become.perk.volunteer.direct.title", titleRu: "Прямая помощь", bodyKey: "become.perk.volunteer.direct.body", bodyRu: "Приюты получают ваш контакт для срочных задач: транспорт, передержка, корм."),
+        .init(icon: "person.3", titleKey: "become.perk.volunteer.community.title", titleRu: "Сообщество", bodyKey: "become.perk.volunteer.community.body", bodyRu: "Доступ к закрытому чату волонтёров и совместным акциям."),
+        .init(icon: "shield", titleKey: "become.perk.volunteer.badge.title", titleRu: "Бейдж волонтёра", bodyKey: "become.perk.volunteer.badge.body", bodyRu: "Зелёный бейдж в профиле — приюты быстрее доверяют опытным."),
+        .init(icon: "iphone", titleKey: "notifications.title", titleRu: "Уведомления", bodyKey: "become.perk.volunteer.notifications.body", bodyRu: "Push о срочных задачах в вашем городе — отвечайте, когда можете."),
+        .init(icon: "square.grid.2x2", titleKey: "become.perk.volunteer.activity.title", titleRu: "Учёт активности", bodyKey: "become.perk.volunteer.activity.body", bodyRu: "История помощи: какому приюту, что сделано, благодарности."),
+        .init(icon: "message", titleKey: "become.perk.volunteer.noCommitment.title", titleRu: "Без обязательств", bodyKey: "become.perk.volunteer.noCommitment.body", bodyRu: "Помогаете тогда, когда можете. Никаких подписок."),
     ]
 
-    static let rulesBase = [
-        "Только реальные товары и услуги. Запрещено публиковать поддельные, опасные или несуществующие.",
-        "Никаких рецептурных лекарств и средств жестокого обращения. Запрещены товары, противоречащие законам РУз.",
-        "Цена в карточке должна совпадать с реальной. Скрытые комиссии в чате запрещены.",
-        "Отвечайте не позже чем через 24 часа. Грубость и обман — основание для блокировки.",
-        "Платёжные системы появятся позже. Сейчас оплата и доставка обсуждаются в чате.",
-        "Защита животных — приоритет. Запрещены жестокие методы.",
-        "Каждый товар может быть проверен модератором. Подозрительные карточки скрываются.",
+    struct Rule: Identifiable {
+        let key: String
+        let ru: String
+        var id: String { key }
+    }
+
+    static let rulesBase: [Rule] = [
+        .init(key: "become.rule.realItems", ru: "Только реальные товары и услуги. Запрещено публиковать поддельные, опасные или несуществующие."),
+        .init(key: "become.rule.noRx", ru: "Никаких рецептурных лекарств и средств жестокого обращения. Запрещены товары, противоречащие законам РУз."),
+        .init(key: "become.rule.priceMatch", ru: "Цена в карточке должна совпадать с реальной. Скрытые комиссии в чате запрещены."),
+        .init(key: "become.rule.respond24h", ru: "Отвечайте не позже чем через 24 часа. Грубость и обман — основание для блокировки."),
+        .init(key: "become.rule.payments", ru: "Платёжные системы появятся позже. Сейчас оплата и доставка обсуждаются в чате."),
+        .init(key: "become.rule.animalProtection", ru: "Защита животных — приоритет. Запрещены жестокие методы."),
+        .init(key: "become.rule.moderation", ru: "Каждый товар может быть проверен модератором. Подозрительные карточки скрываются."),
     ]
-    static let ruleShelterExtra = "Прозрачность приюта. Если собираете пожертвования — публикуйте отчёты. Подделка статуса «приют» при коммерции — блокировка."
+    static let ruleShelterExtra = Rule(key: "become.rule.shelterTransparency", ru: "Прозрачность приюта. Если собираете пожертвования — публикуйте отчёты. Подделка статуса «приют» при коммерции — блокировка.")
 
     static let volunteerQuiz: [MktQuizQuestion] = [
-        .init("weekly_hours", "Сколько часов в неделю готовы посвящать?", .single, [
-            ("1_3", "1–3 часа"), ("4_7", "4–7 часов"),
-            ("8_plus", "8 и больше"), ("flexible", "Зависит от ситуации"),
+        .init("weekly_hours", "become.quiz.weeklyHours.label", "Сколько часов в неделю готовы посвящать?", .single, [
+            .init(value: "1_3", labelKey: "become.quiz.weeklyHours.1_3", labelRu: "1–3 часа"),
+            .init(value: "4_7", labelKey: "become.quiz.weeklyHours.4_7", labelRu: "4–7 часов"),
+            .init(value: "8_plus", labelKey: "become.quiz.weeklyHours.8_plus", labelRu: "8 и больше"),
+            .init(value: "flexible", labelKey: "become.quiz.weeklyHours.flexible", labelRu: "Зависит от ситуации"),
         ]),
-        .init("experience_level", "Какой у вас опыт с животными?", .single, [
-            ("own_pets", "Свои питомцы"), ("family_pets", "У семьи / друзей"),
-            ("shelter", "Уже работал(а) в приюте"), ("none", "Опыта почти нет"),
+        .init("experience_level", "become.quiz.experience.label", "Какой у вас опыт с животными?", .single, [
+            .init(value: "own_pets", labelKey: "become.quiz.experience.own", labelRu: "Свои питомцы"),
+            .init(value: "family_pets", labelKey: "become.quiz.experience.family", labelRu: "У семьи / друзей"),
+            .init(value: "shelter", labelKey: "become.quiz.experience.shelter", labelRu: "Уже работал(а) в приюте"),
+            .init(value: "none", labelKey: "become.quiz.experience.none", labelRu: "Опыта почти нет"),
         ]),
-        .init("preferred_tasks", "Какие задачи ближе всего? (можно несколько)", .multi, [
-            ("care", "Уход в приюте"), ("walks", "Прогулки"),
-            ("transport", "Транспортировка"), ("photo", "Фото / контент"),
-            ("fundraising", "Сбор средств"), ("vet_assist", "Помощь в ветклинике"),
-            ("foster", "Передержка дома"),
+        .init("preferred_tasks", "become.quiz.tasks.label", "Какие задачи ближе всего? (можно несколько)", .multi, [
+            .init(value: "care", labelKey: "become.quiz.tasks.care", labelRu: "Уход в приюте"),
+            .init(value: "walks", labelKey: "become.quiz.tasks.walks", labelRu: "Прогулки"),
+            .init(value: "transport", labelKey: "become.quiz.tasks.transport", labelRu: "Транспортировка"),
+            .init(value: "photo", labelKey: "volunteer.kind.content", labelRu: "Фото / контент"),
+            .init(value: "fundraising", labelKey: "become.quiz.tasks.fundraising", labelRu: "Сбор средств"),
+            .init(value: "vet_assist", labelKey: "become.quiz.tasks.vet", labelRu: "Помощь в ветклинике"),
+            .init(value: "foster", labelKey: "become.quiz.tasks.foster", labelRu: "Передержка дома"),
         ]),
-        .init("scenario", "Вы нашли травмированное животное на улице. Что делаете?", .text),
-        .init("flexibility", "Как реагируете, если приют просит срочно помочь, а у вас планы?", .text),
+        .init("scenario", "become.quiz.scenario.label", "Вы нашли травмированное животное на улице. Что делаете?", .text),
+        .init("flexibility", "become.quiz.flexibility.label", "Как реагируете, если приют просит срочно помочь, а у вас планы?", .text),
     ]
 }
 
@@ -126,11 +155,13 @@ final class BecomeSellerViewModel: ObservableObject {
         let didAccess = url.startAccessingSecurityScopedResource()
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else {
-            alert = ("Не удалось прочитать файл", "Попробуйте другой документ.")
+            alert = (t("become.alert.readFail.title", "Не удалось прочитать файл"),
+                     t("become.alert.readFail.body", "Попробуйте другой документ."))
             return
         }
         if data.count > 5 * 1024 * 1024 {
-            alert = ("Файл слишком большой", "Максимум 5 МБ.")
+            alert = (t("become.alert.tooBig.title", "Файл слишком большой"),
+                     t("become.alert.tooBig.body", "Максимум 5 МБ."))
             return
         }
         let mime = (UTType(filenameExtension: url.pathExtension)?.preferredMIMEType) ?? "application/pdf"
@@ -167,9 +198,10 @@ final class BecomeSellerViewModel: ObservableObject {
         do {
             pending = try await MarketplaceAPI.submitApplication(input)
             submitted = true
-            alert = ("Заявка отправлена", "Мы рассмотрим её и пришлём ответ в течение 1–3 дней.")
+            alert = (t("volunteer.applySentTitle", "Заявка отправлена"),
+                     t("become.alert.sent.body", "Мы рассмотрим её и пришлём ответ в течение 1–3 дней."))
         } catch {
-            alert = ("Не удалось отправить", zjErrorMessage(error))
+            alert = (t("become.alert.submitFail.title", "Не удалось отправить"), zjErrorMessage(error))
         }
     }
 }
@@ -194,29 +226,29 @@ struct BecomeSellerView: View {
         case .shelterAdmin: return BecomeContent.shelterPerks
         }
     }
-    private var rules: [String] {
+    private var rules: [BecomeContent.Rule] {
         model.role == .shelterAdmin
             ? BecomeContent.rulesBase + [BecomeContent.ruleShelterExtra]
             : BecomeContent.rulesBase
     }
-    private var heroTitle: String {
+    @MainActor private var heroTitle: String {
         switch model.role {
-        case .seller: return "Стать продавцом"
-        case .volunteer: return "Стать волонтёром"
-        case .shelterAdmin: return "Стать админом приюта"
+        case .seller: return t("become.hero.seller", "Стать продавцом")
+        case .volunteer: return t("home.volunteerTitle", "Стать волонтёром")
+        case .shelterAdmin: return t("become.hero.shelterAdmin", "Стать админом приюта")
         }
     }
-    private var businessLabel: String {
+    @MainActor private var businessLabel: String {
         switch model.role {
-        case .seller: return "Название магазина *"
-        case .volunteer: return "Ваше имя или ник *"
-        case .shelterAdmin: return "Название приюта *"
+        case .seller: return t("become.businessLabel.seller", "Название магазина *")
+        case .volunteer: return t("become.businessLabel.volunteer", "Ваше имя или ник *")
+        case .shelterAdmin: return t("become.businessLabel.shelter", "Название приюта *")
         }
     }
-    private var reasonLabel: String {
+    @MainActor private var reasonLabel: String {
         model.role == .volunteer
-            ? "Почему вы хотите быть с нами — что мотивирует *"
-            : "О деятельности *"
+            ? t("become.reasonLabel.volunteer", "Почему вы хотите быть с нами — что мотивирует *")
+            : t("become.reasonLabel.business", "О деятельности *")
     }
 
     var body: some View {
@@ -258,7 +290,7 @@ struct BecomeSellerView: View {
             get: { model.alert != nil },
             set: { if !$0 { model.alert = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
             Text(model.alert?.message ?? "")
         }
@@ -268,8 +300,8 @@ struct BecomeSellerView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "clock.fill").foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Заявка на рассмотрении").font(.subheadline.weight(.heavy))
-                Text("Получили заявку «\(pending.businessName)». Решение в течение 1–3 дней.")
+                Text(t("become.pending.title", "Заявка на рассмотрении")).font(.subheadline.weight(.heavy))
+                Text("\(t("become.pending.bodyPrefix", "Получили заявку «"))\(pending.businessName)\(t("become.pending.bodySuffix", "». Решение в течение 1–3 дней."))")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -309,8 +341,8 @@ struct BecomeSellerView: View {
 
     private var stepPerks: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Что вы получите").font(.title3.weight(.heavy))
-            Text("После одобрения откроется отдельный кабинет.")
+            Text(t("become.perks.title", "Что вы получите")).font(.title3.weight(.heavy))
+            Text(t("become.perks.subtitle", "После одобрения откроется отдельный кабинет."))
                 .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 8)
             ForEach(perks) { perk in
                 HStack(alignment: .top, spacing: 12) {
@@ -319,8 +351,8 @@ struct BecomeSellerView: View {
                         .frame(width: 40, height: 40)
                         .background(Color.mktCoral.opacity(0.13), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(perk.title).font(.subheadline.weight(.heavy))
-                        Text(perk.body).font(.caption).foregroundStyle(.secondary)
+                        Text(t(perk.titleKey, perk.titleRu)).font(.subheadline.weight(.heavy))
+                        Text(t(perk.bodyKey, perk.bodyRu)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
@@ -328,7 +360,7 @@ struct BecomeSellerView: View {
                 .background(Color(.secondarySystemGroupedBackground),
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            primaryButton("Дальше →") { model.step = 2 }
+            primaryButton(t("become.next", "Дальше →")) { model.step = 2 }
                 .padding(.top, 8)
         }
     }
@@ -337,20 +369,20 @@ struct BecomeSellerView: View {
 
     private var stepRules: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Правила платформы").font(.title3.weight(.heavy))
-            Text("Нарушение правил → блокировка.")
+            Text(t("become.rules.title", "Правила платформы")).font(.title3.weight(.heavy))
+            Text(t("become.rules.subtitle", "Нарушение правил → блокировка."))
                 .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 8)
             ForEach(Array(rules.enumerated()), id: \.offset) { i, rule in
                 HStack(alignment: .top, spacing: 12) {
                     Text("\(i + 1)").font(.caption.weight(.black)).foregroundStyle(Color.mktCoral)
                         .frame(width: 24, height: 24)
                         .background(Color.mktCoral.opacity(0.13), in: Circle())
-                    Text(rule).font(.subheadline).foregroundStyle(.secondary)
+                    Text(t(rule.key, rule.ru)).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 8) {
-                secondaryButton("← Назад") { model.step = 1 }
-                primaryButton("Понятно, дальше →") { model.step = 3 }
+                secondaryButton(t("become.back", "← Назад")) { model.step = 1 }
+                primaryButton(t("become.rules.next", "Понятно, дальше →")) { model.step = 3 }
             }
             .padding(.top, 8)
         }
@@ -360,18 +392,18 @@ struct BecomeSellerView: View {
 
     private var stepForm: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Заявка").font(.title3.weight(.heavy))
-            Text("Несколько полей — рассмотрим в течение 1–3 дней.")
+            Text(t("become.form.title", "Заявка")).font(.title3.weight(.heavy))
+            Text(t("become.form.subtitle", "Несколько полей — рассмотрим в течение 1–3 дней."))
                 .font(.subheadline).foregroundStyle(.secondary)
 
             labeled(businessLabel) {
                 TextField("", text: $model.businessName).textFieldStyle(.roundedBorder)
             }
             HStack(spacing: 8) {
-                labeled("Город") {
+                labeled(t("create.cityLabel", "Город")) {
                     TextField("", text: $model.city).textFieldStyle(.roundedBorder)
                 }
-                labeled("Телефон") {
+                labeled(t("become.phone", "Телефон")) {
                     TextField("+998…", text: $model.phone)
                         .keyboardType(.phonePad).textFieldStyle(.roundedBorder)
                 }
@@ -390,7 +422,7 @@ struct BecomeSellerView: View {
             } label: {
                 HStack(alignment: .top, spacing: 12) {
                     checkbox(model.accepted)
-                    Text("Я прочитал(а) правила платформы и подтверждаю, что буду их соблюдать.")
+                    Text(t("become.acceptRules", "Я прочитал(а) правила платформы и подтверждаю, что буду их соблюдать."))
                         .font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
                 }
@@ -401,13 +433,13 @@ struct BecomeSellerView: View {
             .buttonStyle(.plain)
 
             HStack(spacing: 8) {
-                secondaryButton("← Назад") { model.step = 2 }
+                secondaryButton(t("become.back", "← Назад")) { model.step = 2 }
                 Button {
                     Task { await model.submit() }
                 } label: {
                     Group {
                         if model.busy { ProgressView().tint(.white) }
-                        else { Text(model.pending != nil ? "Заявка уже отправлена" : "Отправить заявку").font(.headline) }
+                        else { Text(model.pending != nil ? t("become.alreadySent", "Заявка уже отправлена") : t("volunteer.applySheetSubmit", "Отправить заявку")).font(.headline) }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 16)
                     .foregroundStyle(.white)
@@ -422,8 +454,8 @@ struct BecomeSellerView: View {
 
     private var volunteerExtras: some View {
         VStack(alignment: .leading, spacing: 12) {
-            labeled("Откуда узнали о Zoojoy *") {
-                TextField("Instagram, Telegram, друг, поиск в Google", text: $model.heardAbout)
+            labeled(t("become.heardAbout.label", "Откуда узнали о Zoojoy *")) {
+                TextField(t("become.heardAbout.placeholder", "Instagram, Telegram, друг, поиск в Google"), text: $model.heardAbout)
                     .textFieldStyle(.roundedBorder)
             }
 
@@ -433,7 +465,7 @@ struct BecomeSellerView: View {
                 } label: {
                     HStack(spacing: 8) {
                         checkbox(model.volunteeredBefore)
-                        Text("Был опыт волонтёрства").font(.subheadline.weight(.bold))
+                        Text(t("become.volunteeredBefore", "Был опыт волонтёрства")).font(.subheadline.weight(.bold))
                         Spacer()
                     }
                 }
@@ -449,7 +481,7 @@ struct BecomeSellerView: View {
             .background(Color(.secondarySystemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            labeled("Резюме (PDF / DOC / DOCX, ≤5 МБ) *") {
+            labeled(t("become.resume.label", "Резюме (PDF / DOC / DOCX, ≤5 МБ) *")) {
                 Button {
                     showResumePicker = true
                 } label: {
@@ -457,10 +489,10 @@ struct BecomeSellerView: View {
                         Image(systemName: model.resumeName != nil ? "doc.text.fill" : "icloud.and.arrow.up")
                             .foregroundStyle(Color.mktCoral)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(model.resumeName ?? "Выбрать файл")
+                            Text(model.resumeName ?? t("become.resume.pick", "Выбрать файл"))
                                 .font(.subheadline.weight(.bold)).lineLimit(1)
                             if model.resumeName == nil {
-                                Text("PDF, DOC или DOCX").font(.caption2).foregroundStyle(.secondary)
+                                Text(t("become.resume.types", "PDF, DOC или DOCX")).font(.caption2).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
@@ -490,13 +522,13 @@ struct BecomeSellerView: View {
 
     private var volunteerQuizBlock: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Анкета волонтёра").font(.subheadline.weight(.heavy))
+            Text(t("become.quiz.title", "Анкета волонтёра")).font(.subheadline.weight(.heavy))
                 .foregroundStyle(Color.green)
-            Text("Поможет нам подобрать вам подходящие задачи.")
+            Text(t("become.quiz.subtitle", "Поможет нам подобрать вам подходящие задачи."))
                 .font(.caption2).foregroundStyle(.secondary)
             ForEach(BecomeContent.volunteerQuiz) { q in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("\(q.label) *").font(.caption.weight(.bold))
+                    Text("\(t(q.labelKey, q.labelRu)) *").font(.caption.weight(.bold))
                     switch q.kind {
                     case .single:
                         quizChips(q, multi: false)
@@ -541,7 +573,7 @@ struct BecomeSellerView: View {
                         }
                     }
                 } label: {
-                    Text(opt.label)
+                    Text(t(opt.labelKey, opt.labelRu))
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .foregroundStyle(active ? .white : .primary)

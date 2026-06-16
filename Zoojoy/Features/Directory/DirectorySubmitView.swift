@@ -46,7 +46,7 @@ final class DirectorySubmitViewModel: ObservableObject {
             hours: hours.trimmingCharacters(in: .whitespaces)
         )
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            alertMessage = "Запись отправлена на модерацию. Появится в каталоге после проверки."
+            alertMessage = t("directory.submit.sentBody", "Запись отправлена на модерацию. Появится в каталоге после проверки.")
             didSubmit = true
         }
         do {
@@ -94,23 +94,23 @@ struct DirectorySubmitView: View {
                 form
             }
         }
-        .navigationTitle("Добавить запись")
+        .navigationTitle(t("directory.submit.title", "Добавить запись"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
         .task { model.prime(phone: me?.phone) }
-        .alert("Спасибо!", isPresented: Binding(
+        .alert(t("directory.submit.thanks", "Спасибо!"), isPresented: Binding(
             get: { model.alertMessage != nil },
             set: { if !$0 { model.alertMessage = nil } }
         )) {
-            Button("OK") { if model.didSubmit { dismiss() } }
+            Button(t("common.ok", "OK")) { if model.didSubmit { dismiss() } }
         } message: {
             Text(model.alertMessage ?? "")
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: {
             Text(model.actionError ?? "")
         }
@@ -118,14 +118,14 @@ struct DirectorySubmitView: View {
 
     private var signedOut: some View {
         VStack(spacing: 12) {
-            Text("Войдите в аккаунт, чтобы предложить запись.")
+            Text(t("directory.submit.signInPrompt", "Войдите в аккаунт, чтобы предложить запись."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             NavigationLink {
                 LoginView()
             } label: {
-                Text("Войти")
+                Text(t("auth.signIn", "Войти"))
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 24).padding(.vertical, 12)
@@ -139,13 +139,13 @@ struct DirectorySubmitView: View {
     private var form: some View {
         Form {
             Section {
-                Text("Появится после модерации (1–3 дня)")
+                Text(t("directory.submit.moderationNote", "Появится после модерации (1–3 дня)"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)
             }
 
-            Section("Категория *") {
+            Section(t("directory.submit.categoryLabel", "Категория *")) {
                 FlowWrap(spacing: 8) {
                     ForEach(dirSubmitCategories, id: \.value) { item in
                         let active = model.category == item.value
@@ -167,34 +167,34 @@ struct DirectorySubmitView: View {
             }
 
             Section {
-                TextField("Название", text: $model.name).textInputAutocapitalization(.words)
+                TextField(t("directory.submit.nameField", "Название"), text: $model.name).textInputAutocapitalization(.words)
                 fieldError("name")
-            } header: { Text("Название *") }
+            } header: { Text(t("directory.submit.nameLabel", "Название *")) }
 
-            Section("Город / Телефон") {
-                TextField("Город", text: $model.city)
-                TextField("Телефон", text: $model.phone).keyboardType(.phonePad)
+            Section(t("directory.submit.cityPhoneLabel", "Город / Телефон")) {
+                TextField(t("create.cityLabel", "Город"), text: $model.city)
+                TextField(t("directory.submit.phoneField", "Телефон"), text: $model.phone).keyboardType(.phonePad)
             }
 
             Section {
-                TextField("Описание", text: $model.description, axis: .vertical)
+                TextField(t("volunteer.descLabel", "Описание"), text: $model.description, axis: .vertical)
                     .lineLimit(4...8)
                 fieldError("description")
-            } header: { Text("Описание *") }
+            } header: { Text(t("directory.submit.descLabel", "Описание *")) }
 
-            Section("Адрес") {
-                TextField("Адрес", text: $model.address, axis: .vertical).lineLimit(2...4)
+            Section(t("directory.submit.addressLabel", "Адрес")) {
+                TextField(t("directory.submit.addressLabel", "Адрес"), text: $model.address, axis: .vertical).lineLimit(2...4)
             }
 
-            Section("Соцсети и сайт") {
-                TextField("Telegram (@nickname)", text: $model.telegram).autocorrectionDisabled().textInputAutocapitalization(.never)
+            Section(t("directory.submit.socialLabel", "Соцсети и сайт")) {
+                TextField(t("directory.submit.telegramField", "Telegram (@nickname)"), text: $model.telegram).autocorrectionDisabled().textInputAutocapitalization(.never)
                 TextField("Instagram", text: $model.instagram).autocorrectionDisabled().textInputAutocapitalization(.never)
-                TextField("Сайт", text: $model.website).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
-                TextField("Ссылка на канал/группу (https://t.me/...)", text: $model.channelUrl).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                TextField(t("directory.submit.websiteField", "Сайт"), text: $model.website).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
+                TextField(t("directory.submit.channelField", "Ссылка на канал/группу (https://t.me/...)"), text: $model.channelUrl).keyboardType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
             }
 
-            Section("Часы работы") {
-                TextField("Пн–Сб 9:00–20:00", text: $model.hours)
+            Section(t("directory.submit.hoursLabel", "Часы работы")) {
+                TextField(t("directory.submit.hoursPlaceholder", "Пн–Сб 9:00–20:00"), text: $model.hours)
             }
 
             Section {
@@ -203,7 +203,7 @@ struct DirectorySubmitView: View {
                 } label: {
                     HStack {
                         Spacer()
-                        Text("Отправить на модерацию").font(.system(size: 15, weight: .heavy))
+                        Text(t("directory.submit.submitButton", "Отправить на модерацию")).font(.system(size: 15, weight: .heavy))
                         Spacer()
                     }
                     .padding(.vertical, 6)

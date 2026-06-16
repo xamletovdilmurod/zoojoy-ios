@@ -56,7 +56,7 @@ struct SellerView: View {
                 Color.clear
             }
         }
-        .navigationTitle(model.seller?.storeName ?? "Магазин")
+        .navigationTitle(model.seller?.storeName ?? t("marketplace.seller.title", "Магазин"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.seller == nil { await model.load() } }
     }
@@ -72,7 +72,7 @@ struct SellerView: View {
                         Text(seller.storeName).font(.title.weight(.black))
                         if seller.isVerified { MktVerifiedTick(size: 18) }
                     }
-                    Text("📍 \(seller.city) · \(model.products.count) товаров")
+                    Text("📍 \(seller.city) · \(model.products.count) \(t("marketplace.seller.productsCount", "товаров"))")
                         .font(.subheadline).foregroundStyle(.secondary)
 
                     contacts(seller)
@@ -86,14 +86,14 @@ struct SellerView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
 
-                Text("Товары")
+                Text(t("marketplace.seller.products", "Товары"))
                     .font(.headline)
                     .padding(.horizontal, 20)
                     .padding(.top, 24)
                     .padding(.bottom, 12)
 
                 if model.products.isEmpty {
-                    Text("Этот продавец ещё не добавил товары.")
+                    Text(t("marketplace.seller.empty", "Этот продавец ещё не добавил товары."))
                         .font(.subheadline).foregroundStyle(.secondary)
                         .padding(.horizontal, 20).padding(.vertical, 16)
                 } else {
