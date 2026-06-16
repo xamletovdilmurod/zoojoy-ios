@@ -119,7 +119,7 @@ struct AnimalDetailView: View {
     }
     private func shareMessage(_ d: AnimalDetail) -> String {
         let tail = d.description.isEmpty ? "" : "\n" + String(d.description.prefix(120))
-        return "🐾 \(d.title) ищет дом!" + tail
+        return "🐾 \(d.title) " + t("animalDetail.shareLooksForHome", "ищет дом!") + tail
     }
 
     var body: some View {
@@ -140,10 +140,10 @@ struct AnimalDetailView: View {
         .navigationDestination(item: $openConversationId) { id in
             ConversationView(conversationId: id)
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.actionError != nil },
             set: { if !$0 { model.actionError = nil } }
-        )) { Button("OK", role: .cancel) {} } message: { Text(model.actionError ?? "") }
+        )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.actionError ?? "") }
         .onChange(of: deleted) { _, gone in if gone { dismiss() } }
     }
 
@@ -217,30 +217,30 @@ struct AnimalDetailView: View {
                 }
             }
         }
-        .confirmationDialog("Удалить объявление?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) {
+        .confirmationDialog(t("animalDetail.deleteConfirmTitle", "Удалить объявление?"), isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button(t("common.delete", "Удалить"), role: .destructive) {
                 Task { if await model.delete() { deleted = true } }
             }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("Это действие нельзя отменить.") }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+        } message: { Text(t("animalDetail.deleteConfirmBody", "Это действие нельзя отменить.")) }
         .confirmationDialog(
-            d.listingType == .sale ? "Пометить как продано?" : "Пометить как пристроено?",
+            d.listingType == .sale ? t("animalDetail.markSoldTitle", "Пометить как продано?") : t("animalDetail.markAdoptedTitle", "Пометить как пристроено?"),
             isPresented: $showCloseConfirm, titleVisibility: .visible
         ) {
-            Button("Да") { Task { await model.setStatus("closed") } }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("Объявление скроется из поиска, можно будет снова открыть.") }
+            Button(t("common.yes", "Да")) { Task { await model.setStatus("closed") } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+        } message: { Text(t("animalDetail.closeConfirmBody", "Объявление скроется из поиска, можно будет снова открыть.")) }
     }
 
     @ViewBuilder
     private func factChips(_ d: AnimalDetail) -> some View {
         HStack(spacing: 8) {
-            if d.isVaccinated { Chip(text: "✓ Привит", color: .green) }
-            if d.isSterilized { Chip(text: "✓ Стерилизован", color: .blue) }
+            if d.isVaccinated { Chip(text: t("animalDetail.chipVaccinated", "✓ Привит"), color: .green) }
+            if d.isSterilized { Chip(text: t("animalDetail.chipSterilized", "✓ Стерилизован"), color: .blue) }
             if d.listingType == .sale, let price = d.price {
-                Chip(text: "\(rubFormat(price)) сум", color: .orange)
+                Chip(text: "\(rubFormat(price)) \(t("animalDetail.currencySum", "сум"))", color: .orange)
             } else if d.listingType == .free {
-                Chip(text: "Бесплатно", color: .green)
+                Chip(text: t("catalog.free", "Бесплатно"), color: .green)
             }
         }
     }
@@ -248,7 +248,7 @@ struct AnimalDetailView: View {
     @ViewBuilder
     private func specialNeedsCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("⚠️ ОСОБЕННОСТИ").font(.caption.bold()).foregroundStyle(.orange)
+            Text(t("animalDetail.specialNeedsHeader", "⚠️ ОСОБЕННОСТИ")).font(.caption.bold()).foregroundStyle(.orange)
             Text(text).font(.subheadline)
         }
         .padding()
@@ -287,27 +287,27 @@ struct AnimalDetailView: View {
                 VStack(spacing: 8) {
                     NavigationLink {
                         EditAnimalView(slug: slug) { Task { await model.load() } }
-                    } label: { ActionRow(systemImage: "pencil", title: "Редактировать") }
+                    } label: { ActionRow(systemImage: "pencil", title: t("common.edit", "Редактировать")) }
 
                     if !d.isClosed {
                         Button { showCloseConfirm = true } label: {
                             ActionRow(systemImage: "house",
-                                      title: d.listingType == .sale ? "Продано" : "Пристроен")
+                                      title: d.listingType == .sale ? t("animalDetail.markSold", "Продано") : t("animalDetail.markAdopted", "Пристроен"))
                         }
                     } else {
                         Button { Task { await model.setStatus("active") } } label: {
-                            ActionRow(systemImage: "arrow.clockwise", title: "Открыть снова")
+                            ActionRow(systemImage: "arrow.clockwise", title: t("animalDetail.reopen", "Открыть снова"))
                         }
                     }
                     Button(role: .destructive) { showDeleteConfirm = true } label: {
-                        ActionRow(systemImage: "trash", title: "Удалить объявление", tint: .red)
+                        ActionRow(systemImage: "trash", title: t("animalDetail.deleteListing", "Удалить объявление"), tint: .red)
                     }
                 }
             } else if d.isClosed {
                 VStack(spacing: 6) {
                     Image(systemName: "house").font(.title2)
-                    Text("Уже нашёл дом").font(.headline)
-                    Text(d.listingType == .sale ? "Этот питомец продан" : "Этот питомец пристроен")
+                    Text(t("animalDetail.alreadyHome", "Уже нашёл дом")).font(.headline)
+                    Text(d.listingType == .sale ? t("animalDetail.petSold", "Этот питомец продан") : t("animalDetail.petAdopted", "Этот питомец пристроен"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity).padding()
@@ -318,7 +318,7 @@ struct AnimalDetailView: View {
                 } label: {
                     HStack {
                         if model.actionBusy { ProgressView().tint(.white) }
-                        else { Label("Написать владельцу", systemImage: "message") }
+                        else { Label(t("animalDetail.writeToOwner", "Написать владельцу"), systemImage: "message") }
                     }
                     .font(.headline).frame(maxWidth: .infinity).padding()
                     .background(.tint, in: RoundedRectangle(cornerRadius: 16))
@@ -326,7 +326,10 @@ struct AnimalDetailView: View {
                 }
                 .disabled(model.actionBusy)
                 if let n = d.interestedChatsCount, n > 0 {
-                    Text("🐾 \(n) \(pluralRu(n, "человек", "человека", "человек")) уже общается с владельцем")
+                    let noun = pluralRu(n, t("animalDetail.peopleOne", "человек"),
+                                        t("animalDetail.peopleFew", "человека"),
+                                        t("animalDetail.peopleMany", "человек"))
+                    Text("🐾 \(n) \(noun) \(t("animalDetail.alreadyChatting", "уже общается с владельцем"))")
                         .font(.caption.bold()).foregroundStyle(.pink)
                         .frame(maxWidth: .infinity)
                 }
@@ -336,7 +339,7 @@ struct AnimalDetailView: View {
                 NavigationLink {
                     GuardianView(slug: slug)
                 } label: {
-                    Label("💜 Стать куратором", systemImage: "heart")
+                    Label(t("animalDetail.becomeGuardian", "💜 Стать куратором"), systemImage: "heart")
                         .font(.headline).frame(maxWidth: .infinity).padding()
                         .background(Color.purple, in: RoundedRectangle(cornerRadius: 16))
                         .foregroundStyle(.white)
@@ -347,7 +350,7 @@ struct AnimalDetailView: View {
                 PetDiaryView(slug: slug, animalTitle: d.title, primaryImage: d.primaryImage,
                              ownerId: d.owner.id)
             } label: {
-                Label("Дневник питомца", systemImage: "book")
+                Label(t("animalDetail.petDiary", "Дневник питомца"), systemImage: "book")
                     .font(.headline).frame(maxWidth: .infinity).padding()
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.pink.opacity(0.4)))
                     .foregroundStyle(.pink)
@@ -358,7 +361,7 @@ struct AnimalDetailView: View {
                     LostPetReportView(slug: slug, animalTitle: d.title,
                                       city: d.city, primaryImage: d.primaryImage)
                 } label: {
-                    Label("Питомец потерялся", systemImage: "exclamationmark.triangle")
+                    Label(t("animalDetail.petLost", "Питомец потерялся"), systemImage: "exclamationmark.triangle")
                         .font(.headline).frame(maxWidth: .infinity).padding()
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.4)))
                         .foregroundStyle(.red)
@@ -398,7 +401,7 @@ private struct GalleryView: View {
             }
             if closed {
                 Color.black.opacity(0.45)
-                Text(listingType == .sale ? "ПРОДАНО" : "ПРИСТРОЕН")
+                Text(listingType == .sale ? t("animalDetail.soldBadge", "ПРОДАНО") : t("animalDetail.adoptedBadge", "ПРИСТРОЕН"))
                     .font(.headline.bold()).foregroundStyle(.white)
                     .padding(.horizontal, 18).padding(.vertical, 8)
                     .background(Color.black.opacity(0.6), in: Capsule())
@@ -418,10 +421,10 @@ private struct LostAlertCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(.white)
-                Text("ПОТЕРЯЛСЯ").font(.subheadline.bold()).foregroundStyle(.white)
+                Text(t("animalDetail.lostBadge", "ПОТЕРЯЛСЯ")).font(.subheadline.bold()).foregroundStyle(.white)
                 Spacer()
                 if report.rewardSum > 0 {
-                    Text("💰 \(rubFormat(report.rewardSum)) сум")
+                    Text("💰 \(rubFormat(report.rewardSum)) \(t("animalDetail.currencySum", "сум"))")
                         .font(.caption.bold()).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Color.white.opacity(0.25), in: Capsule())
@@ -433,13 +436,13 @@ private struct LostAlertCard: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 if !report.lastSeenLabel.isEmpty {
-                    row(icon: "mappin.and.ellipse", title: "Последний раз видели", value: report.lastSeenLabel)
+                    row(icon: "mappin.and.ellipse", title: t("animalDetail.lostLastSeen", "Последний раз видели"), value: report.lastSeenLabel)
                 }
                 if let at = report.lastSeenAt {
-                    row(icon: "clock", title: "Когда", value: at.ruDateTime)
+                    row(icon: "clock", title: t("animalDetail.lostWhen", "Когда"), value: at.ruDateTime)
                 }
                 if !report.notes.isEmpty {
-                    row(icon: "doc.text", title: "Приметы / заметка", value: report.notes)
+                    row(icon: "doc.text", title: t("animalDetail.lostNotes", "Приметы / заметка"), value: report.notes)
                 }
                 if !report.contact.isEmpty {
                     contactButton(report.contact)
@@ -470,7 +473,7 @@ private struct LostAlertCard: View {
         Button {
             if isPhone, let url = URL(string: "tel:\(phone)") { UIApplication.shared.open(url) }
         } label: {
-            Label(isPhone ? "Позвонить · \(contact)" : contact,
+            Label(isPhone ? "\(t("volunteer.call", "Позвонить")) · \(contact)" : contact,
                   systemImage: isPhone ? "phone.fill" : "person")
                 .font(.subheadline.bold()).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).padding(.vertical, 10)

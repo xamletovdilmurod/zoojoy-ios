@@ -84,11 +84,11 @@ struct LoginView: View {
                 .foregroundStyle(AuthPalette.coral)
                 .authAppear(appeared, index: 1)
 
-            Text("С возвращением")
+            Text(t("auth.welcomeBack", "С возвращением"))
                 .font(.system(size: 28, weight: .black))
                 .foregroundStyle(.primary)
                 .authAppear(appeared, index: 2)
-            Text("Войди, чтобы продолжить заботиться о питомцах")
+            Text(t("auth.welcomeSubtitle", "Войди, чтобы продолжить заботиться о питомцах"))
                 .font(.system(size: 15))
                 .foregroundStyle(AuthPalette.warm)
                 .multilineTextAlignment(.center)
@@ -100,7 +100,7 @@ struct LoginView: View {
     private var card: some View {
         VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                AuthFieldLabel(text: "Эл. почта")
+                AuthFieldLabel(text: t("auth.emailLabel", "Эл. почта"))
                 AuthInputRow(icon: "envelope", isFocused: focus == .email) {
                     TextField("you@example.com", text: $email)
                         .textContentType(.emailAddress)
@@ -115,7 +115,7 @@ struct LoginView: View {
             .authAppear(appeared, index: 4)
 
             VStack(alignment: .leading, spacing: 6) {
-                AuthFieldLabel(text: "Пароль")
+                AuthFieldLabel(text: t("auth.password", "Пароль"))
                 AuthInputRow(
                     icon: "lock",
                     trailing: AnyView(eyeToggle),
@@ -140,7 +140,7 @@ struct LoginView: View {
 
             HStack {
                 Spacer()
-                Button("Забыли пароль?") { showForgot = true }
+                Button(t("auth.forgotPassword", "Забыли пароль?")) { showForgot = true }
                     .font(.system(size: 12, weight: .black))
                     .foregroundStyle(AuthPalette.coral)
             }
@@ -156,7 +156,7 @@ struct LoginView: View {
             }
 
             AuthPrimaryButton(
-                title: "Войти",
+                title: t("auth.signIn", "Войти"),
                 busy: auth.busy,
                 disabled: !canSubmit,
                 action: submit
@@ -185,8 +185,8 @@ struct LoginView: View {
     private var footer: some View {
         VStack(spacing: 12) {
             HStack(spacing: 4) {
-                Text("Нет аккаунта?").foregroundStyle(AuthPalette.warm)
-                Button("Создать →") { showRegister = true }
+                Text(t("auth.noAccount", "Нет аккаунта?")).foregroundStyle(AuthPalette.warm)
+                Button(t("auth.createArrow", "Создать →")) { showRegister = true }
                     .font(.system(size: 14, weight: .black))
                     .foregroundStyle(AuthPalette.coral)
             }
@@ -206,7 +206,7 @@ struct LoginView: View {
     private var divider: some View {
         HStack {
             Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
-            Text("ИЛИ").font(.system(size: 10, weight: .black)).tracking(1.2)
+            Text(t("auth.dividerOr", "ИЛИ")).font(.system(size: 10, weight: .black)).tracking(1.2)
                 .foregroundStyle(AuthPalette.warm).padding(.horizontal, 12)
             Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
         }
@@ -216,14 +216,14 @@ struct LoginView: View {
         VStack(spacing: 20) {
             Spacer(minLength: 8)
             AuthIconHero(icon: "lock.shield.fill", size: 80)
-            Text("Двухэтапная проверка")
+            Text(t("auth.twoFactorTitle", "Двухэтапная проверка"))
                 .font(.system(size: 22, weight: .black))
-            Text("Введите облачный пароль")
+            Text(t("auth.enterCloudPassword", "Введите облачный пароль"))
                 .foregroundStyle(AuthPalette.warm)
                 .font(.system(size: 14))
 
             VStack(alignment: .leading, spacing: 6) {
-                AuthFieldLabel(text: "Облачный пароль")
+                AuthFieldLabel(text: t("auth.cloudPassword", "Облачный пароль"))
                 AuthInputRow(icon: "shield") {
                     SecureField("••••", text: $cloudPassword)
                         .textContentType(.password)
@@ -237,7 +237,7 @@ struct LoginView: View {
             }
 
             AuthPrimaryButton(
-                title: "Подтвердить",
+                title: t("common.confirm", "Подтвердить"),
                 icon: nil,
                 busy: auth.busy,
                 disabled: cloudPassword.isEmpty,

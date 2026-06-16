@@ -99,19 +99,19 @@ struct SignedInView: View {
     var body: some View {
         TabView {
             HomeFeedView()
-                .tabItem { Label("Главная", systemImage: "house.fill") }
+                .tabItem { Label(t("tabs.home", "Главная"), systemImage: "house.fill") }
 
             CatalogView()
-                .tabItem { Label("Каталог", systemImage: "pawprint.fill") }
+                .tabItem { Label(t("tabs.catalog", "Каталог"), systemImage: "pawprint.fill") }
 
             ChatListView()
-                .tabItem { Label("Чаты", systemImage: "bubble.left.and.bubble.right.fill") }
+                .tabItem { Label(t("tabs.chats", "Чаты"), systemImage: "bubble.left.and.bubble.right.fill") }
 
             MoreMenuView(isStaff: user.isStaff == true)
-                .tabItem { Label("Ещё", systemImage: "square.grid.2x2.fill") }
+                .tabItem { Label(t("publicProfile.more", "Ещё"), systemImage: "square.grid.2x2.fill") }
 
             ProfileView()
-                .tabItem { Label("Профиль", systemImage: "person.crop.circle.fill") }
+                .tabItem { Label(t("tabs.profile", "Профиль"), systemImage: "person.crop.circle.fill") }
         }
         .glassTabBar()
         .environmentObject(profileStore)
@@ -172,25 +172,25 @@ struct MoreMenuView: View {
             ZStack {
                 GlassBackdrop()
                 List {
-                    Section("Сообщество") {
+                    Section(t("more.section.community", "Сообщество")) {
                         row(.shelters); row(.lostPets); row(.volunteer); row(.curators); row(.channels)
                     }
-                    Section("Магазин") {
+                    Section(t("more.section.shop", "Магазин")) {
                         row(.shop); row(.sellers); row(.sellerDashboard)
                     }
-                    Section("Информация") {
+                    Section(t("more.section.info", "Информация")) {
                         row(.directory); row(.articles); row(.clinics); row(.contacts)
                     }
-                    Section("Аккаунт") {
+                    Section(t("more.section.account", "Аккаунт")) {
                         row(.notifications); row(.search); row(.saved); row(.paws); row(.myAnimals); row(.settings)
                     }
                     if isStaff {
-                        Section("Администрирование") { row(.admin) }
+                        Section(t("more.section.admin", "Администрирование")) { row(.admin) }
                     }
                 }
                 .glassListChrome()
             }
-            .navigationTitle("Ещё")
+            .navigationTitle(t("publicProfile.more", "Ещё"))
         }
     }
 
@@ -214,7 +214,7 @@ struct MoreMenuView: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             Button(action: back) {
-                                Label("Назад", systemImage: "chevron.backward")
+                                Label(t("common.back", "Назад"), systemImage: "chevron.backward")
                             }
                         }
                     }
@@ -230,7 +230,7 @@ struct MoreMenuView: View {
         Button {
             withAnimation(.easeInOut(duration: 0.28)) { self.route = route }
         } label: {
-            Label(route.title, systemImage: route.icon)
+            Label(localizedTitle(route), systemImage: route.icon)
                 .foregroundStyle(.primary)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 6)
@@ -247,6 +247,33 @@ struct MoreMenuView: View {
                 .padding(.vertical, 3)
         )
         .listRowSeparator(.hidden)
+    }
+
+    /// Localized row/section title for a route. Lives on the @MainActor View
+    /// (not on `MoreRoute`, which is a plain non-isolated enum where `t(...)`
+    /// can't be called); the enum's `title` supplies the Russian fallback.
+    private func localizedTitle(_ route: MoreRoute) -> String {
+        switch route {
+        case .shelters: return t("profile.shelters", route.title)
+        case .lostPets: return t("home.shortLostPets", route.title)
+        case .volunteer: return t("more.volunteer", route.title)
+        case .curators: return t("more.curators", route.title)
+        case .channels: return t("home.channelsTitle", route.title)
+        case .shop: return t("more.shop", route.title)
+        case .sellers: return t("more.sellers", route.title)
+        case .sellerDashboard: return t("more.sellerDashboard", route.title)
+        case .directory: return t("home.directoryTitle", route.title)
+        case .articles: return t("more.articles", route.title)
+        case .clinics: return t("more.clinics", route.title)
+        case .contacts: return t("more.contacts", route.title)
+        case .notifications: return t("notifications.title", route.title)
+        case .search: return t("more.search", route.title)
+        case .saved: return t("tabs.saved", route.title)
+        case .paws: return t("more.paws", route.title)
+        case .myAnimals: return t("profileOwner.rowMyListings", route.title)
+        case .settings: return t("profile.settings", route.title)
+        case .admin: return t("more.admin", route.title)
+        }
     }
 
     private func back() {
@@ -267,7 +294,7 @@ struct MoreMenuView: View {
         .buttonStyle(.plain)
         .padding(.leading, 8)
         .padding(.top, 4)
-        .accessibilityLabel("Назад")
+        .accessibilityLabel(t("common.back", "Назад"))
     }
 }
 

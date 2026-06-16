@@ -34,14 +34,14 @@ final class NewAnimalViewModel: ObservableObject {
     /// Validates the given step. Returns an error string when blocked.
     func validate(step: Int) -> String? {
         switch step {
-        case 1: return species == nil ? "Выбери вид животного" : nil
+        case 1: return species == nil ? t("create.whoHomeSub", "Выбери вид животного") : nil
         case 2:
-            if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Введи имя / заголовок" }
-            if gender == nil { return "Укажи пол" }
+            if title.trimmingCharacters(in: .whitespaces).isEmpty { return t("create.needTitle", "Введи имя / заголовок") }
+            if gender == nil { return t("create.needGender", "Укажи пол") }
             return nil
         case 4:
-            if listingType == "sale" && price.isEmpty { return "Укажи цену" }
-            if images.isEmpty { return "Добавь хотя бы одно фото питомца." }
+            if listingType == "sale" && price.isEmpty { return t("create.needPrice", "Укажи цену") }
+            if images.isEmpty { return t("create.needPhoto", "Добавь хотя бы одно фото питомца.") }
             return nil
         default: return nil
         }
@@ -109,34 +109,34 @@ struct NewAnimalView: View {
                 footer
             }
             .dismissKeyboardOnTap()
-            .navigationTitle("Новое объявление")
+            .navigationTitle(t("create.newListing", "Новое объявление"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(step == 1 ? "Отмена" : "Назад") {
+                    Button(step == 1 ? t("common.cancel", "Отмена") : t("common.back", "Назад")) {
                         if step == 1 { dismiss() }
                         else { withAnimation(.easeInOut(duration: 0.3)) { step -= 1 } }
                     }
                 }
             }
-            .alert("Подожди-ка", isPresented: Binding(
+            .alert(t("create.wait", "Подожди-ка"), isPresented: Binding(
                 get: { validationMessage != nil }, set: { if !$0 { validationMessage = nil } }
-            )) { Button("OK", role: .cancel) {} } message: { Text(validationMessage ?? "") }
-            .alert("Ошибка", isPresented: Binding(
+            )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(validationMessage ?? "") }
+            .alert(t("common.error", "Ошибка"), isPresented: Binding(
                 get: { model.error != nil }, set: { if !$0 { model.error = nil } }
-            )) { Button("OK", role: .cancel) {} } message: { Text(model.error ?? "") }
+            )) { Button(t("common.ok", "OK"), role: .cancel) {} } message: { Text(model.error ?? "") }
         }
     }
 
     // MARK: Steps
 
     private var stepSpecies: some View {
-        Section("Кто ищет дом?") {
-            Picker("Вид животного", selection: $model.species) {
-                Text("Не выбрано").tag(String?.none)
-                Text("Собака").tag(String?.some("dog"))
-                Text("Кошка").tag(String?.some("cat"))
-                Text("Другое").tag(String?.some("other"))
+        Section(t("create.whoHome", "Кто ищет дом?")) {
+            Picker(t("create.speciesLabel", "Вид животного"), selection: $model.species) {
+                Text(t("create.notSelected", "Не выбрано")).tag(String?.none)
+                Text(t("create.dog", "Собака")).tag(String?.some("dog"))
+                Text(t("create.cat", "Кошка")).tag(String?.some("cat"))
+                Text(t("create.otherSpecies", "Другое")).tag(String?.some("other"))
             }
             .pickerStyle(.inline)
             .labelsHidden()
@@ -145,57 +145,57 @@ struct NewAnimalView: View {
 
     private var stepBasics: some View {
         Group {
-            Section("Познакомимся") {
-                TextField("Имя / заголовок*", text: $model.title)
-                TextField("Порода (метис, британская…)", text: $model.breed)
-                TextField("Возраст (месяцев)", text: $model.ageMonths)
+            Section(t("create.getAcquainted", "Познакомимся")) {
+                TextField(t("create.titleLabel", "Имя / заголовок*"), text: $model.title)
+                TextField(t("create.breedHint", "Порода (метис, британская…)"), text: $model.breed)
+                TextField(t("create.ageMonths", "Возраст (месяцев)"), text: $model.ageMonths)
                     .keyboardType(.numberPad)
             }
-            Section("Пол*") {
-                Picker("Пол", selection: $model.gender) {
-                    Text("—").tag(String?.none)
-                    Text("Мальчик").tag(String?.some("male"))
-                    Text("Девочка").tag(String?.some("female"))
+            Section(t("create.gender", "Пол*")) {
+                Picker(t("create.genderLabel", "Пол"), selection: $model.gender) {
+                    Text(t("create.genderNone", "—")).tag(String?.none)
+                    Text(t("create.maleShort", "Мальчик")).tag(String?.some("male"))
+                    Text(t("create.femaleShort", "Девочка")).tag(String?.some("female"))
                 }.pickerStyle(.segmented)
             }
-            Section("Размер") {
-                Picker("Размер", selection: $model.size) {
-                    Text("Мал.").tag("small")
-                    Text("Сред.").tag("medium")
-                    Text("Больш.").tag("large")
+            Section(t("create.size", "Размер")) {
+                Picker(t("create.size", "Размер"), selection: $model.size) {
+                    Text(t("create.small", "Мал.")).tag("small")
+                    Text(t("create.medium", "Сред.")).tag("medium")
+                    Text(t("create.large", "Больш.")).tag("large")
                 }.pickerStyle(.segmented)
             }
-            Section("Цвет / окрас") {
-                TextField("Рыжий, чёрно-белый…", text: $model.color)
+            Section(t("create.color", "Цвет / окрас")) {
+                TextField(t("create.colorHint", "Рыжий, чёрно-белый…"), text: $model.color)
             }
         }
     }
 
     private var stepStory: some View {
         Group {
-            Section("Описание") {
-                TextField("Характер, привычки, чем любит заниматься…",
+            Section(t("volunteer.descLabel", "Описание")) {
+                TextField(t("create.descHint", "Характер, привычки, чем любит заниматься…"),
                           text: $model.description, axis: .vertical)
                     .lineLimit(5...10)
             }
-            Section("Особые потребности") {
-                TextField("Диета, лекарства, особенности…",
+            Section(t("create.specialNeeds", "Особые потребности")) {
+                TextField(t("create.specialNeedsHint", "Диета, лекарства, особенности…"),
                           text: $model.specialNeeds, axis: .vertical)
                     .lineLimit(2...5)
             }
-            Section("Здоровье") {
-                Toggle("Привит(а)", isOn: $model.isVaccinated)
-                Toggle("Стерилизован(а)", isOn: $model.isSterilized)
+            Section(t("create.health", "Здоровье")) {
+                Toggle(t("create.vaccinatedPlain", "Привит(а)"), isOn: $model.isVaccinated)
+                Toggle(t("create.sterilizedPlain", "Стерилизован(а)"), isOn: $model.isSterilized)
             }
         }
     }
 
     private var stepPhotosAndType: some View {
         Group {
-            Section("Фото* (\(model.images.count)/5) — первое станет главным") {
+            Section("\(t("create.photoLabel", "Фото*")) (\(model.images.count)/5) — \(t("create.firstIsPrimary", "первое станет главным"))") {
                 PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 5,
                              matching: .images) {
-                    Label("Выбрать фото", systemImage: "photo.on.rectangle")
+                    Label(t("create.pickPhoto", "Выбрать фото"), systemImage: "photo.on.rectangle")
                 }
                 .onChange(of: model.pickerItems) { _, _ in
                     Task { await model.loadPickedImages() }
@@ -209,7 +209,7 @@ struct NewAnimalView: View {
                                         .frame(width: 84, height: 84)
                                         .clipShape(RoundedRectangle(cornerRadius: 12))
                                     if i == 0 {
-                                        Text("ГЛАВНОЕ").font(.system(size: 8).bold())
+                                        Text(t("create.primaryBadge", "ГЛАВНОЕ")).font(.system(size: 8).bold())
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 4).padding(.vertical, 2)
                                             .background(.pink, in: RoundedRectangle(cornerRadius: 4))
@@ -221,27 +221,27 @@ struct NewAnimalView: View {
                     }
                 }
             }
-            Section("Тип объявления") {
-                Picker("Тип", selection: $model.listingType) {
-                    Text("Усыновление").tag("adoption")
-                    Text("Бесплатно").tag("free")
-                    Text("Продажа").tag("sale")
-                    Text("Потерялся").tag("lost")
+            Section(t("create.listingLabel", "Тип объявления")) {
+                Picker(t("create.listingTypeLabel", "Тип"), selection: $model.listingType) {
+                    Text(t("catalog.adoption", "Усыновление")).tag("adoption")
+                    Text(t("catalog.free", "Бесплатно")).tag("free")
+                    Text(t("catalog.sale", "Продажа")).tag("sale")
+                    Text(t("create.lost", "Потерялся")).tag("lost")
                 }.pickerStyle(.inline).labelsHidden()
             }
             if model.listingType == "lost" {
                 Section {
-                    Text("После публикации откроется форма о пропаже: где видели в последний раз, контакты и вознаграждение. Пуш-оповещение уйдёт всем в вашем городе.")
+                    Text(t("create.lostNote", "После публикации откроется форма о пропаже: где видели в последний раз, контакты и вознаграждение. Пуш-оповещение уйдёт всем в вашем городе."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             if model.listingType == "sale" {
-                Section("Цена (сум)*") {
+                Section(t("create.priceLabel", "Цена (сум)*")) {
                     TextField("2 500 000", text: $model.price).keyboardType(.numberPad)
                 }
             }
-            Section("Город") {
-                TextField("Ташкент", text: $model.city)
+            Section(t("create.cityLabel", "Город")) {
+                TextField(t("create.cityHint", "Ташкент"), text: $model.city)
             }
         }
     }
@@ -268,8 +268,8 @@ struct NewAnimalView: View {
             HStack {
                 if model.busy { ProgressView().tint(.white) }
                 else {
-                    Text(step < 4 ? "Далее"
-                         : model.listingType == "lost" ? "Далее: о пропаже" : "Опубликовать")
+                    Text(step < 4 ? t("common.next", "Далее")
+                         : model.listingType == "lost" ? t("create.nextLost", "Далее: о пропаже") : t("volunteer.publish", "Опубликовать"))
                 }
             }
             .font(.headline).frame(maxWidth: .infinity).padding()

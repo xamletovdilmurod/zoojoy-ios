@@ -24,8 +24,8 @@ struct RegisterView: View {
                     header
 
                     VStack(spacing: 16) {
-                        field("Эл. почта", icon: "envelope", focusedField: .email) {
-                            TextField("you@example.com", text: $model.email)
+                        field(t("auth.email", "Эл. почта"), icon: "envelope", focusedField: .email) {
+                            TextField(t("auth.emailPlaceholder", "you@example.com"), text: $model.email)
                                 .keyboardType(.emailAddress)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -33,28 +33,28 @@ struct RegisterView: View {
                         }
                         .authAppear(appeared, index: 2)
 
-                        field("Имя пользователя", icon: "at", focusedField: .username) {
-                            TextField("username", text: $model.username)
+                        field(t("auth.username", "Имя пользователя"), icon: "at", focusedField: .username) {
+                            TextField(t("auth.usernamePlaceholder", "username"), text: $model.username)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .focused($focus, equals: .username)
                         }
                         .authAppear(appeared, index: 3)
 
-                        field("Полное имя", icon: "person", focusedField: .fullName) {
-                            TextField("Имя Фамилия", text: $model.fullName)
+                        field(t("auth.fullName", "Полное имя"), icon: "person", focusedField: .fullName) {
+                            TextField(t("auth.fullNamePlaceholder", "Имя Фамилия"), text: $model.fullName)
                                 .focused($focus, equals: .fullName)
                         }
                         .authAppear(appeared, index: 4)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            AuthFieldLabel(text: "Пароль")
+                            AuthFieldLabel(text: t("auth.password", "Пароль"))
                             AuthInputRow(icon: "lock", trailing: AnyView(eyeToggle), isFocused: focus == .password1) {
                                 Group {
                                     if model.showPassword {
-                                        TextField("Минимум 8 символов", text: $model.password1)
+                                        TextField(t("auth.minChars", "Минимум 8 символов"), text: $model.password1)
                                     } else {
-                                        SecureField("Минимум 8 символов", text: $model.password1)
+                                        SecureField(t("auth.minChars", "Минимум 8 символов"), text: $model.password1)
                                     }
                                 }
                                 .textInputAutocapitalization(.never)
@@ -65,13 +65,13 @@ struct RegisterView: View {
                         .authAppear(appeared, index: 5)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            AuthFieldLabel(text: "Повторите пароль")
+                            AuthFieldLabel(text: t("auth.repeatPassword", "Повторите пароль"))
                             AuthInputRow(icon: passwordsMatch ? "checkmark.circle.fill" : "checkmark.circle", isFocused: focus == .password2) {
                                 Group {
                                     if model.showPassword {
-                                        TextField("Ещё раз", text: $model.password2)
+                                        TextField(t("auth.passwordRepeatPlaceholder", "Ещё раз"), text: $model.password2)
                                     } else {
-                                        SecureField("Ещё раз", text: $model.password2)
+                                        SecureField(t("auth.passwordRepeatPlaceholder", "Ещё раз"), text: $model.password2)
                                     }
                                 }
                                 .textInputAutocapitalization(.never)
@@ -93,7 +93,7 @@ struct RegisterView: View {
                     }
 
                     AuthPrimaryButton(
-                        title: "Зарегистрироваться",
+                        title: t("auth.register", "Зарегистрироваться"),
                         busy: model.busy,
                         disabled: model.captcha == nil || !model.agreed,
                         action: submit
@@ -107,15 +107,15 @@ struct RegisterView: View {
                     }
                     .authAppear(appeared, index: 11)
                     if !model.agreed {
-                        Text("Сначала примите условия выше, чтобы войти через Google.")
+                        Text(t("auth.acceptTermsForGoogle", "Сначала примите условия выше, чтобы войти через Google."))
                             .font(.system(size: 11))
                             .foregroundStyle(AuthPalette.warm)
                             .multilineTextAlignment(.center)
                     }
 
                     HStack(spacing: 4) {
-                        Text("Уже есть аккаунт?").foregroundStyle(AuthPalette.warm)
-                        Button("Войти →") { dismiss() }
+                        Text(t("auth.haveAccount", "Уже есть аккаунт?")).foregroundStyle(AuthPalette.warm)
+                        Button(t("auth.signInArrow", "Войти →")) { dismiss() }
                             .font(.system(size: 14, weight: .black))
                             .foregroundStyle(AuthPalette.coral)
                     }
@@ -154,10 +154,10 @@ struct RegisterView: View {
                 .scaleEffect(appeared ? 1 : 0.6)
                 .opacity(appeared ? 1 : 0)
                 .animation(.spring(response: 0.6, dampingFraction: 0.62), value: appeared)
-            Text("Создать аккаунт")
+            Text(t("auth.createAccount", "Создать аккаунт"))
                 .font(.system(size: 28, weight: .black))
                 .authAppear(appeared, index: 1)
-            Text("Присоединяйся к сообществу Zoojoy")
+            Text(t("auth.joinCommunity", "Присоединяйся к сообществу Zoojoy"))
                 .font(.system(size: 15))
                 .foregroundStyle(AuthPalette.warm)
                 .multilineTextAlignment(.center)
@@ -188,7 +188,7 @@ struct RegisterView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 6) {
                         Image(systemName: "shield").font(.system(size: 12))
-                        Text("ПРОВЕРКА НА ЧЕЛОВЕКА")
+                        Text(t("auth.captchaHumanCheck", "ПРОВЕРКА НА ЧЕЛОВЕКА"))
                             .font(.system(size: 10, weight: .black)).tracking(1.2)
                     }
                     .foregroundStyle(AuthPalette.coral)
@@ -228,7 +228,7 @@ struct RegisterView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 6) {
                         Image(systemName: "shield").font(.system(size: 12))
-                        Text("ПРОВЕРКА НА ЧЕЛОВЕКА")
+                        Text(t("auth.captchaHumanCheck", "ПРОВЕРКА НА ЧЕЛОВЕКА"))
                             .font(.system(size: 10, weight: .black)).tracking(1.2)
                     }
                     .foregroundStyle(AuthPalette.coral)
@@ -259,12 +259,12 @@ struct RegisterView: View {
                     .font(.system(size: 22))
                     .foregroundStyle(model.agreed ? AuthPalette.coral : AuthPalette.warm)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Я соглашаюсь с Правилами Zoojoy и подтверждаю: Zoojoy применяет нулевую терпимость к оскорбительному контенту, спаму, мошенничеству и абьюзу. За нарушение — мгновенная блокировка.")
+                    Text(t("auth.termsAgreement", "Я соглашаюсь с Правилами Zoojoy и подтверждаю: Zoojoy применяет нулевую терпимость к оскорбительному контенту, спаму, мошенничеству и абьюзу. За нарушение — мгновенная блокировка."))
                         .font(.system(size: 13))
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)
                     if let url = URL(string: "https://www.zoojoy.uz/privacy/") {
-                        Link("Политика конфиденциальности →", destination: url)
+                        Link(t("auth.privacyPolicyArrow", "Политика конфиденциальности →"), destination: url)
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(AuthPalette.coral)
                     }
@@ -283,7 +283,7 @@ struct RegisterView: View {
     private var divider: some View {
         HStack {
             Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
-            Text("ИЛИ").font(.system(size: 10, weight: .black)).tracking(1.2)
+            Text(t("common.orUpper", "ИЛИ")).font(.system(size: 10, weight: .black)).tracking(1.2)
                 .foregroundStyle(AuthPalette.warm).padding(.horizontal, 12)
             Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
         }
@@ -327,10 +327,10 @@ final class RegisterModel: ObservableObject {
         let trimmedEmail = email.trimmingCharacters(in: .whitespaces).lowercased()
         guard !trimmedEmail.isEmpty, !username.trimmingCharacters(in: .whitespaces).isEmpty,
               !fullName.trimmingCharacters(in: .whitespaces).isEmpty, !password1.isEmpty else {
-            error = "Заполните все поля"; return
+            error = t("auth.fillAllFields", "Заполните все поля"); return
         }
-        guard password1 == password2 else { error = "Пароли не совпадают"; return }
-        guard agreed else { error = "Подтвердите согласие с правилами сообщества."; return }
+        guard password1 == password2 else { error = t("auth.passwordsDontMatch", "Пароли не совпадают"); return }
+        guard agreed else { error = t("auth.confirmCommunityRules", "Подтвердите согласие с правилами сообщества."); return }
 
         busy = true
         defer { busy = false }

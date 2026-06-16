@@ -79,12 +79,12 @@ struct CatalogView: View {
                         LoadFailureView(message: error) { Task { await model.load() } }
                     } else if model.animals.isEmpty {
                         ContentUnavailableView {
-                            Label("Ничего не найдено", systemImage: "magnifyingglass")
+                            Label(t("catalog.nothingFound", "Ничего не найдено"), systemImage: "magnifyingglass")
                         } description: {
-                            Text("Попробуйте изменить фильтры")
+                            Text(t("catalog.tryChangeFilters", "Попробуйте изменить фильтры"))
                         } actions: {
                             if model.activeFilterCount > 0 {
-                                Button("Сбросить фильтры") {
+                                Button(t("catalog.resetFilters", "Сбросить фильтры")) {
                                     model.clearAll(); Task { await model.load() }
                                 }
                             }
@@ -104,13 +104,13 @@ struct CatalogView: View {
                     }
                 }
             }
-            .navigationTitle("Каталог")
-            .searchable(text: $model.query, prompt: "Поиск по породе, городу…")
+            .navigationTitle(t("tabs.catalog", "Каталог"))
+            .searchable(text: $model.query, prompt: t("catalog.searchPrompt", "Поиск по породе, городу…"))
             .onSubmit(of: .search) { Task { await model.load() } }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { filterSheet = true } label: {
-                        Label("Фильтр", systemImage: model.activeFilterCount > 0
+                        Label(t("catalog.filter", "Фильтр"), systemImage: model.activeFilterCount > 0
                               ? "line.3.horizontal.decrease.circle.fill"
                               : "line.3.horizontal.decrease.circle")
                     }
@@ -123,17 +123,19 @@ struct CatalogView: View {
         .task { if model.animals.isEmpty { await model.load() } }
     }
 
-    private static let speciesOptions: [(key: String?, label: String, symbol: String)] = [
-        (nil, "Все", "square.grid.2x2"),
-        ("cat", "Кошки", "cat"),
-        ("dog", "Собаки", "dog"),
-        ("other", "Другие", "ellipsis"),
-    ]
+    private var speciesOptions: [(key: String?, label: String, symbol: String)] {
+        [
+            (nil, t("catalog.all", "Все"), "square.grid.2x2"),
+            ("cat", t("catalog.cats", "Кошки"), "cat"),
+            ("dog", t("catalog.dogs", "Собаки"), "dog"),
+            ("other", t("catalog.other", "Другие"), "ellipsis"),
+        ]
+    }
 
     private var speciesChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Self.speciesOptions, id: \.label) { opt in
+                ForEach(speciesOptions, id: \.label) { opt in
                     let selected = model.species == opt.key
                     Button {
                         withAnimation(.easeInOut(duration: 0.25)) {
@@ -165,43 +167,43 @@ private struct CatalogFilterSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Статус") {
-                    Picker("Статус", selection: $model.status) {
-                        Text("Доступные").tag("active")
-                        Text("Архив").tag("closed")
-                        Text("Все").tag("all")
+                Section(t("catalog.status", "Статус")) {
+                    Picker(t("catalog.status", "Статус"), selection: $model.status) {
+                        Text(t("catalog.available", "Доступные")).tag("active")
+                        Text(t("catalog.archive", "Архив")).tag("closed")
+                        Text(t("catalog.all", "Все")).tag("all")
                     }.pickerStyle(.segmented)
                 }
-                Section("Вид") {
-                    Picker("Вид", selection: $model.species) {
-                        Text("Все виды").tag(String?.none)
-                        Text("Кошки").tag(String?.some("cat"))
-                        Text("Собаки").tag(String?.some("dog"))
-                        Text("Другие").tag(String?.some("other"))
+                Section(t("catalog.species", "Вид")) {
+                    Picker(t("catalog.species", "Вид"), selection: $model.species) {
+                        Text(t("catalog.allSpecies", "Все виды")).tag(String?.none)
+                        Text(t("catalog.cats", "Кошки")).tag(String?.some("cat"))
+                        Text(t("catalog.dogs", "Собаки")).tag(String?.some("dog"))
+                        Text(t("catalog.other", "Другие")).tag(String?.some("other"))
                     }
                 }
-                Section("Тип объявления") {
-                    Picker("Тип", selection: $model.listingType) {
-                        Text("Любой").tag(String?.none)
-                        Text("Усыновление").tag(String?.some("adoption"))
-                        Text("Бесплатно").tag(String?.some("free"))
-                        Text("Продажа").tag(String?.some("sale"))
+                Section(t("create.listingLabel", "Тип объявления")) {
+                    Picker(t("catalog.type", "Тип"), selection: $model.listingType) {
+                        Text(t("catalog.any", "Любой")).tag(String?.none)
+                        Text(t("catalog.adoption", "Усыновление")).tag(String?.some("adoption"))
+                        Text(t("catalog.free", "Бесплатно")).tag(String?.some("free"))
+                        Text(t("catalog.sale", "Продажа")).tag(String?.some("sale"))
                     }
                 }
-                Section("Город") {
-                    TextField("Ташкент · Самарканд…", text: $model.city)
+                Section(t("create.cityLabel", "Город")) {
+                    TextField(t("catalog.cityPlaceholder", "Ташкент · Самарканд…"), text: $model.city)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Фильтры")
+            .navigationTitle(t("catalog.filters", "Фильтры"))
             .navigationBarTitleDisplayMode(.inline)
             .dismissKeyboardOnTap()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Сбросить все") { model.clearAll() }
+                    Button(t("catalog.resetAll", "Сбросить все")) { model.clearAll() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Показать\(model.count > 0 ? " (\(model.count))" : "")") {
+                    Button("\(t("catalog.show", "Показать"))\(model.count > 0 ? " (\(model.count))" : "")") {
                         dismiss(); Task { await model.load() }
                     }.bold()
                 }

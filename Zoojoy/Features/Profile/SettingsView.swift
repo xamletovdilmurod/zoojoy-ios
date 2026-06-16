@@ -42,7 +42,7 @@ struct SettingsView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var model = SettingsViewModel()
 
-    @AppStorage("pref.lang") private var lang = "ru"
+    @EnvironmentObject private var loc: LocStore
     @AppStorage("pref.theme") private var theme = "system"
     @AppStorage("pref.autoDownloadCircle") private var autoDownloadCircle = false
 
@@ -54,23 +54,27 @@ struct SettingsView: View {
     private var dmPrivacySelected: String { dmPrivacyOptimistic ?? me?.dmPrivacy ?? "everyone" }
     private var canUsePremiumDecor: Bool { me?.isStaff == true || me?.isSuperuser == true }
 
-    private let dmOptions: [(key: String, icon: String, label: String, sub: String)] = [
-        ("everyone", "globe", "Все", "Любой пользователь может написать вам"),
-        ("requests", "person.crop.circle.badge.plus", "По заявкам", "Незнакомцы сначала отправляют запрос"),
-        ("nobody",   "lock.fill", "Никто", "Только существующие переписки"),
-    ]
+    private var dmOptions: [(key: String, icon: String, label: String, sub: String)] {
+        [
+            ("everyone", "globe", t("catalog.all", "Все"), t("settings.dm.everyoneSub", "Любой пользователь может написать вам")),
+            ("requests", "person.crop.circle.badge.plus", t("settings.dm.requests", "По заявкам"), t("settings.dm.requestsSub", "Незнакомцы сначала отправляют запрос")),
+            ("nobody",   "lock.fill", t("settings2.dmNobody", "Никто"), t("settings.dm.nobodySub", "Только существующие переписки")),
+        ]
+    }
 
-    private let ringChoices: [(key: String, colors: [Color], label: String)] = [
-        ("none",   [Color(white: 0.23)],                              "Нет"),
-        ("gold",   [ringHex("#FFD700"), ringHex("#D97706")],          "Золотая"),
-        ("blue",   [ringHex("#5EBAFF"), ringHex("#1E7FAA")],          "Синяя"),
-        ("green",  [ringHex("#34D399"), ringHex("#047857")],          "Зелёная"),
-        ("purple", [ringHex("#C084FC"), ringHex("#6B21A8")],          "Фиолетовая"),
-        ("fire",   [ringHex("#FBBF24"), ringHex("#EF4444")],          "Огонь"),
-        ("sunset", [ringHex("#F472B6"), ringHex("#FB923C")],          "Закат"),
-        ("mint",   [ringHex("#A7F3D0"), ringHex("#0F766E")],          "Мята"),
-        ("ocean",  [ringHex("#22D3EE"), ringHex("#1E3A8A")],          "Океан"),
-    ]
+    private var ringChoices: [(key: String, colors: [Color], label: String)] {
+        [
+            ("none",   [Color(white: 0.23)],                              t("common.no", "Нет")),
+            ("gold",   [ringHex("#FFD700"), ringHex("#D97706")],          t("settings.ring.gold", "Золотая")),
+            ("blue",   [ringHex("#5EBAFF"), ringHex("#1E7FAA")],          t("settings.ring.blue", "Синяя")),
+            ("green",  [ringHex("#34D399"), ringHex("#047857")],          t("settings.ring.green", "Зелёная")),
+            ("purple", [ringHex("#C084FC"), ringHex("#6B21A8")],          t("settings.ring.purple", "Фиолетовая")),
+            ("fire",   [ringHex("#FBBF24"), ringHex("#EF4444")],          t("settings.ring.fire", "Огонь")),
+            ("sunset", [ringHex("#F472B6"), ringHex("#FB923C")],          t("settings.ring.sunset", "Закат")),
+            ("mint",   [ringHex("#A7F3D0"), ringHex("#0F766E")],          t("settings.ring.mint", "Мята")),
+            ("ocean",  [ringHex("#22D3EE"), ringHex("#1E3A8A")],          t("settings.ring.ocean", "Океан")),
+        ]
+    }
 
     var body: some View {
         Form {
@@ -81,7 +85,7 @@ struct SettingsView: View {
             dmSection
             logoutSection
         }
-        .navigationTitle("Настройки")
+        .navigationTitle(t("profile.settings", "Настройки"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if canUsePremiumDecor { await model.loadEmojiStatuses() } }
         .sheet(isPresented: $emojiPickerOpen) {
@@ -90,19 +94,19 @@ struct SettingsView: View {
                 selectEmoji(id)
             }
         }
-        .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-            Button("Выйти", role: .destructive) { Task { await auth.logout() } }
-            Button("Отмена", role: .cancel) {}
+        .confirmationDialog(t("settings.logoutConfirm", "Выйти из аккаунта?"), isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+            Button(t("profile.logout", "Выйти"), role: .destructive) { Task { await auth.logout() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         }
-        .alert("Ошибка", isPresented: .init(get: { model.error != nil },
+        .alert(t("common.error", "Ошибка"), isPresented: .init(get: { model.error != nil },
                                             set: { if !$0 { model.error = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.error ?? "") }
     }
 
     private var languageSection: some View {
-        Section("Язык") {
-            Picker("Язык", selection: $lang) {
+        Section(t("profile.language", "Язык")) {
+            Picker(t("profile.language", "Язык"), selection: $loc.lang) {
                 Text("🇷🇺 Русский").tag("ru")
                 Text("🇺🇿 O'zbek").tag("uz")
             }
@@ -112,11 +116,11 @@ struct SettingsView: View {
     }
 
     private var themeSection: some View {
-        Section("Тема") {
-            Picker("Тема", selection: $theme) {
-                Label("Светлая", systemImage: "sun.max").tag("light")
-                Label("Тёмная", systemImage: "moon").tag("dark")
-                Label("Системная", systemImage: "iphone").tag("system")
+        Section(t("profile.theme", "Тема")) {
+            Picker(t("profile.theme", "Тема"), selection: $theme) {
+                Label(t("profile.light", "Светлая"), systemImage: "sun.max").tag("light")
+                Label(t("profile.dark", "Тёмная"), systemImage: "moon").tag("dark")
+                Label(t("profile.system", "Системная"), systemImage: "iphone").tag("system")
             }
             .pickerStyle(.inline)
             .labelsHidden()
@@ -127,18 +131,18 @@ struct SettingsView: View {
         Section {
             Toggle(isOn: $autoDownloadCircle) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Авто-загрузка кружков")
-                    Text("Видео-кружки будут скачиваться автоматически.")
+                    Text(t("settings2.autoCircleTitle", "Авто-загрузка кружков"))
+                    Text(t("settings.autoCircleSub", "Видео-кружки будут скачиваться автоматически."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-        } header: { Text("Загрузки") }
+        } header: { Text(t("settings2.sectionDownloads", "Загрузки")) }
     }
 
     private var decorSection: some View {
-        Section("Оформление профиля") {
+        Section(t("settings2.sectionDecor", "Оформление профиля")) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Рамка").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                Text(t("settings.decor.ring", "Рамка")).font(.caption.weight(.bold)).foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(ringChoices, id: \.key) { ring in
@@ -171,8 +175,8 @@ struct SettingsView: View {
                         ProfileIconChip(systemName: "plus", tint: profileCoral, size: 32)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(me?.emojiStatusIcon?.name ?? "Выбрать эмодзи").foregroundStyle(.primary)
-                        Text("Виден всем рядом с вашим именем").font(.caption).foregroundStyle(.secondary)
+                        Text(me?.emojiStatusIcon?.name ?? t("settings.decor.pickEmoji", "Выбрать эмодзи")).foregroundStyle(.primary)
+                        Text(t("settings.decor.emojiSub", "Виден всем рядом с вашим именем")).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
@@ -182,7 +186,7 @@ struct SettingsView: View {
     }
 
     private var dmSection: some View {
-        Section("Кто может писать") {
+        Section(t("settings.dm.section", "Кто может писать")) {
             ForEach(dmOptions, id: \.key) { opt in
                 Button {
                     selectDMPrivacy(opt.key)
@@ -216,7 +220,7 @@ struct SettingsView: View {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     store.me?.profileRing = snapshot
                 }
-                model.error = "Не удалось изменить рамку профиля"
+                model.error = t("settings.error.ring", "Не удалось изменить рамку профиля")
             }
         }
     }
@@ -235,7 +239,7 @@ struct SettingsView: View {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     store.me?.emojiStatusIcon = snapshot
                 }
-                model.error = "Не удалось изменить эмодзи-статус"
+                model.error = t("settings.error.emoji", "Не удалось изменить эмодзи-статус")
             }
         }
     }
@@ -250,7 +254,7 @@ struct SettingsView: View {
                 dmPrivacyOptimistic = nil
             } else {
                 withAnimation(.easeInOut(duration: 0.2)) { dmPrivacyOptimistic = previous }
-                model.error = "Не удалось изменить настройку приватности"
+                model.error = t("settings.error.privacy", "Не удалось изменить настройку приватности")
             }
         }
     }
@@ -258,7 +262,7 @@ struct SettingsView: View {
     private var logoutSection: some View {
         Section {
             Button(role: .destructive) { showLogoutConfirm = true } label: {
-                Label("Выйти", systemImage: "rectangle.portrait.and.arrow.right")
+                Label(t("profile.logout", "Выйти"), systemImage: "rectangle.portrait.and.arrow.right")
                     .frame(maxWidth: .infinity)
             }
         }
@@ -302,9 +306,9 @@ struct EmojiStatusPicker: View {
                 }
                 .padding()
             }
-            .navigationTitle("Эмодзи-статус")
+            .navigationTitle(t("settings.emojiStatus.title", "Эмодзи-статус"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("common.close", "Закрыть")) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
     }

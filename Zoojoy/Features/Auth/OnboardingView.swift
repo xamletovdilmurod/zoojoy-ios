@@ -25,24 +25,26 @@ struct OnboardingView: View {
         let gradient: [Color]
     }
 
-    private let slides: [Slide] = [
-        .init(emoji: "🐾", icon: "heart.fill",
-              title: "Добро пожаловать в Zoojoy",
-              body: "Платформа для усыновления, пристройства и продажи домашних животных в Узбекистане. Помоги питомцу найти семью.",
-              gradient: [Color(red: 1.0, green: 0.549, blue: 0.38), Color(red: 1.0, green: 0.42, blue: 0.42)]),
-        .init(emoji: "🔍", icon: "magnifyingglass",
-              title: "Найди своего друга",
-              body: "Каталог с фильтрами по виду, городу, возрасту. Сохраняй понравившихся в избранное и возвращайся к ним позже.",
-              gradient: [Color(red: 1.0, green: 0.42, blue: 0.42), Color(red: 0.608, green: 0.522, blue: 0.988)]),
-        .init(emoji: "💬", icon: "message.fill",
-              title: "Общайся напрямую",
-              body: "Встроенный чат — пиши хозяину, не передавая телефон третьим лицам. Безопасно и быстро.",
-              gradient: [Color(red: 0.608, green: 0.522, blue: 0.988), Color(red: 0.486, green: 0.361, blue: 0.988)]),
-        .init(emoji: "🛡️", icon: "shield.fill",
-              title: "Безопасность прежде всего",
-              body: "AI-модерация фильтрует подозрительный контент. Жалобы, блокировки и приюты — всё в одном месте. Поехали!",
-              gradient: [Color(red: 0.486, green: 0.361, blue: 0.988), Color(red: 1.0, green: 0.549, blue: 0.38)]),
-    ]
+    private var slides: [Slide] {
+        [
+            .init(emoji: "🐾", icon: "heart.fill",
+                  title: t("onboarding.slide1.title", "Добро пожаловать в Zoojoy"),
+                  body: t("onboarding.slide1.body", "Платформа для усыновления, пристройства и продажи домашних животных в Узбекистане. Помоги питомцу найти семью."),
+                  gradient: [Color(red: 1.0, green: 0.549, blue: 0.38), Color(red: 1.0, green: 0.42, blue: 0.42)]),
+            .init(emoji: "🔍", icon: "magnifyingglass",
+                  title: t("onboarding.slide2.title", "Найди своего друга"),
+                  body: t("onboarding.slide2.body", "Каталог с фильтрами по виду, городу, возрасту. Сохраняй понравившихся в избранное и возвращайся к ним позже."),
+                  gradient: [Color(red: 1.0, green: 0.42, blue: 0.42), Color(red: 0.608, green: 0.522, blue: 0.988)]),
+            .init(emoji: "💬", icon: "message.fill",
+                  title: t("onboarding.slide3.title", "Общайся напрямую"),
+                  body: t("onboarding.slide3.body", "Встроенный чат — пиши хозяину, не передавая телефон третьим лицам. Безопасно и быстро."),
+                  gradient: [Color(red: 0.608, green: 0.522, blue: 0.988), Color(red: 0.486, green: 0.361, blue: 0.988)]),
+            .init(emoji: "🛡️", icon: "shield.fill",
+                  title: t("onboarding.slide4.title", "Безопасность прежде всего"),
+                  body: t("onboarding.slide4.body", "AI-модерация фильтрует подозрительный контент. Жалобы, блокировки и приюты — всё в одном месте. Поехали!"),
+                  gradient: [Color(red: 0.486, green: 0.361, blue: 0.988), Color(red: 1.0, green: 0.549, blue: 0.38)]),
+        ]
+    }
 
     var body: some View {
         if showIntent {
@@ -62,7 +64,7 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
-                Button("Пропустить") { goToIntentOrFinish() }
+                Button(t("onboarding.skip", "Пропустить")) { goToIntentOrFinish() }
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(AuthPalette.warm)
             }
@@ -87,7 +89,7 @@ struct OnboardingView: View {
             .padding(.bottom, 24)
 
             AuthPrimaryButton(
-                title: index == slides.count - 1 ? "Начать" : "Дальше",
+                title: index == slides.count - 1 ? t("onboarding.start", "Начать") : t("onboarding.next", "Дальше"),
                 icon: index == slides.count - 1 ? "checkmark" : "arrow.right",
                 action: next
             )
@@ -165,35 +167,37 @@ struct WelcomeIntentView: View {
         let tint: Color
     }
 
-    private let intents: [Intent] = [
-        .init(id: "adopt", title: "Хочу взять животное",
-              sub: "Каталог с фильтрами по виду, городу, возрасту.",
-              icon: "heart.fill", tint: Color(red: 1.0, green: 0.42, blue: 0.42)),
-        .init(id: "rehome", title: "Хочу пристроить животное",
-              sub: "Создай объявление за 2 минуты + гайд для новичков.",
-              icon: "house.fill", tint: Color(red: 0.608, green: 0.522, blue: 0.988)),
-        .init(id: "lost", title: "Потерял животное",
-              sub: "Размести фото — поможем сообществу его узнать.",
-              icon: "exclamationmark.triangle.fill", tint: Color(red: 0.961, green: 0.62, blue: 0.043)),
-        .init(id: "help", title: "Нужна помощь",
-              sub: "Справочник: ветеринары, передержки, перевозка, 24/7.",
-              icon: "book.fill", tint: Color(red: 0.063, green: 0.725, blue: 0.506)),
-        .init(id: "volunteer", title: "Хочу стать волонтёром",
-              sub: "Передержка, фото, транспорт, маркетинг.",
-              icon: "person.3.fill", tint: Color(red: 0.133, green: 0.62, blue: 0.851)),
-    ]
+    private var intents: [Intent] {
+        [
+            .init(id: "adopt", title: t("welcomeIntent.adopt.title", "Хочу взять животное"),
+                  sub: t("welcomeIntent.adopt.sub", "Каталог с фильтрами по виду, городу, возрасту."),
+                  icon: "heart.fill", tint: Color(red: 1.0, green: 0.42, blue: 0.42)),
+            .init(id: "rehome", title: t("welcomeIntent.rehome.title", "Хочу пристроить животное"),
+                  sub: t("welcomeIntent.rehome.sub", "Создай объявление за 2 минуты + гайд для новичков."),
+                  icon: "house.fill", tint: Color(red: 0.608, green: 0.522, blue: 0.988)),
+            .init(id: "lost", title: t("welcomeIntent.lost.title", "Потерял животное"),
+                  sub: t("welcomeIntent.lost.sub", "Размести фото — поможем сообществу его узнать."),
+                  icon: "exclamationmark.triangle.fill", tint: Color(red: 0.961, green: 0.62, blue: 0.043)),
+            .init(id: "help", title: t("welcomeIntent.help.title", "Нужна помощь"),
+                  sub: t("welcomeIntent.help.sub", "Справочник: ветеринары, передержки, перевозка, 24/7."),
+                  icon: "book.fill", tint: Color(red: 0.063, green: 0.725, blue: 0.506)),
+            .init(id: "volunteer", title: t("welcomeIntent.volunteer.title", "Хочу стать волонтёром"),
+                  sub: t("welcomeIntent.volunteer.sub", "Передержка, фото, транспорт, маркетинг."),
+                  icon: "person.3.fill", tint: Color(red: 0.133, green: 0.62, blue: 0.851)),
+        ]
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 VStack(spacing: 6) {
-                    Text("ПРИВЕТ")
+                    Text(t("welcomeIntent.kicker", "ПРИВЕТ"))
                         .font(.system(size: 11, weight: .heavy)).tracking(1.2)
                         .foregroundStyle(AuthPalette.coral)
-                    Text("Что привело тебя в Zoojoy?")
+                    Text(t("welcomeIntent.heading", "Что привело тебя в Zoojoy?"))
                         .font(.system(size: 28, weight: .black))
                         .multilineTextAlignment(.center)
-                    Text("Один тап — и мы покажем самое нужное.")
+                    Text(t("welcomeIntent.subheading", "Один тап — и мы покажем самое нужное."))
                         .font(.system(size: 14))
                         .foregroundStyle(AuthPalette.warm)
                         .multilineTextAlignment(.center)
@@ -229,7 +233,7 @@ struct WelcomeIntentView: View {
                 }
 
                 Button { onSkip() } label: {
-                    Text("Хочу сразу всё посмотреть →")
+                    Text(t("welcomeIntent.skipAll", "Хочу сразу всё посмотреть →"))
                         .font(.system(size: 12))
                         .underline()
                         .foregroundStyle(AuthPalette.warm)

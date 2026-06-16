@@ -91,17 +91,17 @@ struct ConversationView: View {
         .fileImporter(isPresented: $showFileImporter,
                       allowedContentTypes: [.item],
                       allowsMultipleSelection: false) { handleFileImport($0) }
-        .confirmationDialog("Удалить сообщение?",
+        .confirmationDialog(t("chat.deleteMessage", "Удалить сообщение?"),
                             isPresented: Binding(get: { deleteCandidate != nil },
                                                  set: { if !$0 { deleteCandidate = nil } }),
                             titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) {
+            Button(t("common.delete", "Удалить"), role: .destructive) {
                 if let m = deleteCandidate { model.delete(m) }
                 deleteCandidate = nil
             }
-            Button("Отмена", role: .cancel) { deleteCandidate = nil }
+            Button(t("common.cancel", "Отмена"), role: .cancel) { deleteCandidate = nil }
         } message: {
-            Text("Его больше не увидишь ни ты, ни собеседник.")
+            Text(t("chat.messageGone", "Его больше не увидишь ни ты, ни собеседник."))
         }
         .sheet(isPresented: $showCircleRecorder) {
             CircleRecorderView(conversationId: model.conversationId) { clipURL, duration in
@@ -275,10 +275,10 @@ struct ConversationView: View {
             )
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .alert("Ошибка", isPresented: .init(
+            .alert(t("common.error", "Ошибка"), isPresented: .init(
                 get: { model.actionError != nil },
                 set: { if !$0 { model.actionError = nil } })) {
-                Button("OK", role: .cancel) {}
+                Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.actionError ?? "") }
             .background(Color(.systemGroupedBackground))
             .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
@@ -321,7 +321,7 @@ struct ConversationView: View {
     private var loadOlderSentinel: some View {
         HStack(spacing: 8) {
             ProgressView().scaleEffect(0.8)
-            Text("Загрузка истории…")
+            Text(t("chat.loadingHistory", "Загрузка истории…"))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -377,8 +377,8 @@ struct ConversationView: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 38))
                 .foregroundStyle(Color(red: 1, green: 0.72, blue: 0.6))
-            Text("Напиши первое сообщение").font(.headline)
-            Text("Будь вежлив — это первое впечатление")
+            Text(t("chat.writeFirst", "Напиши первое сообщение")).font(.headline)
+            Text(t("chat.beKind", "Будь вежлив — это первое впечатление"))
                 .font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(.top, 60)
@@ -430,7 +430,7 @@ struct ConversationView: View {
             .buttonStyle(.plain)
             .contextMenu {
                 Button(role: .destructive) { model.unpin(pin) } label: {
-                    Label("Открепить", systemImage: "pin.slash")
+                    Label(t("chatDetail.unpin", "Открепить"), systemImage: "pin.slash")
                 }
             }
             .padding(.horizontal, 10)
@@ -441,11 +441,12 @@ struct ConversationView: View {
     /// The pin bar's top line: the pinned message's sender name (Telegram
     /// shows who said it), prefixed with the "i из N" counter when more
     /// than one message is pinned. Falls back to a generic label.
+    @MainActor
     private func pinTitle(for pin: Message, total: Int) -> String {
         let who = pin.sender?.name
-        let base = (who?.isEmpty == false) ? who! : "Закреплённое сообщение"
+        let base = (who?.isEmpty == false) ? who! : t("chatDetail.pinnedMessage", "Закреплённое сообщение")
         if total > 1 {
-            return "\(min(model.pinCycleIdx, total - 1) + 1) из \(total) · \(base)"
+            return "\(min(model.pinCycleIdx, total - 1) + 1) \(t("chat.pinCounterOf", "из")) \(total) · \(base)"
         }
         return base
     }
@@ -458,7 +459,7 @@ struct ConversationView: View {
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Поиск в чате…", text: $model.searchQuery)
+                TextField(t("chat.searchPlaceholder", "Поиск в чате…"), text: $model.searchQuery)
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
@@ -544,7 +545,7 @@ struct ConversationView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.name).font(.subheadline.weight(.semibold))
                         if member.isOnline == true {
-                            Text("в сети").font(.caption2).foregroundStyle(.green)
+                            Text(t("publicProfile.online", "в сети")).font(.caption2).foregroundStyle(.green)
                         } else if let u = member.username, !u.isEmpty {
                             Text("@\(u)").font(.caption2).foregroundStyle(.secondary)
                         }
@@ -556,7 +557,7 @@ struct ConversationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Готово") { showGroupMembers = false }
+                    Button(t("publicProfile.done", "Готово")) { showGroupMembers = false }
                 }
             }
         }
@@ -569,7 +570,7 @@ struct ConversationView: View {
     /// Declining pops the screen; the composer is hidden until accepted.
     private var incomingRequestBar: some View {
         VStack(spacing: 12) {
-            Text("\(model.headerTitle) хочет начать переписку")
+            Text("\(model.headerTitle) \(t("chat.wantsToChat", "хочет начать переписку"))")
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -577,7 +578,7 @@ struct ConversationView: View {
                 Button {
                     Task { if await model.declineRequest() { dismiss() } }
                 } label: {
-                    Text("Отклонить")
+                    Text(t("chat.declineRequest", "Отклонить"))
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -589,7 +590,7 @@ struct ConversationView: View {
                 Button {
                     model.acceptRequest()
                 } label: {
-                    Text("Принять")
+                    Text(t("volunteer.accept", "Принять"))
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -607,7 +608,7 @@ struct ConversationView: View {
 
     /// Shown to the initiator of a pending request — passive waiting state.
     private var outgoingRequestStrip: some View {
-        Text("⏳ Запрос на переписку отправлен. Дождитесь подтверждения.")
+        Text("⏳ " + t("chat.requestSent", "Запрос на переписку отправлен. Дождитесь подтверждения."))
             .font(.subheadline)
             .multilineTextAlignment(.center)
             .foregroundStyle(.secondary)
@@ -623,12 +624,12 @@ struct ConversationView: View {
         VStack(spacing: 0) {
             if let reply = model.replyTarget {
                 previewStrip(icon: "arrowshape.turn.up.left",
-                             title: "В ответ: \(reply.sender?.name ?? "")",
+                             title: "\(t("chat.replying", "В ответ:")) \(reply.sender?.name ?? "")",
                              body: reply.previewText) { model.replyTarget = nil }
             }
             if let edit = model.editTarget {
                 previewStrip(icon: "pencil",
-                             title: "Редактирование",
+                             title: t("chat.editing", "Редактирование"),
                              body: edit.text) { model.cancelEdit() }
             }
             ChatComposer(

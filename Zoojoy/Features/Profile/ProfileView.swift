@@ -81,14 +81,14 @@ struct ProfileView: View {
                 }
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Профиль")
+            .navigationTitle(t("tabs.profile", "Профиль"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let code = me?.referralCode, !code.isEmpty,
                    let url = Self.referralURL(code: code) {
                     ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: url,
-                                  message: Text("Присоединяйтесь к Zoojoy — находите питомцев и помогайте приютам.")) {
+                                  message: Text(t("profileOwner.shareMessage", "Присоединяйтесь к Zoojoy — находите питомцев и помогайте приютам."))) {
                             Image(systemName: "square.and.arrow.up")
                         }
                     }
@@ -112,9 +112,9 @@ struct ProfileView: View {
         .environmentObject(store)
         .task { await store.load(); await store.loadCounts() }
         .refreshable { await store.refresh(); await store.loadCounts() }
-        .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-            Button("Выйти", role: .destructive) { Task { await auth.logout() } }
-            Button("Отмена", role: .cancel) {}
+        .confirmationDialog(t("profileOwner.logoutConfirm", "Выйти из аккаунта?"), isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+            Button(t("profile.logout", "Выйти"), role: .destructive) { Task { await auth.logout() } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         }
     }
 
@@ -141,7 +141,7 @@ struct ProfileView: View {
             ProfileHeroBackground(colorHex: me?.profileBackgroundColor, iconSlug: me?.profileBackgroundText)
                 .frame(height: 150)
                 .overlay(alignment: .topTrailing) {
-                    Text("АККАУНТ")
+                    Text(t("profileOwner.sectionAccount", "АККАУНТ"))
                         .font(.system(size: 11, weight: .black))
                         .tracking(1.4)
                         .foregroundStyle(.white.opacity(0.85))
@@ -161,7 +161,7 @@ struct ProfileView: View {
     private var identity: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(me?.displayName ?? me?.name ?? "Профиль")
+                Text(me?.displayName ?? me?.name ?? t("tabs.profile", "Профиль"))
                     .font(.title3.weight(.black))
                     .lineLimit(1)
                 if let icon = me?.emojiStatusIcon?.imageURL {
@@ -179,7 +179,7 @@ struct ProfileView: View {
             if isStaff {
                 HStack(spacing: 6) {
                     Image(systemName: me?.isSuperuser == true ? "shield.fill" : "eye.fill")
-                    Text(me?.isSuperuser == true ? "АДМИН" : "МОДЕРАТОР")
+                    Text(me?.isSuperuser == true ? t("dashboard.admin", "АДМИН") : t("profileOwner.badgeMod", "МОДЕРАТОР"))
                 }
                 .font(.system(size: 10, weight: .black))
                 .tracking(1)
@@ -204,19 +204,19 @@ struct ProfileView: View {
                 MyAnimalsView()
             } label: {
                 StatTile(icon: "square.stack.3d.up.fill",
-                         value: String(store.listingsCountLive ?? me?.listingsCount ?? 0), label: "Объявления", tint: profileCoral)
+                         value: String(store.listingsCountLive ?? me?.listingsCount ?? 0), label: t("profileOwner.statListings", "Объявления"), tint: profileCoral)
             }
             NavigationLink {
                 AdoptionListView()
             } label: {
                 StatTile(icon: "doc.text.fill",
-                         value: String(store.requestsCountLive ?? 0), label: "Заявки", tint: profileViolet)
+                         value: String(store.requestsCountLive ?? 0), label: t("profileOwner.statRequests", "Заявки"), tint: profileViolet)
             }
             NavigationLink {
                 PawsView().environmentObject(store)
             } label: {
                 StatTile(icon: "pawprint.fill",
-                         value: String(me?.pawsBalance ?? 0), label: "Лапки", tint: profileCoral)
+                         value: String(me?.pawsBalance ?? 0), label: t("profileOwner.statPaws", "Лапки"), tint: profileCoral)
             }
         }
         .buttonStyle(.plain)
@@ -249,7 +249,7 @@ struct ProfileView: View {
             HStack(spacing: 12) {
                 Image(systemName: isPremium ? "rosette" : "star")
                     .foregroundStyle(isPremium ? profileGold : .secondary)
-                Text(isPremium ? "Premium-аккаунт" : "Базовый аккаунт")
+                Text(isPremium ? t("profileOwner.premiumAccount", "Premium-аккаунт") : t("profileOwner.basicAccount", "Базовый аккаунт"))
                     .font(.subheadline.weight(.bold))
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.footnote)
@@ -279,13 +279,13 @@ struct ProfileView: View {
                         .stroke(profileGold.opacity(0.55), lineWidth: 1))
                     .overlay(Image(systemName: "rosette").foregroundStyle(profileGold).font(.title3))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Откройте Premium")
+                    Text(t("profileOwner.premiumCtaTitle", "Откройте Premium"))
                         .font(.system(size: 15, weight: .black)).foregroundStyle(.white)
-                    Text("Рамка, эмодзи-статус и ранние функции")
+                    Text(t("profileOwner.premiumCtaSub", "Рамка, эмодзи-статус и ранние функции"))
                         .font(.caption2).foregroundStyle(.white.opacity(0.65))
                 }
                 Spacer(minLength: 8)
-                Text("Подробнее")
+                Text(t("profileOwner.premiumCtaMore", "Подробнее"))
                     .font(.caption.weight(.black)).foregroundStyle(.black)
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .background(profileGold, in: Capsule())
@@ -302,49 +302,49 @@ struct ProfileView: View {
     // MARK: Sections
 
     private var accountSection: some View {
-        ProfileSection(title: "Аккаунт") {
+        ProfileSection(title: t("profileOwner.sectionAccountTitle", "Аккаунт")) {
             NavigationLink { SecurityView().environmentObject(store) } label: {
                 ProfileNavRow(icon: "shield.fill", tint: .green,
-                              title: "Безопасность", subtitle: "Пароль · 2FA · резервный email")
+                              title: t("profile.security", "Безопасность"), subtitle: t("profileOwner.securitySub", "Пароль · 2FA · резервный email"))
             }
             NavigationLink { BlockedUsersView() } label: {
                 ProfileNavRow(icon: "person.crop.circle.badge.xmark", tint: profileViolet,
-                              title: "Конфиденциальность", subtitle: "Заблокированные пользователи")
+                              title: t("profileOwner.rowPrivacy", "Конфиденциальность"), subtitle: t("profileOwner.privacySub", "Заблокированные пользователи"))
             }
             NavigationLink { DevicesView() } label: {
                 ProfileNavRow(icon: "iphone", tint: .blue,
-                              title: "Устройства", subtitle: "Активные сессии")
+                              title: t("profileOwner.devices", "Устройства"), subtitle: t("profile.devicesSub", "Активные сессии"))
             }
         }
     }
 
     private var activitySection: some View {
-        ProfileSection(title: "Активность") {
+        ProfileSection(title: t("profileOwner.sectionActivityTitle", "Активность")) {
             NavigationLink { AdoptionListView() } label: {
-                ProfileNavRow(icon: "doc.text.fill", tint: profileCoral, title: "Мои заявки")
+                ProfileNavRow(icon: "doc.text.fill", tint: profileCoral, title: t("profileOwner.rowMyRequests", "Мои заявки"))
             }
             NavigationLink { MyAnimalsView() } label: {
-                ProfileNavRow(icon: "list.bullet", tint: profileCoralLight, title: "Мои объявления")
+                ProfileNavRow(icon: "list.bullet", tint: profileCoralLight, title: t("profileOwner.rowMyListings", "Мои объявления"))
             }
             NavigationLink { SavedView() } label: {
-                ProfileNavRow(icon: "heart.fill", tint: profileCoral, title: "Избранное")
+                ProfileNavRow(icon: "heart.fill", tint: profileCoral, title: t("tabs.saved", "Избранное"))
             }
         }
     }
 
     private var settingsSection: some View {
-        ProfileSection(title: "Оформление и поддержка") {
+        ProfileSection(title: t("profileOwner.sectionSupport", "Оформление и поддержка")) {
             NavigationLink { SettingsView().environmentObject(store) } label: {
                 ProfileNavRow(icon: "slider.horizontal.3", tint: profileCoral,
-                              title: "Настройки", subtitle: "Язык · тема · приватность")
+                              title: t("profile.settings", "Настройки"), subtitle: t("profileOwner.settingsSub", "Язык · тема · приватность"))
             }
             NavigationLink { DataStorageView() } label: {
                 ProfileNavRow(icon: "arrow.down.circle.fill", tint: .cyan,
-                              title: "Данные и память", subtitle: "Авто-загрузка · кэш")
+                              title: t("profileOwner.rowData", "Данные и память"), subtitle: t("profileOwner.dataSub", "Авто-загрузка · кэш"))
             }
             NavigationLink { SupportView().environmentObject(store) } label: {
                 ProfileNavRow(icon: "questionmark.circle.fill", tint: .green,
-                              title: "Поддержка", subtitle: "Напишите команде Zoojoy")
+                              title: t("profile.supportLabel", "Поддержка"), subtitle: t("profileOwner.supportSub", "Напишите команде Zoojoy"))
             }
         }
     }
@@ -354,8 +354,8 @@ struct ProfileView: View {
             HStack(alignment: .top, spacing: 12) {
                 ProfileIconChip(systemName: "person.badge.plus", tint: profileCoral, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Пригласите друзей").font(.subheadline.weight(.heavy))
-                    Text("Поделитесь ссылкой — вы оба получите бонусы.")
+                    Text(t("profileOwner.inviteTitle", "Пригласите друзей")).font(.subheadline.weight(.heavy))
+                    Text(t("profileOwner.inviteSub", "Поделитесь ссылкой — вы оба получите бонусы."))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -365,7 +365,7 @@ struct ProfileView: View {
                 Spacer()
                 if let url = Self.referralURL(code: code) {
                     ShareLink(item: url) {
-                        Label("Поделиться", systemImage: "square.and.arrow.up")
+                        Label(t("publicProfile.share", "Поделиться"), systemImage: "square.and.arrow.up")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -387,7 +387,7 @@ struct ProfileView: View {
         Button(role: .destructive) {
             showLogoutConfirm = true
         } label: {
-            Label("Выйти", systemImage: "rectangle.portrait.and.arrow.right")
+            Label(t("profile.logout", "Выйти"), systemImage: "rectangle.portrait.and.arrow.right")
                 .font(.subheadline.weight(.bold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -491,11 +491,11 @@ private struct ProfileSkeleton: View {
 private struct MyListingsPlaceholderView: View {
     var body: some View {
         ContentUnavailableView {
-            Label("Мои объявления", systemImage: "list.bullet")
+            Label(t("profileOwner.rowMyListings", "Мои объявления"), systemImage: "list.bullet")
         } description: {
-            Text("Ваши опубликованные объявления появятся здесь.")
+            Text(t("profileOwner.myListingsEmpty", "Ваши опубликованные объявления появятся здесь."))
         }
-        .navigationTitle("Мои объявления")
+        .navigationTitle(t("profileOwner.rowMyListings", "Мои объявления"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -504,11 +504,11 @@ private struct MyListingsPlaceholderView: View {
 private struct RequestsPlaceholderView: View {
     var body: some View {
         ContentUnavailableView {
-            Label("Мои заявки", systemImage: "doc.text")
+            Label(t("profileOwner.rowMyRequests", "Мои заявки"), systemImage: "doc.text")
         } description: {
-            Text("Заявки на пристройство, которые вы отправили, появятся здесь.")
+            Text(t("profileOwner.myRequestsEmpty", "Заявки на пристройство, которые вы отправили, появятся здесь."))
         }
-        .navigationTitle("Заявки")
+        .navigationTitle(t("profileOwner.statRequests", "Заявки"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

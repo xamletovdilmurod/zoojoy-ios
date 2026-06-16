@@ -215,7 +215,7 @@ struct ChatListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
-                .navigationTitle("Сообщения")
+                .navigationTitle(t("chatList.title", "Сообщения"))
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -264,11 +264,11 @@ struct ChatListView: View {
             .scrollDisabled(true)
         } else if let error = model.error, model.conversations.isEmpty {
             ContentUnavailableView {
-                Label("Не удалось загрузить", systemImage: "wifi.exclamationmark")
+                Label(t("chat.failedLoad", "Не удалось загрузить"), systemImage: "wifi.exclamationmark")
             } description: {
                 Text(error)
             } actions: {
-                Button("Повторить") { Task { await model.load() } }
+                Button(t("chat.list.retry", "Повторить")) { Task { await model.load() } }
             }
         } else {
             List {
@@ -299,7 +299,7 @@ struct ChatListView: View {
                         Button {
                             Task { await model.togglePin(convo) }
                         } label: {
-                            Label(model.isPinned(convo) ? "Открепить" : "Закрепить",
+                            Label(model.isPinned(convo) ? t("chatDetail.unpin", "Открепить") : t("chatDetail.pin", "Закрепить"),
                                   systemImage: model.isPinned(convo) ? "pin.slash" : "pin")
                         }
                         .tint(.orange)
@@ -307,12 +307,12 @@ struct ChatListView: View {
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button(role: .destructive) {
                             Task { await model.hide(convo) }
-                        } label: { Label("Удалить", systemImage: "trash") }
+                        } label: { Label(t("common.delete", "Удалить"), systemImage: "trash") }
                         if model.canMute(convo) {
                             Button {
                                 Task { await model.toggleMute(convo) }
                             } label: {
-                                Label(model.isMuted(convo) ? "Включить" : "Без звука",
+                                Label(model.isMuted(convo) ? t("chat.list.unmute", "Включить") : t("chat.list.mute", "Без звука"),
                                       systemImage: model.isMuted(convo) ? "bell" : "bell.slash")
                             }
                             .tint(.indigo)
@@ -325,10 +325,10 @@ struct ChatListView: View {
                         Image(systemName: "bubble.left.and.bubble.right")
                             .font(.system(size: 34))
                             .foregroundStyle(.tertiary)
-                        Text("Нет чатов")
+                        Text(t("chat.list.empty", "Нет чатов"))
                             .font(.headline)
                             .foregroundStyle(.secondary)
-                        Text("Здесь появятся ваши переписки")
+                        Text(t("chat.list.emptyDesc", "Здесь появятся ваши переписки"))
                             .font(.subheadline)
                             .foregroundStyle(.tertiary)
                     }
@@ -354,11 +354,24 @@ struct ChatListView: View {
         )
     }
 
+    /// Localized segment label. Lives on the @MainActor View (not on
+    /// `ChatListViewModel.Tab`, which is a plain non-isolated enum where
+    /// `t(...)` can't be called); the enum's own `label` keeps the raw
+    /// Russian as a fallback.
+    private func tabLabel(_ tab: ChatListViewModel.Tab) -> String {
+        switch tab {
+        case .all: return t("catalog.all", "Все")
+        case .privateChats: return t("chatList.tabPrivate", "Личные")
+        case .groups: return t("chatList.tabGroups", "Группы")
+        }
+    }
+
     private var tabPicker: some View {
         Picker("", selection: tabSelection) {
             ForEach(ChatListViewModel.Tab.allCases) { tab in
                 let n = model.count(for: tab)
-                Text(n > 0 ? "\(tab.label) (\(n))" : tab.label).tag(tab)
+                let label = tabLabel(tab)
+                Text(n > 0 ? "\(label) (\(n))" : label).tag(tab)
             }
         }
         .pickerStyle(.segmented)
@@ -462,8 +475,8 @@ struct SavedMessagesRow: View {
             .frame(width: 50, height: 50)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text("Сохранённые сообщения").font(.headline)
-                Text("Заметки, ссылки, файлы — всё в одном месте")
+                Text(t("chatList.savedTitle", "Сохранённые сообщения")).font(.headline)
+                Text(t("chatList.savedSub", "Заметки, ссылки, файлы — всё в одном месте"))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()

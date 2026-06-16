@@ -37,10 +37,16 @@ final class HomeFeedViewModel: ObservableObject {
             $0.status == .approved && $0.requester.id == myId
         }.count
         if owner > 0 && adopter > 0 {
-            return "\(owner) ждут ответа · \(adopter) ждут подписи"
+            return t("home.requestsBoth", "{{owner}} ждут ответа · {{adopter}} ждут подписи")
+                .replacingOccurrences(of: "{{owner}}", with: "\(owner)")
+                .replacingOccurrences(of: "{{adopter}}", with: "\(adopter)")
         }
-        if owner > 0 { return "\(owner) ждут вашего ответа" }
-        return "\(adopter) ждут подписи соглашения"
+        if owner > 0 {
+            return t("home.requestsOwner", "{{n}} ждут вашего ответа")
+                .replacingOccurrences(of: "{{n}}", with: "\(owner)")
+        }
+        return t("home.requestsAdopter", "{{n}} ждут подписи соглашения")
+            .replacingOccurrences(of: "{{n}}", with: "\(adopter)")
     }
 
     func load() async {
@@ -125,8 +131,8 @@ struct HomeFeedView: View {
                             .padding(.vertical, 40)
                     } else if model.feed.isEmpty {
                         ContentUnavailableView(
-                            "Пока ничего нет", systemImage: "pawprint",
-                            description: Text("Свежие питомцы появятся здесь.")
+                            t("home.emptyTitle", "Пока ничего нет"), systemImage: "pawprint",
+                            description: Text(t("home.emptyDescription", "Свежие питомцы появятся здесь."))
                         )
                         .padding(.vertical, 40)
                     } else {
@@ -135,7 +141,7 @@ struct HomeFeedView: View {
                 }
                 .padding(.bottom, 32)
             }
-            .navigationTitle("Главная")
+            .navigationTitle(t("tabs.home", "Главная"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.refresh() }
@@ -176,7 +182,7 @@ struct HomeFeedView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .font(.title3)
-                Text("Спасибо! Объявление опубликовано")
+                Text(t("home.thanksPosted", "Спасибо! Объявление опубликовано"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
             }
@@ -214,8 +220,8 @@ struct HomeFeedView: View {
             HomeSection(
                 symbol: "chart.line.uptrend.xyaxis",
                 tint: homeCoral,
-                title: "Новые питомцы",
-                ctaLabel: "Все",
+                title: t("home.freshAll", "Новые питомцы"),
+                ctaLabel: t("catalog.all", "Все"),
                 onCta: { route = .catalog }
             ) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -248,7 +254,7 @@ struct HomeFeedView: View {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
                     .font(.system(size: 18, weight: .bold))
-                Text("Объявление")
+                Text(t("home.fabNew", "Объявление"))
                     .font(.system(size: 14, weight: .heavy))
             }
             .foregroundStyle(.white)
@@ -279,7 +285,7 @@ private struct HomeHeader: View {
 
     private var greeting: String {
         if let name = user?.displayName, !name.isEmpty { return name }
-        return "Привет"
+        return t("home.helloFallback", "Привет")
     }
 
     var body: some View {
@@ -444,7 +450,7 @@ private struct HomeHeroCard: View {
                 }
 
                 HStack(spacing: 6) {
-                    Text("Узнать больше")
+                    Text(t("home.learnMore", "Узнать больше"))
                         .font(.system(size: 12, weight: .bold))
                     Image(systemName: "arrow.right")
                         .font(.system(size: 12, weight: .bold))
@@ -468,7 +474,7 @@ private struct HomeHeroCard: View {
 
     private var statusPill: some View {
         Text(animal.listingType == .sale
-             ? "\(animal.price.map { rubFormat($0) } ?? "") сум".trimmingCharacters(in: .whitespaces)
+             ? "\(animal.price.map { rubFormat($0) } ?? "") \(t("common.currencySum", "сум"))".trimmingCharacters(in: .whitespaces)
              : animal.listingType.heroPillLabel)
             .font(.system(size: 11, weight: .black))
             .foregroundStyle(.white)
@@ -553,7 +559,7 @@ private struct HomeAdoptionBanner: View {
                     .background(homeCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Заявки на питомцев")
+                    Text(t("home.requestsTitle", "Заявки на питомцев"))
                         .font(.system(size: 14, weight: .heavy))
                         .foregroundStyle(.primary)
                     Text(subtitle)
@@ -684,7 +690,7 @@ private struct HomeSearchBar: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.secondary)
-            TextField("Поиск питомцев…", text: $text)
+            TextField(t("home.searchPlaceholder", "Поиск питомцев…"), text: $text)
                 .font(.system(size: 14))
                 .submitLabel(.search)
                 .onSubmit { onSubmit() }

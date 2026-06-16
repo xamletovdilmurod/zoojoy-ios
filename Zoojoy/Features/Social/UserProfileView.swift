@@ -148,11 +148,11 @@ struct UserProfileView: View {
                 profileSkeleton
             } else {
                 ContentUnavailableView {
-                    Label("Не удалось загрузить", systemImage: "person.crop.circle.badge.exclamationmark")
+                    Label(t("chat.failedLoad", "Не удалось загрузить"), systemImage: "person.crop.circle.badge.exclamationmark")
                 } description: {
-                    Text(model.error ?? "Профиль недоступен.")
+                    Text(model.error ?? t("userProfile.unavailable", "Профиль недоступен."))
                 } actions: {
-                    Button("Повторить") { Task { await model.load() } }
+                    Button(t("userProfile.retry", "Повторить")) { Task { await model.load() } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(SocPalette.pageBG)
@@ -221,37 +221,37 @@ struct UserProfileView: View {
         .background(SocPalette.pageBG.ignoresSafeArea())
         .confirmationDialog("", isPresented: $showMore, titleVisibility: .hidden) {
             if p.isSavedByMe == true {
-                Button("Изменить имя") { contactName = p.displayName; showContactPrompt = true }
-                Button("Удалить из контактов", role: .destructive) {
+                Button(t("userProfile.editName", "Изменить имя")) { contactName = p.displayName; showContactPrompt = true }
+                Button(t("userProfile.removeFromContacts", "Удалить из контактов"), role: .destructive) {
                     Task { await model.removeContact() }
                 }
             } else {
-                Button("Добавить в контакты") { contactName = p.displayName; showContactPrompt = true }
+                Button(t("userProfile.addToContacts", "Добавить в контакты")) { contactName = p.displayName; showContactPrompt = true }
             }
             if let url = p.shareURL {
-                ShareLink(item: url) { Text("Скопировать ссылку") }
+                ShareLink(item: url) { Text(t("userProfile.copyLink", "Скопировать ссылку")) }
             }
-            Button("Пожаловаться") {
+            Button(t("publicProfile.report", "Пожаловаться")) {
                 reportProfile(p)
             }
-            Button(p.isBlockedByMe == true ? "Разблокировать" : "Заблокировать", role: .destructive) {
+            Button(p.isBlockedByMe == true ? t("userProfile.unblock", "Разблокировать") : t("publicProfile.block", "Заблокировать"), role: .destructive) {
                 Task { await model.toggleBlock() }
             }
-            Button("Отмена", role: .cancel) {}
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         }
-        .alert(p.isSavedByMe == true ? "Изменить имя контакта" : "Добавить в контакты",
+        .alert(p.isSavedByMe == true ? t("userProfile.editContactName", "Изменить имя контакта") : t("userProfile.addToContacts", "Добавить в контакты"),
                isPresented: $showContactPrompt) {
-            TextField("Имя", text: $contactName)
-            Button("Сохранить") { Task { await model.saveContact(name: contactName) } }
-            Button("Отмена", role: .cancel) {}
+            TextField(t("userProfile.namePlaceholder", "Имя"), text: $contactName)
+            Button(t("common.save", "Сохранить")) { Task { await model.saveContact(name: contactName) } }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: {
-            Text("Под каким именем сохранить этот контакт?")
+            Text(t("userProfile.saveContactPrompt", "Под каким именем сохранить этот контакт?"))
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert(t("common.error", "Ошибка"), isPresented: Binding(
             get: { model.error != nil },
             set: { if !$0 { model.error = nil } }
         )) {
-            Button("ОК", role: .cancel) {}
+            Button(t("common.ok", "ОК"), role: .cancel) {}
         } message: {
             Text(model.error ?? "")
         }
@@ -345,9 +345,9 @@ struct UserProfileView: View {
     }
 
     private func lastSeenText(_ p: PublicProfile) -> String {
-        if p.isOnline { return "в сети" }
-        if let seen = p.lastSeen { return "был(а) \(seen.socTimeAgo)" }
-        return "был(а) недавно"
+        if p.isOnline { return t("publicProfile.online", "в сети") }
+        if let seen = p.lastSeen { return "\(t("userProfile.lastSeenPrefix", "был(а)")) \(seen.socTimeAgo)" }
+        return t("publicProfile.lastSeen", "был(а) недавно")
     }
 
     // MARK: Tier banner
@@ -359,8 +359,8 @@ struct UserProfileView: View {
                 Text(spec.emoji).font(.system(size: 22))
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(spec.title).font(.headline.weight(.black)).foregroundStyle(.white)
-                Text(customTitle.isEmpty ? spec.subtitle : customTitle)
+                Text(t(spec.titleKey, spec.title)).font(.headline.weight(.black)).foregroundStyle(.white)
+                Text(customTitle.isEmpty ? t(spec.subtitleKey, spec.subtitle) : customTitle)
                     .font(.caption).foregroundStyle(.white.opacity(0.85))
             }
             Spacer(minLength: 0)
@@ -379,23 +379,23 @@ struct UserProfileView: View {
     private func actionStrip(_ p: PublicProfile) -> some View {
         let saved = p.isSavedByMe == true
         return HStack(spacing: 8) {
-            actionBtn(symbol: "bubble.left", label: "Написать", tint: SocPalette.link) {
+            actionBtn(symbol: "bubble.left", label: t("publicProfile.write", "Написать"), tint: SocPalette.link) {
                 openDirect()
             }
             actionBtn(symbol: p.isMutedByMe == true ? "bell" : "bell.slash",
-                      label: p.isMutedByMe == true ? "Включить" : "Заглушить",
+                      label: p.isMutedByMe == true ? t("userProfile.unmuteAction", "Включить") : t("userProfile.muteAction", "Заглушить"),
                       tint: p.isMutedByMe == true ? Color(red: 0.96, green: 0.62, blue: 0.04) : SocPalette.link,
                       busy: model.busyMute) {
                 Task { await model.toggleMute() }
             }
             actionBtn(symbol: saved ? "checkmark.circle.fill" : "person.badge.plus",
-                      label: saved ? "В контактах" : "Добавить",
+                      label: saved ? t("userProfile.inContacts", "В контактах") : t("userProfile.addAction", "Добавить"),
                       tint: saved ? Color(red: 0.06, green: 0.72, blue: 0.51) : SocPalette.link,
                       busy: model.busySave) {
                 contactName = p.displayName
                 showContactPrompt = true
             }
-            actionBtn(symbol: "ellipsis", label: "Ещё", tint: SocPalette.link) {
+            actionBtn(symbol: "ellipsis", label: t("publicProfile.more", "Ещё"), tint: SocPalette.link) {
                 showMore = true
             }
         }
@@ -429,15 +429,15 @@ struct UserProfileView: View {
     private func statTiles(_ p: PublicProfile) -> [StatTile] {
         var out: [StatTile] = []
         if p.listingsCount > 0 {
-            out.append(.init(value: p.listingsCount, caption: "Объявления",
+            out.append(.init(value: p.listingsCount, caption: t("profileOwner.statListings", "Объявления"),
                              symbol: "square.stack.3d.up", tint: SocPalette.coral))
         }
         if !p.channels.isEmpty {
-            out.append(.init(value: p.channels.count, caption: "Каналы",
+            out.append(.init(value: p.channels.count, caption: t("home.channelsTitle", "Каналы"),
                              symbol: "dot.radiowaves.left.and.right", tint: SocPalette.link))
         }
         if p.referralsCount > 0 {
-            out.append(.init(value: p.referralsCount, caption: "Рефералы",
+            out.append(.init(value: p.referralsCount, caption: t("userProfile.statReferrals", "Рефералы"),
                              symbol: "person.badge.plus",
                              tint: Color(red: 0.2, green: 0.83, blue: 0.6)))
         }
@@ -497,7 +497,7 @@ struct UserProfileView: View {
     @ViewBuilder
     private func storiesSection(_ p: PublicProfile) -> some View {
         if let stories = p.stories, !stories.isEmpty {
-            section(title: "ИСТОРИИ", right: "\(stories.count)") {
+            section(title: t("publicProfile.storiesTitle", "ИСТОРИИ"), right: "\(stories.count)") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(stories) { s in
@@ -521,7 +521,7 @@ struct UserProfileView: View {
     @ViewBuilder
     private func archiveSection(_ p: PublicProfile) -> some View {
         if let archive = p.pastStories, !archive.isEmpty {
-            section(title: "АРХИВ", right: "\(archive.count)") {
+            section(title: t("userProfile.archiveTitle", "АРХИВ"), right: "\(archive.count)") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(archive) { s in
@@ -593,7 +593,7 @@ struct UserProfileView: View {
     private func channelsSection(_ p: PublicProfile) -> some View {
         if !p.channels.isEmpty {
             let total = p.channels.reduce(0) { $0 + $1.subscribersCount }
-            section(title: "КАНАЛЫ", right: "\(total) подписчиков") {
+            section(title: t("userProfile.channelsTitle", "КАНАЛЫ"), right: "\(total) \(t("userProfile.subscribersWord", "подписчиков"))") {
                 VStack(spacing: 0) {
                     ForEach(Array(p.channels.enumerated()), id: \.element.id) { idx, c in
                         NavigationLink {
@@ -609,7 +609,7 @@ struct UserProfileView: View {
                                             .lineLimit(1)
                                         if c.isVerified { SocVerifiedTick(tier: .verified, size: 12) }
                                     }
-                                    Text("\(c.subscribersCount) подписчиков")
+                                    Text("\(c.subscribersCount) \(t("userProfile.subscribersWord", "подписчиков"))")
                                         .font(.caption).foregroundStyle(SocPalette.label)
                                 }
                                 Spacer(minLength: 0)
@@ -646,14 +646,14 @@ struct UserProfileView: View {
     private func infoCard(_ p: PublicProfile) -> some View {
         section(title: nil, right: nil) {
             VStack(spacing: 0) {
-                infoRow(label: "Имя пользователя") {
+                infoRow(label: t("userProfile.usernameLabel", "Имя пользователя")) {
                     Text("@\(p.username)")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(SocPalette.link)
                 }
                 if !p.bio.isEmpty {
                     divider
-                    infoRow(label: "О себе") {
+                    infoRow(label: t("volunteer.bioLabel", "О себе")) {
                         Text(p.bio)
                             .font(.system(size: 16))
                             .foregroundStyle(SocPalette.value)
@@ -662,13 +662,13 @@ struct UserProfileView: View {
                 }
                 if !p.city.isEmpty {
                     divider
-                    infoRow(label: "Город") {
+                    infoRow(label: t("create.cityLabel", "Город")) {
                         Text(p.city).font(.system(size: 15)).foregroundStyle(SocPalette.value)
                     }
                 }
                 if let joined = p.dateJoined {
                     divider
-                    infoRow(label: "В сети с") {
+                    infoRow(label: t("userProfile.joinedSince", "В сети с")) {
                         Text(joined.socJoined).font(.system(size: 15)).foregroundStyle(SocPalette.value)
                     }
                 }
@@ -715,7 +715,9 @@ struct UserProfileView: View {
 /// Tier banner spec (CEO / Developer / Verified). Premium intentionally
 /// has no banner — it shows only the gold tick next to the name.
 private struct TierBannerSpec {
+    let titleKey: String
     let title: String
+    let subtitleKey: String
     let subtitle: String
     let emoji: String
     let colors: [Color]
@@ -723,13 +725,16 @@ private struct TierBannerSpec {
     static func spec(for tier: VerifiedTier) -> TierBannerSpec? {
         switch tier {
         case .ceo:
-            return .init(title: "Основатель", subtitle: "Команда Zoojoy", emoji: "👑",
+            return .init(titleKey: "userProfile.tierCeoTitle", title: "Основатель",
+                         subtitleKey: "userProfile.tierTeam", subtitle: "Команда Zoojoy", emoji: "👑",
                          colors: [Color(red: 1, green: 0.84, blue: 0), Color(red: 0.85, green: 0.46, blue: 0.04)])
         case .developer:
-            return .init(title: "Разработчик", subtitle: "Команда Zoojoy", emoji: "💻",
+            return .init(titleKey: "userProfile.tierDeveloperTitle", title: "Разработчик",
+                         subtitleKey: "userProfile.tierTeam", subtitle: "Команда Zoojoy", emoji: "💻",
                          colors: [Color(red: 0.06, green: 0.72, blue: 0.51), Color(red: 0.02, green: 0.59, blue: 0.41)])
         case .verified:
-            return .init(title: "Проверенный аккаунт", subtitle: "Подтверждён Zoojoy", emoji: "✓",
+            return .init(titleKey: "publicProfile.verifiedSubtitle", title: "Проверенный аккаунт",
+                         subtitleKey: "userProfile.tierVerifiedSubtitle", subtitle: "Подтверждён Zoojoy", emoji: "✓",
                          colors: [Color(red: 0.13, green: 0.62, blue: 0.85), Color(red: 0.12, green: 0.5, blue: 0.67)])
         default:
             return nil
