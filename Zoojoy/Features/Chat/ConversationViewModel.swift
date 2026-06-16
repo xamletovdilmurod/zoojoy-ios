@@ -889,15 +889,18 @@ final class ConversationViewModel: ObservableObject {
     ///   (the same one the chat list shows) is forwarded instead so the
     ///   forward is never silently empty.
     func forward(message: Message, toConversationId targetId: Int) {
-        let body: String
-        let trimmedText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch message.kind {
-        case .text:
-            body = trimmedText
-        case .image, .video, .file, .voice, .circle, .location, .sticker, .system, .adoption:
-            body = trimmedText.isEmpty ? message.previewText : trimmedText
+        // Real server-side forward: the backend copies the source message's
+        // text AND media (circle video, image, voice, file, location) into
+        // the target by file reference, so a circle forwards as a circle —
+        // not as the «🎥 Кружок» placeholder text. Needs a server id; an
+        // optimistic/not-yet-sent bubble has none, so fall back to text.
+        if message.id > 0 {
+            Task { _ = try? await ChatAPI.forwardMessage(targetId, sourceMessageId: message.id) }
+            return
         }
-        let payload = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload = (trimmedText.isEmpty ? message.previewText : trimmedText)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !payload.isEmpty else { return }
         Task { _ = try? await ChatAPI.sendMessage(targetId, text: payload) }
     }

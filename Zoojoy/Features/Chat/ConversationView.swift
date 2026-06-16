@@ -363,6 +363,8 @@ struct ConversationView: View {
             onEdit: { model.beginEdit(msg) },
             onDelete: { deleteCandidate = msg },
             onRetry: { model.retry(msg) },
+            isPinned: model.isMessagePinned(msg),
+            onTogglePin: { model.isMessagePinned(msg) ? model.unpin(msg) : model.pin(msg) },
             onStopLive: model.liveLocationMessageId == msg.id ? { model.stopLiveLocation() } : nil
         )
         .background {

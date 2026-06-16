@@ -22,6 +22,10 @@ struct MessageBubble: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onRetry: () -> Void
+    /// True when this message is pinned for the chat — flips the menu item
+    /// between "Pin" and "Unpin".
+    var isPinned: Bool = false
+    var onTogglePin: () -> Void = {}
     /// Stop broadcasting this live-location message (shown only on my own
     /// in-flight live share). Nil for everything else.
     var onStopLive: (() -> Void)? = nil
@@ -479,6 +483,13 @@ struct MessageBubble: View {
         .controlGroupStyle(.compactMenu)
         Button { onReply() } label: { Label(t("common.reply", "Ответить"), systemImage: "arrowshape.turn.up.left") }
         Button { onForward() } label: { Label(t("chat.forward", "Переслать"), systemImage: "arrowshape.turn.up.right") }
+        if message.id > 0 {
+            Button { onTogglePin() } label: {
+                isPinned
+                    ? Label(t("chat.unpin", "Открепить"), systemImage: "pin.slash")
+                    : Label(t("chat.pin", "Закрепить"), systemImage: "pin")
+            }
+        }
         if !message.text.isEmpty {
             Button {
                 UIPasteboard.general.string = message.text

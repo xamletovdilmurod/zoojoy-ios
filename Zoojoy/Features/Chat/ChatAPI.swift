@@ -75,6 +75,18 @@ enum ChatAPI {
                               body: SendTextBody(text: text, replyTo: replyTo))
     }
 
+    private struct ForwardBody: Encodable { let forwardFrom: Int }
+
+    /// `POST /chat/conversations/{id}/messages/` with `forward_from` —
+    /// copies an existing message (text + media by reference, no re-upload)
+    /// into the target conversation. The server returns the new message so
+    /// a circle video forwards as a circle, an image as an image, etc.
+    static func forwardMessage(_ targetConversationId: Int, sourceMessageId: Int) async throws -> Message {
+        try await api.request("chat/conversations/\(targetConversationId)/messages/",
+                              method: .post,
+                              body: ForwardBody(forwardFrom: sourceMessageId))
+    }
+
     // MARK: - Send (media via multipart)
 
     /// `POST /chat/conversations/{id}/messages/` with an `image` part.
