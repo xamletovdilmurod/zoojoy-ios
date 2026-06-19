@@ -271,6 +271,7 @@ struct Message: Codable, Identifiable, Equatable {
     var voiceUrl: String? = nil
     var voiceDuration: Int? = nil
     var circleVideoUrl: String? = nil
+    var circlePosterUrl: String? = nil
     var circleDuration: Int? = nil
     var isGif: Bool? = nil
     var sticker: Sticker? = nil
@@ -332,7 +333,7 @@ struct Message: Codable, Identifiable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, sender, text, imageUrl, imageUploadUrl, attachmentUrl,
              attachmentName, attachmentSize, voiceUrl, voiceDuration,
-             circleVideoUrl, circleDuration, isGif, sticker, taggedSticker,
+             circleVideoUrl, circlePosterUrl, circleDuration, isGif, sticker, taggedSticker,
              mediaGroupId, locationLat, locationLon, locationLabel,
              locationLiveUntil, locationUpdatedAt, adoptionAgreement,
              adoptionRequest, reactions, replyTo, isSystem, isRead,
@@ -356,6 +357,7 @@ struct Message: Codable, Identifiable, Equatable {
         voiceUrl         = ChatDecode.string(c, .voiceUrl)
         voiceDuration    = ChatDecode.int(c, .voiceDuration)
         circleVideoUrl   = ChatDecode.string(c, .circleVideoUrl)
+        circlePosterUrl  = ChatDecode.string(c, .circlePosterUrl)
         circleDuration   = ChatDecode.int(c, .circleDuration)
         isGif            = ChatDecode.bool(c, .isGif)
         sticker          = try? c.decodeIfPresent(Sticker.self, forKey: .sticker)
@@ -428,6 +430,7 @@ extension Message {
     var displayImageURL: URL? { displayImageURLString.flatMap(URL.init(string:)) }
     var voiceURL: URL? { voiceUrl.flatMap(URL.init(string:)) }
     var circleVideoURL: URL? { circleVideoUrl.flatMap(URL.init(string:)) }
+    var circlePosterURL: URL? { circlePosterUrl.flatMap(URL.init(string:)) }
     var attachmentURL: URL? { attachmentUrl.flatMap(URL.init(string:)) }
 
     var isEdited: Bool { editedAt != nil }

@@ -196,6 +196,7 @@ struct MessageBubble: View {
                               duration: message.circleDuration ?? 0,
                               mine: mine,
                               localURL: message.localMediaURL,
+                              posterURL: message.circlePosterURL,
                               senderName: message.sender?.name,
                               sentAt: message.createdAt,
                               uploading: isUploading,

@@ -152,6 +152,11 @@ struct CircleVideoBubble: View {
     let duration: Int
     var mine: Bool = false
     var localURL: URL? = nil
+    /// Server-generated still (frame 0) shown at rest so we DON'T pull the
+    /// whole multi-MB clip just to open the chat — the full video downloads
+    /// only on tap (Telegram-style). This is the fix for the bandwidth flood
+    /// that was queuing sends behind dozens of circle downloads.
+    var posterURL: URL? = nil
     var senderName: String? = nil
     var sentAt: Date? = nil
     /// My own circle is uploading — overlay the send-side filling ring on
@@ -159,7 +164,7 @@ struct CircleVideoBubble: View {
     var uploading: Bool = false
     var uploadProgress: Double = 0
 
-    @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: true)
+    @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: false)
     /// The still first-frame of the LOCAL clip, painted at rest INSTEAD of a
     /// paused `AVPlayerLayer` (which draws nothing until its item is ready and
     /// would settle into a black/blank round on re-mount). A live player is
@@ -224,6 +229,15 @@ struct CircleVideoBubble: View {
         // player is built at rest; tap blooms the expanded player which makes
         // its own. Never points at the remote URL.
         .task(id: download.localURL) { await loadPoster(download.localURL ?? localURL) }
+        // Resting poster from the server (KB) when we have no local clip yet,
+        // so the round shows a still without downloading the whole video. The
+        // local-clip poster above always wins once present.
+        .task(id: posterURL) {
+            guard poster == nil, let p = posterURL,
+                  let (data, _) = try? await URLSession.shared.data(from: p),
+                  let img = UIImage(data: data) else { return }
+            if poster == nil { poster = img }
+        }
         // Watch the download phase: a started fetch that drops back to
         // `.initial` is a failure/cancel — spend one silent retry, then show
         // the retry arrow rather than a dead black round.
