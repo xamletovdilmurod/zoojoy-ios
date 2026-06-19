@@ -228,7 +228,16 @@ struct ChannelView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.channel == nil {
+            if let channel = model.channel {
+                feed(channel: channel)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                // Initial + loading state. This MUST always render content: an
+                // empty conditional body never "appears", which suppressed the
+                // `.task` below from ever firing — so the feed sat permanently
+                // blank and never even requested the channel. The skeleton
+                // gives the view content so `.task` runs and loads the feed.
                 ScrollView {
                     VStack(spacing: 12) {
                         ForEach(0..<3, id: \.self) { _ in ChannelPostSkeleton() }
@@ -237,10 +246,6 @@ struct ChannelView: View {
                     .padding(.vertical, 8)
                     .shimmering()
                 }
-            } else if let error = model.error, model.channel == nil {
-                LoadFailureView(message: error) { Task { await model.load() } }
-            } else if let channel = model.channel {
-                feed(channel: channel)
             }
         }
         .navigationTitle(model.channel?.title ?? t("channels.fallbackTitle", "Канал"))
