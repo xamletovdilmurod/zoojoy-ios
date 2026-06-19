@@ -302,43 +302,43 @@ private struct StoryRingCell: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                ZStack {
-                    Circle()
-                        .fill(LinearGradient(colors: ringColors,
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 64, height: 64)
-                    Circle()
-                        .fill(Color(.systemBackground))
-                        .frame(width: seen ? 61 : 59, height: seen ? 61 : 59)
-                    StoryAvatar(url: bundle.author.avatarURL, initial: bundle.author.initial, size: 56)
-                        .opacity(seen ? 0.78 : 1)
+        VStack(spacing: 4) {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: ringColors,
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 64, height: 64)
+                Circle()
+                    .fill(Color(.systemBackground))
+                    .frame(width: seen ? 61 : 59, height: seen ? 61 : 59)
+                StoryAvatar(url: bundle.author.avatarURL, initial: bundle.author.initial, size: 56)
+                    .opacity(seen ? 0.78 : 1)
 
-                    // Multi-story dot cluster pinned to the bottom edge.
-                    if bundle.stories.count > 1 {
-                        StoryDotCluster(count: bundle.stories.count)
-                            .offset(y: 32)
-                    }
+                // Multi-story dot cluster pinned to the bottom edge.
+                if bundle.stories.count > 1 {
+                    StoryDotCluster(count: bundle.stories.count)
+                        .offset(y: 32)
                 }
-                .frame(width: 64, height: 64)
-                .scaleEffect(seen ? 1 : (pulse ? 1.03 : 1))
-                .animation(seen ? nil : .easeInOut(duration: 0.7).repeatForever(autoreverses: true),
-                           value: pulse)
+            }
+            .frame(width: 64, height: 64)
+            .scaleEffect(seen ? 1 : (pulse ? 1.03 : 1))
+            .animation(seen ? nil : .easeInOut(duration: 0.7).repeatForever(autoreverses: true),
+                       value: pulse)
 
-                Text(isMine ? t("stories.youLabel", "Вы") : bundle.author.name)
-                    .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(1)
-                    .frame(maxWidth: 60)
-            }
-            .frame(width: 64)
+            Text(isMine ? t("stories.youLabel", "Вы") : bundle.author.name)
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+                .frame(maxWidth: 60)
         }
-        .buttonStyle(.plain)
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.28).onEnded { _ in
-                if let onLongPress { onLongPress() } else { action() }
-            }
-        )
+        .frame(width: 64)
+        .contentShape(Rectangle())
+        // Tap and long-press are MUTUALLY EXCLUSIVE here. The old
+        // Button(action:) + simultaneousGesture(LongPress) double-fired on a
+        // held press (both `action` AND `onLongPress`), flipping `openSelection`
+        // twice → the viewer cover dismissed + re-presented, overlapping two
+        // chrome layers (doubled text). One tap gesture + one long-press fixes it.
+        .onTapGesture { action() }
+        .onLongPressGesture(minimumDuration: 0.28) { onLongPress?() ?? action() }
         .onAppear { if !seen { pulse = true } }
     }
 }
