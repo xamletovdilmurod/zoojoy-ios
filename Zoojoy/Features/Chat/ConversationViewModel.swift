@@ -302,10 +302,11 @@ final class ConversationViewModel: ObservableObject {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                // 800ms belt-and-suspenders poll behind the socket. Uses
-                // an incremental after_id fetch so it never re-pulls the
-                // whole thread and never collapses the visible window.
-                try? await Task.sleep(nanoseconds: 800_000_000)
+                // Belt-and-suspenders poll BEHIND the websocket (which now
+                // delivers messages in real time). 800ms was flooding the
+                // shared HTTP/2 connection and queuing sends behind it; 4s is
+                // plenty as a fallback and keeps the connection free for sends.
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
                 if Task.isCancelled { break }
                 await self?.pollNewMessages()
             }
