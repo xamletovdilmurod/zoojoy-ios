@@ -58,6 +58,34 @@ enum ChatAPI {
         return try await api.requestList(path, query: query)
     }
 
+    /// Older page: the up-to-100 messages strictly OLDER than `beforeId`,
+    /// returned oldest-first. Drives history scroll-up past the last 100 and
+    /// the context loaded after a calendar jump.
+    static func getMessagesBefore(_ conversationId: Int, beforeId: Int) async throws -> [Message] {
+        try await api.requestList("chat/conversations/\(conversationId)/messages/",
+                                  query: ["before_id": String(beforeId)])
+    }
+
+    struct JumpResult: Decodable { let targetId: Int?; let results: [Message] }
+
+    /// Jump to a date (YYYY-MM-DD): a window around the first message on/after
+    /// that date, plus `targetId` to scroll to + highlight.
+    static func jumpToDate(_ conversationId: Int, date: String) async throws -> JumpResult {
+        try await api.request("chat/conversations/\(conversationId)/jump/?date=\(date)")
+    }
+
+    struct CalendarActivity: Decodable {
+        let firstDate: String?
+        let lastDate: String?
+        let days: [String]
+    }
+
+    /// Calendar activity for one month (YYYY-MM): the days carrying messages
+    /// (dotted/tappable) plus the conversation's overall first/last dates.
+    static func getCalendar(_ conversationId: Int, month: String) async throws -> CalendarActivity {
+        try await api.request("chat/conversations/\(conversationId)/calendar/?month=\(month)")
+    }
+
     /// `GET /chat/saved/` — lazy-creates + returns the user's
     /// Saved-Messages conversation.
     static func openSavedMessages() async throws -> Conversation {

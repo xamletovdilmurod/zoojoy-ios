@@ -258,8 +258,10 @@ struct UserSearchView: View {
                 } else {
                     ForEach(list) { channel in
                         NavigationLink {
+                            // No zoom transition: the channel feed hides the
+                            // tab bar, and zoom + tab-bar-hide blanks the
+                            // destination on iOS 26. Plain push instead.
                             ChannelView(slug: channel.slug)
-                                .zoomTarget(id: channel.id, in: heroNS)
                         } label: {
                             ChannelSearchRow(channel: channel, heroID: channel.id, heroNS: heroNS)
                         }

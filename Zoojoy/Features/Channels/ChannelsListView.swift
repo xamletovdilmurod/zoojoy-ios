@@ -27,7 +27,6 @@ final class ChannelsListViewModel: ObservableObject {
 struct ChannelsListView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var model = ChannelsListViewModel()
-    @Namespace private var heroNS
 
     private var isStaff: Bool {
         if case let .signedIn(user) = auth.phase { return user.isStaff ?? false }
@@ -106,12 +105,16 @@ struct ChannelsListView: View {
                             Section {
                                 ForEach(model.channels) { channel in
                                     NavigationLink {
+                                        // No zoom transition here: the channel
+                                        // feed hides the tab bar, and a zoom
+                                        // transition + `.toolbar(.hidden, for:
+                                        // .tabBar)` together render a blank
+                                        // destination on iOS 26. A plain push
+                                        // renders the feed AND hides the bar.
                                         ChannelView(slug: channel.slug)
-                                            .zoomTarget(id: channel.id, in: heroNS)
                                     } label: {
                                         ChannelRow(channel: channel)
                                     }
-                                    .zoomSource(id: channel.id, in: heroNS)
                                 }
                             }
                         }

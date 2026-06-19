@@ -70,9 +70,21 @@ final class ConversationViewModel: ObservableObject {
     /// doesn't jump.
     @Published var anchorOnPrepend: Int?
 
-    /// Whether more (older) already-loaded rows exist above the window.
+    /// Whether the server likely holds messages OLDER than the oldest one we
+    /// hold. The backend caps a full fetch at the last 100, so a full load is
+    /// "maybe more older" iff it returned 100. Network older-paging
+    /// (`before_id`) then fills in the rest.
+    @Published private(set) var hasMoreOlderServer = true
+    @Published private(set) var loadingOlder = false
+    /// True after a calendar jump: the tail of `messages` is NOT the live
+    /// newest message, so the scroll-to-bottom button reloads the present
+    /// instead of just scrolling to the window's bottom.
+    @Published private(set) var jumpedAway = false
+
+    /// Whether more (older) rows exist — already in-hand above the window, or
+    /// still on the server.
     var hasMoreAbove: Bool {
-        renderableMessages.count > visibleWindow
+        renderableMessages.count > visibleWindow || hasMoreOlderServer
     }
 
     /// Non-deleted messages, oldest-first — the source for the day
@@ -81,18 +93,97 @@ final class ConversationViewModel: ObservableObject {
         messages.filter { $0.isDeleted != true }
     }
 
-    /// Reveal the previous (older) page from the in-hand list. Returns the
-    /// row key the view should keep pinned so the scroll position holds.
+    /// The smallest real (server) id we hold — the cursor for `before_id`.
+    private var oldestServerId: Int? {
+        messages.compactMap { $0.id > 0 ? $0.id : nil }.min()
+    }
+
+    /// Reveal the previous (older) page. First from the in-hand list (no
+    /// network, no jump); once that's exhausted, page older from the server.
     func revealOlderPage() {
-        guard hasMoreAbove else { return }
         let all = renderableMessages
-        let firstVisibleIdx = max(0, all.count - visibleWindow)
-        // Pin to the row currently at the top of the window.
-        anchorOnPrepend = all[safe: firstVisibleIdx]?.id
-        visibleWindow = min(all.count, visibleWindow + windowPage)
+        if all.count > visibleWindow {
+            let firstVisibleIdx = max(0, all.count - visibleWindow)
+            // Pin to the row currently at the top of the window.
+            anchorOnPrepend = all[safe: firstVisibleIdx]?.id
+            visibleWindow = min(all.count, visibleWindow + windowPage)
+        } else if hasMoreOlderServer {
+            Task { await loadOlderFromServer() }
+        }
     }
 
     func consumedPrependAnchor() { anchorOnPrepend = nil }
+
+    /// Fetch the page of messages older than the oldest we hold and prepend
+    /// it, keeping the scroll pinned to the current top row (Telegram-style
+    /// position preservation). Stops when the server returns a short/empty
+    /// page.
+    func loadOlderFromServer() async {
+        guard !loadingOlder, hasMoreOlderServer, let oldest = oldestServerId else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        guard let older = try? await ChatAPI.getMessagesBefore(conversationId, beforeId: oldest) else { return }
+        if older.isEmpty { hasMoreOlderServer = false; return }
+        // Pin the scroll to the row currently at the window's top.
+        let all = renderableMessages
+        let firstVisibleIdx = max(0, all.count - visibleWindow)
+        let pin = all[safe: firstVisibleIdx]?.id
+
+        let existingIds = Set(messages.compactMap { $0.id > 0 ? $0.id : nil })
+        var arr = messages
+        var added = 0
+        for var m in older where !existingIds.contains(m.id) {
+            m.sendState = .sent
+            if let cid = m.clientId { clientIdByServerId[m.id] = cid }
+            arr.append(m)
+            added += 1
+        }
+        if older.count < 100 { hasMoreOlderServer = false }
+        guard added > 0 else { return }
+        arr.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        messages = arr
+        visibleWindow = min(renderableMessages.count, visibleWindow + added)
+        anchorOnPrepend = pin
+        persistMessagesCache()
+    }
+
+    /// Jump to a date (Telegram calendar): replace the thread with a window
+    /// around the first message on/after `dateString`, scroll to + flash the
+    /// target. The thread is now mid-history (`jumpedAway`), so older paging
+    /// works upward and the scroll-to-bottom button returns to the present.
+    func jump(toDate dateString: String) async {
+        guard let result = try? await ChatAPI.jumpToDate(conversationId, date: dateString),
+              let target = result.targetId else { return }
+        var window = result.results
+        for i in window.indices {
+            window[i].sendState = .sent
+            if let cid = window[i].clientId { clientIdByServerId[window[i].id] = cid }
+        }
+        window.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        var seen = Set<String>()
+        let deduped = window.filter { seen.insert($0.stableKey).inserted }
+        // Enter the jumped-away state BEFORE replacing the thread, so the
+        // messages-didSet recompute renders the whole window (no suffix trim)
+        // and the count-change auto-scroll is suppressed — only the explicit
+        // requestScroll(to:) below drives the landing position.
+        jumpedAway = true
+        scrolledUp = true
+        hasMoreOlderServer = true
+        messages = deduped
+        visibleWindow = max(40, renderableMessages.count)   // render the whole window
+        // Let the freshly-replaced window lay out before asking the list to
+        // scroll to the target row, so the scroll lands reliably.
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        requestScroll(to: target)
+    }
+
+    /// Return to the live present after a jump: reload the latest page and
+    /// drop the jumped-away state. The view then scrolls to the bottom.
+    func reloadLatest() async {
+        jumpedAway = false
+        await loadMessages()
+        visibleWindow = 40
+    }
 
     // MARK: - In-chat search
 
@@ -280,6 +371,10 @@ final class ConversationViewModel: ObservableObject {
         do {
             let fresh = try await ChatAPI.getMessages(conversationId, cacheKey: messagesCacheKey)
             merge(serverMessages: fresh)
+            // The backend caps a full load at the last 100, so a full page
+            // means older history likely exists (network `before_id` paging
+            // fills it in); a short page means we hold the whole thread.
+            hasMoreOlderServer = fresh.count >= 100
         } catch {
             if messages.isEmpty {
                 self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription
@@ -291,6 +386,11 @@ final class ConversationViewModel: ObservableObject {
     /// Incremental fetch: pull only messages newer than the highest id we
     /// hold (or fall back to a full reload when the thread is still cold).
     private func pollNewMessages() async {
+        // While browsing history after a calendar jump the tail of `messages`
+        // is NOT the live newest, so an after_id poll would glue the present
+        // onto a mid-history window (a confusing gap). The present is
+        // re-fetched wholesale by reloadLatest() when the user returns.
+        guard !jumpedAway else { return }
         let after = lastSeenServerId
         guard after > 0 else { await loadMessages(); return }
         guard let fresh = try? await ChatAPI.getMessages(conversationId, afterId: after),
@@ -361,6 +461,11 @@ final class ConversationViewModel: ObservableObject {
             persistMessagesCache()
             return
         }
+        // A brand-new live message while jumped away to history would append
+        // below the window with a gap (and could trim the target). Drop it —
+        // the live present is re-fetched on return-to-present. (Optimistic
+        // twins still collapse via the clientId branch above.)
+        if jumpedAway { return }
         insertSorted(incoming)
         persistMessagesCache()
     }
@@ -468,6 +573,9 @@ final class ConversationViewModel: ObservableObject {
     /// fix. Pending (id<=0) rows live in PendingOutbox and are restored
     /// separately, so they're excluded here to avoid a double-insert.
     private func persistMessagesCache() {
+        // Never persist a mid-history jump window as the cold-start snapshot —
+        // it lacks the live tail and would paint stale on next open.
+        guard !jumpedAway else { return }
         let confirmed = messages.filter { $0.id > 0 && $0.isDeleted != true }
         guard let data = try? Self.messageCacheEncoder.encode(confirmed) else { return }
         ResponseCache.shared.store(data, for: messagesCacheKey)
@@ -1507,7 +1615,9 @@ extension ConversationViewModel {
         // Only the most recent `visibleWindow` rows render; scrolling to
         // the top reveals the previous page (see `revealOlderPage`).
         let all = messages.filter { $0.isDeleted != true }
-        let visible = all.count > visibleWindow ? Array(all.suffix(visibleWindow)) : all
+        // While jumped away, render the WHOLE in-hand window so an appended
+        // row can never trim the jump target off the top via suffix().
+        let visible = (jumpedAway || all.count <= visibleWindow) ? all : Array(all.suffix(visibleWindow))
         let cal = Calendar.current
         var sections: [DaySection] = []
         var bucket: [Message] = []

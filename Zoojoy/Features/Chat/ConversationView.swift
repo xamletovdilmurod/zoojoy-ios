@@ -31,6 +31,8 @@ struct ConversationView: View {
     /// When true the location picker opens primed for a LIVE share.
     @State private var locationPickerLive = false
     @State private var showContactPicker = false
+    /// Telegram-style "jump to date" calendar sheet.
+    @State private var showCalendar = false
     /// Live height of the scrolling viewport — used to decide when the
     /// newest message has scrolled off the bottom (drives the scroll-to-
     /// bottom button + the "don't yank me back" auto-scroll guard).
@@ -78,8 +80,13 @@ struct ConversationView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if model.conversation?.isSavedMessages != true {
-                    Menu {
+                Menu {
+                    Button {
+                        showCalendar = true
+                    } label: {
+                        Label(t("chat.jumpToDate", "Календарь"), systemImage: "calendar")
+                    }
+                    if model.conversation?.isSavedMessages != true {
                         Button {
                             model.toggleForwarding()
                         } label: {
@@ -90,10 +97,10 @@ struct ConversationView: View {
                                     ? "lock.open"
                                     : "lock")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .foregroundStyle(Color.primary)
                     }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.primary)
                 }
             }
         }
@@ -176,6 +183,12 @@ struct ConversationView: View {
         }
         .navigationDestination(item: $profileLink) { link in
             UserProfileView(username: link.username)
+        }
+        // «Календарь» — Telegram-style jump-to-date over the full history.
+        .sheet(isPresented: $showCalendar) {
+            ChatCalendarView(conversationId: model.conversationId) { date in
+                Task { await model.jump(toDate: date) }
+            }
         }
     }
 
@@ -320,7 +333,10 @@ struct ConversationView: View {
             .overlay(alignment: .bottomTrailing) { scrollToBottomButton(proxy) }
             .overlay(alignment: .top) { forwardToast }
             .onChange(of: model.messages.count) { _, _ in
-                guard !model.scrolledUp else { return }
+                // Don't yank to the bottom when the user has scrolled up or is
+                // browsing history after a calendar jump — the jump owns the
+                // scroll position via its explicit requestScroll(to:).
+                guard !model.scrolledUp, !model.jumpedAway else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
             }
             .onChange(of: model.loading) { _, isLoading in
@@ -551,10 +567,20 @@ struct ConversationView: View {
 
     @ViewBuilder
     private func scrollToBottomButton(_ proxy: ScrollViewProxy) -> some View {
-        if model.scrolledUp {
+        if model.scrolledUp || model.jumpedAway {
             Button {
-                model.scrolledUp = false
-                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                if model.jumpedAway {
+                    // We're mid-history after a calendar jump — return to the
+                    // live present, then settle at the bottom.
+                    Task {
+                        await model.reloadLatest()
+                        model.scrolledUp = false
+                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                    }
+                } else {
+                    model.scrolledUp = false
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                }
             } label: {
                 ZStack(alignment: .top) {
                     Image(systemName: "chevron.down")
