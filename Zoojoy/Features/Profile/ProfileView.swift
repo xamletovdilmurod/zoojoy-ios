@@ -54,6 +54,13 @@ struct ProfileView: View {
     @EnvironmentObject private var realtime: RealtimeStore
     @StateObject private var store = ProfileStore()
     @State private var showLogoutConfirm = false
+    /// Live scroll offset (0 at rest, negative scrolling up) — drives the
+    /// collapsing avatar+name into the nav bar.
+    @State private var scrollY: CGFloat = 0
+
+    /// Once the big hero avatar has scrolled away, a compact avatar+name
+    /// glides into the nav-bar title.
+    private var headerCollapsed: Bool { scrollY < -120 }
 
     private var me: MeDetail? { store.me }
     private var isStaff: Bool { me?.isStaff == true || me?.isSuperuser == true }
@@ -72,6 +79,7 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                ScrollOffsetReporter(space: "profileScroll")
                 if store.loading && me == nil {
                     ProfileSkeleton()
                 } else if let error = store.error, me == nil {
@@ -82,9 +90,12 @@ struct ProfileView: View {
                 }
             }
             .background(Color(.systemGroupedBackground))
+            .coordinateSpace(name: "profileScroll")
+            .onScrollOffsetChange { scrollY = $0 }
             .navigationTitle(t("tabs.profile", "Профиль"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { collapsedTitle }
                 if let code = me?.referralCode, !code.isEmpty,
                    let url = Self.referralURL(code: code) {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -162,6 +173,27 @@ struct ProfileView: View {
                 .offset(y: 36)
         }
         .padding(.bottom, 36)
+    }
+
+    /// Compact avatar + name that glides into the nav-bar title once the big
+    /// hero scrolls away. Lives in the toolbar's `principal` slot; invisible
+    /// (and inert) until collapsed, so at rest the hero owns the identity.
+    private var collapsedTitle: some View {
+        HStack(spacing: 8) {
+            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 30, corner: 9)
+            Text(me?.displayName ?? me?.name ?? t("tabs.profile", "Профиль"))
+                .font(.headline)
+                .lineLimit(1)
+            if me?.isVerified == true {
+                Image(systemName: "checkmark.seal.fill").foregroundStyle(.blue).font(.caption)
+            }
+        }
+        .opacity(headerCollapsed ? 1 : 0)
+        .offset(y: headerCollapsed ? 0 : 8)
+        .scaleEffect(headerCollapsed ? 1 : 0.85, anchor: .center)
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: headerCollapsed)
+        .allowsHitTesting(false)
+        .accessibilityHidden(!headerCollapsed)
     }
 
     private var identity: some View {
