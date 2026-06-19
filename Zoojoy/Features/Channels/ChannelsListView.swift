@@ -122,6 +122,7 @@ struct ChannelsListView: View {
             }
             .navigationTitle(t("home.channelsTitle", "Каналы"))
             .task { if model.channels.isEmpty { await model.load() } }
+            .sectionNavStack()
     }
 }
 

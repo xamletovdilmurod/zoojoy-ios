@@ -62,18 +62,17 @@ struct ArticlesView: View {
     @Namespace private var heroNS
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                chips
-                content
-            }
-            .navigationTitle(t("articles.title", "Гайды"))
-            .navigationBarTitleDisplayMode(.large)
-            .navigationDestination(for: String.self) { slug in
-                ArticleView(slug: slug)
-                    .zoomTarget(id: slug, in: heroNS)
-            }
+        VStack(spacing: 0) {
+            chips
+            content
         }
+        .navigationTitle(t("articles.title", "Гайды"))
+        .navigationBarTitleDisplayMode(.large)
+        .navigationDestination(for: String.self) { slug in
+            ArticleView(slug: slug)
+                .zoomTarget(id: slug, in: heroNS)
+        }
+        .sectionNavStack()
         .task { if model.items.isEmpty { await model.load() } }
     }
 

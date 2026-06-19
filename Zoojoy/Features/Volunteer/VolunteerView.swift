@@ -55,37 +55,36 @@ struct VolunteerView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack(alignment: .bottomTrailing) {
-                ScrollView {
-                    VStack(spacing: 14) {
-                        hero
-                        kindChips
-                        content
-                    }
-                    .padding(.bottom, 100)
+        ZStack(alignment: .bottomTrailing) {
+            ScrollView {
+                VStack(spacing: 14) {
+                    hero
+                    kindChips
+                    content
                 }
-                .refreshable { await model.load() }
-
-                if canPost {
-                    NavigationLink {
-                        NewMissionView()
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 56, height: 56)
-                            .background(volCoral, in: Circle())
-                            .shadow(color: volCoral.opacity(0.45), radius: 14, y: 6)
-                    }
-                    .padding(.trailing, 18)
-                    .padding(.bottom, 24)
-                }
+                .padding(.bottom, 100)
             }
-            .navigationTitle(t("tabs.volunteer", "Помочь"))
-            .navigationBarTitleDisplayMode(.inline)
+            .refreshable { await model.load() }
+
+            if canPost {
+                NavigationLink {
+                    NewMissionView()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 56, height: 56)
+                        .background(volCoral, in: Circle())
+                        .shadow(color: volCoral.opacity(0.45), radius: 14, y: 6)
+                }
+                .padding(.trailing, 18)
+                .padding(.bottom, 24)
+            }
         }
+        .navigationTitle(t("tabs.volunteer", "Помочь"))
+        .navigationBarTitleDisplayMode(.inline)
         .task { if model.missions.isEmpty { await model.load() } }
+        .sectionNavStack()
     }
 
     // MARK: Hero

@@ -35,44 +35,43 @@ struct LostAnimalsView: View {
     @Namespace private var heroNS
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.reports.isEmpty && model.loading {
-                    ScrollView { SkeletonList(count: 6, style: .card) }
-                } else if let error = model.error, model.reports.isEmpty {
-                    LoadFailureView(message: error) { Task { await model.load() } }
-                } else if model.reports.isEmpty {
-                    ContentUnavailableView(t("lostPets.emptyAll", "Сейчас нет активных сообщений о пропаже"),
-                                           systemImage: "magnifyingglass")
-                } else {
-                    List(model.reports) { report in
-                        NavigationLink {
-                            AnimalDetailView(slug: report.animal.slug)
-                                .zoomTarget(id: report.animal.id, in: heroNS)
-                        } label: {
-                            LostRow(report: report)
-                        }
-                        .zoomSource(id: report.animal.id, in: heroNS)
-                    }
-                    .listStyle(.plain)
-                    .refreshable { await model.load() }
-                }
-            }
-            .navigationTitle(t("home.shortLostPets", "Потеряшки"))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button(t("lostPets.cityAll", "Все города")) { model.city = nil; Task { await model.load() } }
-                        ForEach(model.cities, id: \.self) { c in
-                            Button(c) { model.city = c; Task { await model.load() } }
-                        }
+        Group {
+            if model.reports.isEmpty && model.loading {
+                ScrollView { SkeletonList(count: 6, style: .card) }
+            } else if let error = model.error, model.reports.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if model.reports.isEmpty {
+                ContentUnavailableView(t("lostPets.emptyAll", "Сейчас нет активных сообщений о пропаже"),
+                                       systemImage: "magnifyingglass")
+            } else {
+                List(model.reports) { report in
+                    NavigationLink {
+                        AnimalDetailView(slug: report.animal.slug)
+                            .zoomTarget(id: report.animal.id, in: heroNS)
                     } label: {
-                        Label(model.city ?? t("lostPets.cityAll", "Все города"), systemImage: "mappin.and.ellipse")
+                        LostRow(report: report)
                     }
+                    .zoomSource(id: report.animal.id, in: heroNS)
+                }
+                .listStyle(.plain)
+                .refreshable { await model.load() }
+            }
+        }
+        .navigationTitle(t("home.shortLostPets", "Потеряшки"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button(t("lostPets.cityAll", "Все города")) { model.city = nil; Task { await model.load() } }
+                    ForEach(model.cities, id: \.self) { c in
+                        Button(c) { model.city = c; Task { await model.load() } }
+                    }
+                } label: {
+                    Label(model.city ?? t("lostPets.cityAll", "Все города"), systemImage: "mappin.and.ellipse")
                 }
             }
         }
         .task { if model.reports.isEmpty { await model.load() } }
+        .sectionNavStack()
     }
 }
 

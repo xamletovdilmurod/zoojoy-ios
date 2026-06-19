@@ -96,36 +96,35 @@ struct ContactsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                searchAndAdd
-                content
-            }
-            .navigationTitle(t("contacts.title", "Контакты"))
-            .navigationBarTitleDisplayMode(.large)
-            .dismissKeyboardOnTap()
-            .inAppBrowser(url: $helpURL)
-            .sheet(isPresented: $showUserSearch, onDismiss: {
-                Task { await model.load() }
-            }) {
-                UserSearchView()
-            }
-            .navigationDestination(item: Binding(
-                get: { model.openedConversationId },
-                set: { model.openedConversationId = $0 }
-            )) { conversationId in
-                ConversationView(conversationId: conversationId)
-            }
-            .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
-                get: { model.actionError != nil },
-                set: { if !$0 { model.actionError = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(model.actionError ?? "")
-            }
-            .task { if me != nil, model.contacts.isEmpty { await model.load() } }
+        VStack(spacing: 0) {
+            searchAndAdd
+            content
         }
+        .navigationTitle(t("contacts.title", "Контакты"))
+        .navigationBarTitleDisplayMode(.large)
+        .dismissKeyboardOnTap()
+        .inAppBrowser(url: $helpURL)
+        .sheet(isPresented: $showUserSearch, onDismiss: {
+            Task { await model.load() }
+        }) {
+            UserSearchView()
+        }
+        .navigationDestination(item: Binding(
+            get: { model.openedConversationId },
+            set: { model.openedConversationId = $0 }
+        )) { conversationId in
+            ConversationView(conversationId: conversationId)
+        }
+        .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
+            get: { model.actionError != nil },
+            set: { if !$0 { model.actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.actionError ?? "")
+        }
+        .task { if me != nil, model.contacts.isEmpty { await model.load() } }
+        .sectionNavStack()
     }
 
     private var searchAndAdd: some View {

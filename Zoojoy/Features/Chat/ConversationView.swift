@@ -391,17 +391,8 @@ struct ConversationView: View {
 
     private let bottomAnchor = "chat-bottom-anchor"
 
-    private var emptyState: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 38))
-                .foregroundStyle(Color(red: 1, green: 0.72, blue: 0.6))
-            Text(t("chat.writeFirst", "Напиши первое сообщение")).font(.headline)
-            Text(t("chat.beKind", "Будь вежлив — это первое впечатление"))
-                .font(.subheadline).foregroundStyle(.secondary)
-        }
-        .padding(.top, 60)
-    }
+    /// Empty chat shows nothing (Telegram-style) — no placeholder copy.
+    private var emptyState: some View { EmptyView() }
 
     // MARK: - Pinned-message banner
 

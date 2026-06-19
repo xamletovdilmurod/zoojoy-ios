@@ -359,8 +359,11 @@ struct Message: Codable, Identifiable, Equatable {
         createdAt        = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
         // Server now echoes the client-minted id (set on send), so the live
         // socket / HTTP echo collapses onto its optimistic twin instead of
-        // appending a duplicate bubble.
-        clientId         = ChatDecode.string(c, .clientId)
+        // appending a duplicate bubble. CRITICAL: the backend column defaults
+        // to "" so existing messages serialize client_id="" — treat empty as
+        // nil, otherwise every old message shares stableKey "" and the merge
+        // de-dupe + ForEach .id collapse the whole thread to a single row.
+        clientId         = ChatDecode.string(c, .clientId).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -411,7 +414,10 @@ extension Message {
 
     /// A stable identity for de-dupe + SwiftUI: a real (positive) server
     /// id once confirmed, else the optimistic client id.
-    var stableKey: String { clientId ?? "srv-\(id)" }
+    var stableKey: String {
+        if let c = clientId, !c.isEmpty { return c }
+        return "srv-\(id)"
+    }
 
     /// Short preview for the conversation list / reply quote.
     @MainActor var previewText: String {

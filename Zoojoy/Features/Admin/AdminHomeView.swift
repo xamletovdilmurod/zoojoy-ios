@@ -45,20 +45,19 @@ struct AdminHomeView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if isStaff {
-                    panel
-                } else {
-                    AdmEmpty(
-                        title: t("admin.home.noAccessTitle", "Доступ только для модераторов"),
-                        systemImage: "lock.fill",
-                        subtitle: t("admin.home.noAccessSubtitle", "Этот раздел доступен только сотрудникам.")
-                    )
-                }
+        Group {
+            if isStaff {
+                panel
+            } else {
+                AdmEmpty(
+                    title: t("admin.home.noAccessTitle", "Доступ только для модераторов"),
+                    systemImage: "lock.fill",
+                    subtitle: t("admin.home.noAccessSubtitle", "Этот раздел доступен только сотрудникам.")
+                )
             }
-            .navigationTitle(t("admin.home.title", "Админ-панель"))
         }
+        .navigationTitle(t("admin.home.title", "Админ-панель"))
+        .sectionNavStack()
         .task {
             guard isStaff else { return }
             await model.load()

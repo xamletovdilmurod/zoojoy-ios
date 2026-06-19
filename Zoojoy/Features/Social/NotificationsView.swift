@@ -59,43 +59,41 @@ struct NotificationsView: View {
     @State private var openProfile = false
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.loading && model.page.results.isEmpty {
-                    ScrollView {
-                        SkeletonList(count: 6, style: .row)
-                            .padding(.top, 8)
-                    }
-                } else if let error = model.error, model.page.results.isEmpty {
-                    LoadFailureView(message: error) { Task { await model.load() } }
-                } else if model.page.results.isEmpty {
-                    emptyState
-                } else {
-                    List(model.page.results) { item in
-                        rowLink(for: item)
-                            .listRowInsets(.init(top: 6, leading: 12, bottom: 6, trailing: 12))
-                    }
-                    .listStyle(.plain)
-                    .refreshable { await model.load() }
+        Group {
+            if model.loading && model.page.results.isEmpty {
+                ScrollView {
+                    SkeletonList(count: 6, style: .row)
+                        .padding(.top, 8)
+                }
+            } else if let error = model.error, model.page.results.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else if model.page.results.isEmpty {
+                emptyState
+            } else {
+                List(model.page.results) { item in
+                    rowLink(for: item)
+                        .listRowInsets(.init(top: 6, leading: 12, bottom: 6, trailing: 12))
+                }
+                .listStyle(.plain)
+                .refreshable { await model.load() }
+            }
+        }
+        .navigationTitle(t("notifications.title", "Уведомления"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(t("notifications.title", "Уведомления")).font(.headline)
+                    Text("\(t("notifications.totalLabel", "Всего:")) \(model.page.total)")
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle(t("notifications.title", "Уведомления"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(t("notifications.title", "Уведомления")).font(.headline)
-                        Text("\(t("notifications.totalLabel", "Всего:")) \(model.page.total)")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .navigationDestination(item: $openConversationId) { id in
-                ConversationView(conversationId: id)
-            }
-            .navigationDestination(isPresented: $openProfile) {
-                ProfileView()
-            }
+        }
+        .navigationDestination(item: $openConversationId) { id in
+            ConversationView(conversationId: id)
+        }
+        .navigationDestination(isPresented: $openProfile) {
+            ProfileView()
         }
         .task { if model.page.results.isEmpty { await model.load() } }
         .task {
@@ -116,6 +114,7 @@ struct NotificationsView: View {
             let body = peeked?.body ?? ""
             Text(body.isEmpty ? "—" : body)
         }
+        .sectionNavStack()
     }
 
     @ViewBuilder

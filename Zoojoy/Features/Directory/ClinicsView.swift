@@ -34,15 +34,14 @@ struct ClinicsView: View {
     @StateObject private var model = ClinicsViewModel()
 
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(t("clinics.title", "24/7 клиники"))
-                .navigationBarTitleDisplayMode(.large)
-                .navigationDestination(for: String.self) { slug in
-                    DirectoryEntryView(slug: slug)
-                }
-        }
-        .task { if model.clinics.isEmpty { await model.load() } }
+        content
+            .navigationTitle(t("clinics.title", "24/7 клиники"))
+            .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: String.self) { slug in
+                DirectoryEntryView(slug: slug)
+            }
+            .task { if model.clinics.isEmpty { await model.load() } }
+            .sectionNavStack()
     }
 
     @ViewBuilder private var content: some View {

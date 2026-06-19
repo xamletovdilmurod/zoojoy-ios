@@ -30,15 +30,14 @@ struct DirectoryView: View {
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(t("home.directoryTitle", "Справочник"))
-                .navigationBarTitleDisplayMode(.large)
-                .navigationDestination(for: String.self) { category in
-                    DirectoryCategoryView(category: category)
-                }
-        }
-        .task { if model.categories.isEmpty { await model.load() } }
+        content
+            .navigationTitle(t("home.directoryTitle", "Справочник"))
+            .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: String.self) { category in
+                DirectoryCategoryView(category: category)
+            }
+            .sectionNavStack()
+            .task { if model.categories.isEmpty { await model.load() } }
     }
 
     @ViewBuilder private var content: some View {

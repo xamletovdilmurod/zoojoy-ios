@@ -55,34 +55,32 @@ struct CuratorsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack(alignment: .bottomTrailing) {
-                VStack(spacing: 0) {
-                    tabs
-                    Divider()
-                    content
-                }
-
-                NavigationLink {
-                    NewCuratorRequestView()
-                } label: {
-                    Label(t("curators.newRequest", "Новый запрос"), systemImage: "square.and.pencil")
-                        .font(.system(size: 14, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 18).padding(.vertical, 13)
-                        .background(volCoral, in: Capsule())
-                        .shadow(color: volCoral.opacity(0.35), radius: 10, y: 6)
-                }
-                .padding(.trailing, 20)
-                .padding(.bottom, 20)
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 0) {
+                tabs
+                Divider()
+                content
             }
-            .navigationTitle(t("curators.title", "Куратор"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { NewCuratorRequestView() } label: {
-                        Image(systemName: "plus").foregroundStyle(volCoral)
-                    }
+
+            NavigationLink {
+                NewCuratorRequestView()
+            } label: {
+                Label(t("curators.newRequest", "Новый запрос"), systemImage: "square.and.pencil")
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 13)
+                    .background(volCoral, in: Capsule())
+                    .shadow(color: volCoral.opacity(0.35), radius: 10, y: 6)
+            }
+            .padding(.trailing, 20)
+            .padding(.bottom, 20)
+        }
+        .navigationTitle(t("curators.title", "Куратор"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { NewCuratorRequestView() } label: {
+                    Image(systemName: "plus").foregroundStyle(volCoral)
                 }
             }
         }
@@ -90,6 +88,7 @@ struct CuratorsView: View {
             model.meId = meId
             if model.requests.isEmpty { await model.load() }
         }
+        .sectionNavStack()
     }
 
     private var tabs: some View {

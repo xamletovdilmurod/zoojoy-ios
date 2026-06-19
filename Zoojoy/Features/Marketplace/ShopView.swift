@@ -52,24 +52,23 @@ struct ShopView: View {
     private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                chips
-                content
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle(t("shop.title", "Магазин"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(t("shop.title", "Магазин")).font(.headline)
-                        Text("\(model.total) \(t("shop.itemsCountSuffix", "товаров"))")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
+        VStack(spacing: 0) {
+            chips
+            content
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(t("shop.title", "Магазин"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(t("shop.title", "Магазин")).font(.headline)
+                    Text("\(model.total) \(t("shop.itemsCountSuffix", "товаров"))")
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }
+        .sectionNavStack()
         .task { if model.products.isEmpty { await model.load() } }
     }
 

@@ -227,31 +227,24 @@ struct MoreMenuView: View {
         }
     }
 
-    /// Renders the chosen section so it is the only NavigationStack on
-    /// screen, with a working back affordance back to the menu.
+    /// Renders the chosen section inside the ONE menu-owned NavigationStack,
+    /// with a leading "back to menu" button. Sections mark themselves with
+    /// `.sectionNavStack()` + read `inMoreMenu`, so they don't add a second
+    /// stack here (which is what gave every card→detail two back buttons).
+    /// The back-to-menu button lives on the section root only, so a pushed
+    /// detail shows just its own system back.
     @ViewBuilder
     private func section(_ route: MoreRoute) -> some View {
-        if route.ownsNavigationStack {
-            // The section already renders its own NavigationStack + bar, so
-            // place it directly (no wrapping stack — that would double-nest
-            // and trap). Add a visible glass back chevron over the leading
-            // edge that returns to the menu.
+        NavigationStack {
             route.destination
-                .overlay(alignment: .topLeading) { backChevron }
-        } else {
-            // Bare section (no inner stack): wrap it in a fresh stack here
-            // that supplies the one bar. Its `.navigationTitle` surfaces and
-            // a leading back button returns to the menu.
-            NavigationStack {
-                route.destination
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button(action: back) {
-                                Label(t("common.back", "Назад"), systemImage: "chevron.backward")
-                            }
+                .environment(\.inMoreMenu, true)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: back) {
+                            Label(t("common.back", "Назад"), systemImage: "chevron.backward")
                         }
                     }
-            }
+                }
         }
     }
 
@@ -312,23 +305,6 @@ struct MoreMenuView: View {
     private func back() {
         withAnimation(.easeInOut(duration: 0.28)) { route = nil }
     }
-
-    /// Compact glass back control for self-stacking sections, overlaid above
-    /// the section's inner bar leading edge; returns to the menu.
-    private var backChevron: some View {
-        Button(action: back) {
-            Image(systemName: "chevron.backward")
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .frame(width: 38, height: 38)
-                .glassRow(cornerRadius: 19)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .padding(.leading, 8)
-        .padding(.top, 4)
-        .accessibilityLabel(t("common.back", "Назад"))
-    }
 }
 
 enum MoreRoute: String, Identifiable, Hashable {
@@ -339,18 +315,6 @@ enum MoreRoute: String, Identifiable, Hashable {
     case admin
 
     var id: String { rawValue }
-
-    /// Whether this section's destination view supplies its OWN
-    /// NavigationStack (and therefore its own visible nav bar). `MoreMenuView`
-    /// reads this to avoid nesting two stacks: self-stacking views are
-    /// rendered directly; the four bare views (Settings/Saved/Paws/
-    /// SellerDashboard) are wrapped in a fresh stack that supplies the bar.
-    var ownsNavigationStack: Bool {
-        switch self {
-        case .settings, .saved, .paws, .sellerDashboard, .channels: return false
-        default: return true
-        }
-    }
 
     var title: String {
         switch self {

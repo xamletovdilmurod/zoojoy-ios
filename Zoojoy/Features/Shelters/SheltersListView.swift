@@ -36,29 +36,28 @@ struct SheltersListView: View {
     @StateObject private var model = SheltersListViewModel()
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.loading && model.shelters.isEmpty {
-                    ScrollView { SkeletonList(count: 6, style: .card).padding(.top, 8) }
-                } else if let error = model.error, model.shelters.isEmpty {
-                    LoadFailureView(message: error) { Task { await model.load() } }
-                } else {
-                    listContent
-                }
+        Group {
+            if model.loading && model.shelters.isEmpty {
+                ScrollView { SkeletonList(count: 6, style: .card).padding(.top, 8) }
+            } else if let error = model.error, model.shelters.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                listContent
             }
-            .navigationTitle(t("shelters.title", "Приюты"))
-            .searchable(text: $model.query, prompt: t("shelters.search", "Поиск приюта"))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SheltersMapView()
-                    } label: {
-                        Label(t("shelters.mapButton", "Карта"), systemImage: "map")
-                    }
+        }
+        .navigationTitle(t("shelters.title", "Приюты"))
+        .searchable(text: $model.query, prompt: t("shelters.search", "Поиск приюта"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    SheltersMapView()
+                } label: {
+                    Label(t("shelters.mapButton", "Карта"), systemImage: "map")
                 }
             }
         }
         .task { if model.shelters.isEmpty { await model.load() } }
+        .sectionNavStack()
     }
 
     private var listContent: some View {

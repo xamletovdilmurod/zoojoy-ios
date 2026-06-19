@@ -63,60 +63,59 @@ struct SearchView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if showHint {
-                    hint
-                } else if let error = model.error, model.results.isEmpty {
-                    Section { LoadFailureView(message: error) { model.queryChanged() } }
-                } else if model.fetching && model.results.isEmpty {
-                    Section {
-                        SkeletonList(count: 6, style: .row)
-                            .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
-                            .listRowBackground(Color.clear)
-                    }
-                } else if nothing {
-                    nothingFound
-                } else {
-                    if !model.results.shelters.isEmpty {
-                        Section(t("profile.shelters", "Приюты")) {
-                            ForEach(model.results.shelters) { s in
-                                NavigationLink {
-                                    ShelterView(slug: s.slug)
-                                } label: {
-                                    SocResultRow(logoURL: s.logoURL, symbol: "house.fill",
-                                                 title: s.name, subtitle: s.city)
-                                }
-                                .buttonStyle(.plain)
+        List {
+            if showHint {
+                hint
+            } else if let error = model.error, model.results.isEmpty {
+                Section { LoadFailureView(message: error) { model.queryChanged() } }
+            } else if model.fetching && model.results.isEmpty {
+                Section {
+                    SkeletonList(count: 6, style: .row)
+                        .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+                }
+            } else if nothing {
+                nothingFound
+            } else {
+                if !model.results.shelters.isEmpty {
+                    Section(t("profile.shelters", "Приюты")) {
+                        ForEach(model.results.shelters) { s in
+                            NavigationLink {
+                                ShelterView(slug: s.slug)
+                            } label: {
+                                SocResultRow(logoURL: s.logoURL, symbol: "house.fill",
+                                             title: s.name, subtitle: s.city)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
-                    if !model.results.listings.isEmpty {
-                        Section(t("home.directoryTitle", "Справочник")) {
-                            ForEach(model.results.listings) { l in
-                                NavigationLink {
-                                    DirectoryEntryView(slug: l.slug)
-                                } label: {
-                                    SocResultRow(
-                                        logoURL: l.logoURL, symbol: "mappin.and.ellipse",
-                                        title: l.name,
-                                        subtitle: l.city.isEmpty
-                                            ? model.categoryLabel(l.category)
-                                            : "\(model.categoryLabel(l.category)) · \(l.city)")
-                                }
-                                .buttonStyle(.plain)
+                }
+                if !model.results.listings.isEmpty {
+                    Section(t("home.directoryTitle", "Справочник")) {
+                        ForEach(model.results.listings) { l in
+                            NavigationLink {
+                                DirectoryEntryView(slug: l.slug)
+                            } label: {
+                                SocResultRow(
+                                    logoURL: l.logoURL, symbol: "mappin.and.ellipse",
+                                    title: l.name,
+                                    subtitle: l.city.isEmpty
+                                        ? model.categoryLabel(l.category)
+                                        : "\(model.categoryLabel(l.category)) · \(l.city)")
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle(t("search.title", "Поиск"))
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: t("search.prompt", "Приют, ветеринар, магазин…"))
-            .onChange(of: model.query) { _, _ in model.queryChanged() }
         }
+        .listStyle(.insetGrouped)
+        .navigationTitle(t("search.title", "Поиск"))
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: t("search.prompt", "Приют, ветеринар, магазин…"))
+        .onChange(of: model.query) { _, _ in model.queryChanged() }
+        .sectionNavStack()
     }
 
     private var hint: some View {

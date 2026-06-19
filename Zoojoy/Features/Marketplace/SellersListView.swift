@@ -28,22 +28,21 @@ struct SellersListView: View {
     @StateObject private var model = SellersListViewModel()
 
     var body: some View {
-        NavigationStack {
-            content
-                .background(Color(.systemGroupedBackground))
-                .navigationTitle(t("marketplace.sellers.title", "Продавцы"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        VStack(spacing: 1) {
-                            Text(t("marketplace.sellers.title", "Продавцы")).font(.headline)
-                            Text("\(model.sellers.count) \(t("marketplace.sellers.shopsCount", "магазинов"))")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
+        content
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(t("marketplace.sellers.title", "Продавцы"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(t("marketplace.sellers.title", "Продавцы")).font(.headline)
+                        Text("\(model.sellers.count) \(t("marketplace.sellers.shopsCount", "магазинов"))")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-        }
-        .task { if model.sellers.isEmpty { await model.load() } }
+            }
+            .sectionNavStack()
+            .task { if model.sellers.isEmpty { await model.load() } }
     }
 
     @ViewBuilder

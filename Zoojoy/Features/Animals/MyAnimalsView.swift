@@ -35,49 +35,48 @@ struct MyAnimalsView: View {
     @Namespace private var heroNS
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.animals.isEmpty && model.loading {
-                    ScrollView { SkeletonList(count: 6, style: .card) }
-                        .transition(.opacity)
-                } else if let error = model.error, model.animals.isEmpty {
-                    LoadFailureView(message: error) { Task { await model.load() } }
-                        .transition(.opacity)
-                } else if model.animals.isEmpty {
-                    ContentUnavailableView {
-                        Label(t("myAnimals.emptyTitle", "У вас пока нет объявлений"), systemImage: "square.stack.3d.up")
-                    } description: {
-                        Text(t("myAnimals.emptyDescription", "Опубликуйте питомца, и потенциальные хозяева увидят его в каталоге."))
-                    } actions: {
-                        Button(t("myAnimals.createListing", "Создать объявление")) { showNew = true }
-                            .buttonStyle(.borderedProminent)
-                    }
+        Group {
+            if model.animals.isEmpty && model.loading {
+                ScrollView { SkeletonList(count: 6, style: .card) }
                     .transition(.opacity)
-                } else {
-                    List(model.animals) { animal in
-                        NavigationLink {
-                            AnimalDetailView(slug: animal.slug)
-                                .zoomTarget(id: animal.id, in: heroNS)
-                        } label: {
-                            AnimalRow(animal: animal)
-                        }
-                        .zoomSource(id: animal.id, in: heroNS)
-                    }
-                    .listStyle(.plain)
-                    .refreshable { await model.load() }
+            } else if let error = model.error, model.animals.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
                     .transition(.opacity)
+            } else if model.animals.isEmpty {
+                ContentUnavailableView {
+                    Label(t("myAnimals.emptyTitle", "У вас пока нет объявлений"), systemImage: "square.stack.3d.up")
+                } description: {
+                    Text(t("myAnimals.emptyDescription", "Опубликуйте питомца, и потенциальные хозяева увидят его в каталоге."))
+                } actions: {
+                    Button(t("myAnimals.createListing", "Создать объявление")) { showNew = true }
+                        .buttonStyle(.borderedProminent)
                 }
-            }
-            .navigationTitle(t("profileOwner.rowMyListings", "Мои объявления"))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "plus") }
+                .transition(.opacity)
+            } else {
+                List(model.animals) { animal in
+                    NavigationLink {
+                        AnimalDetailView(slug: animal.slug)
+                            .zoomTarget(id: animal.id, in: heroNS)
+                    } label: {
+                        AnimalRow(animal: animal)
+                    }
+                    .zoomSource(id: animal.id, in: heroNS)
                 }
-            }
-            .sheet(isPresented: $showNew, onDismiss: { Task { await model.load() } }) {
-                NewAnimalView()
+                .listStyle(.plain)
+                .refreshable { await model.load() }
+                .transition(.opacity)
             }
         }
+        .navigationTitle(t("profileOwner.rowMyListings", "Мои объявления"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showNew = true } label: { Image(systemName: "plus") }
+            }
+        }
+        .sheet(isPresented: $showNew, onDismiss: { Task { await model.load() } }) {
+            NewAnimalView()
+        }
+        .sectionNavStack()
         .task { await model.load() }
     }
 }
