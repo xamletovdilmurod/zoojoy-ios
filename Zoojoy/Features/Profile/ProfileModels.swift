@@ -49,6 +49,7 @@ struct MeDetail: Codable, Identifiable, Equatable {
 
     var referralsCount: Int? = nil
     var listingsCount: Int? = nil
+    var requestsCount: Int? = nil
 
     /// Display name with the same fallback chain the shared `User` uses.
     var name: String { displayName ?? fullName ?? username ?? "Профиль" }
@@ -71,7 +72,7 @@ struct MeDetail: Codable, Identifiable, Equatable {
         case profileBackgroundColor, profileBackgroundText
         case dmPrivacy, profileRing
         case pawsBalance, pawsTier
-        case referralsCount, listingsCount
+        case referralsCount, listingsCount, requestsCount
     }
 
     init(from decoder: Decoder) throws {
@@ -105,6 +106,7 @@ struct MeDetail: Codable, Identifiable, Equatable {
         pawsTier = (try? c.decodeIfPresent(PawsTier.self, forKey: .pawsTier)) ?? nil
         referralsCount = (try? c.decodeIfPresent(Int.self, forKey: .referralsCount)) ?? nil
         listingsCount = (try? c.decodeIfPresent(Int.self, forKey: .listingsCount)) ?? nil
+        requestsCount = (try? c.decodeIfPresent(Int.self, forKey: .requestsCount)) ?? nil
     }
 }
 

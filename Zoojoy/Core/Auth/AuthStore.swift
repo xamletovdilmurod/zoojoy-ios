@@ -49,33 +49,31 @@ final class AuthStore: ObservableObject {
             bootReady = true
             return
         }
-        // Instant boot: paint the cached profile (name + avatar) immediately
-        // so the header / profile aren't blank while we re-validate.
+
+        // INSTANT BOOT for a returning user: if we have a cached profile, show
+        // the app immediately and validate + warm in the BACKGROUND. The user
+        // never waits on the network, and a slow warm-up / media flood can no
+        // longer surface a "failed to load" error on a perfectly good session.
+        // A genuinely dead session is handled by the global 401 → forced-logout
+        // hook, which drops to the login screen.
         if let cached: User = ResponseCache.shared.object(for: Self.meCacheKey) {
             phase = .signedIn(cached)
+            bootReady = true
+            Task { await self.validateSessionInBackground() }
+            return
         }
 
-        // Refresh proactively if the access token is missing/expired, so the
-        // users/me fetch below doesn't have to round-trip a 401 first (the
-        // intermittent boot 401). No-op if the token is still valid.
+        // First launch / no cached profile: we must validate before showing the
+        // app, so the splash genuinely covers the first load.
         await api.ensureValidAccessToken()
-
-        // Validate the session, and cache the raw bytes for the next cold launch.
         do {
             let data = try await api.requestData("users/me/")
             ResponseCache.shared.store(data, for: Self.meCacheKey)
-            if let me: User = APIClient.decodeObject(data) {
-                phase = .signedIn(me)
-            } else if case .signedIn = phase {
-                // keep the cached user already on screen
-            } else {
-                phase = .signedIn(User(id: -1))
-            }
+            phase = .signedIn(APIClient.decodeObject(data) ?? User(id: -1))
         } catch {
-            // A rejected refresh token already cleared the Keychain (real
-            // sign-out) — drop to the auth gate. With the token still intact
-            // this was a transient failure (5xx/offline): gate boot with a
-            // retryable bootError instead of dissolving into an empty shell.
+            // Rejected refresh token already cleared the Keychain → real sign
+            // out. Token still intact = transient (5xx/offline): on a FIRST
+            // launch with nothing cached, a retry is the honest option.
             if !tokens.isLoggedIn {
                 phase = .signedOut
             } else {
@@ -83,25 +81,32 @@ final class AuthStore: ObservableObject {
                 return
             }
         }
-
-        // Warm the critical first content so the splash covers it and the
-        // user doesn't land on empty tabs. Results are discarded — this only
-        // primes ResponseCache (so the home + chat tabs paint instantly) and
-        // confirms reachability. Best-effort: individual failures don't block
-        // boot, and we time-box the warm-up so a slow endpoint can't pin the
-        // splash open forever.
-        await warmFirstContent()
-
         bootReady = true
+        Task { await warmFirstContent() }
     }
 
-    /// Called by RootView's safety cap when boot hasn't resolved in time.
-    /// Only trips if we're still mid-boot (signed-in but not ready, no error
-    /// yet) — surfaces a retryable bootError so the splash shows Retry rather
-    /// than dissolving into an empty signed-in shell.
+    /// Background re-validation for an instant-booted (cached) session: refresh
+    /// the token if needed, re-fetch users/me to update the cached profile, and
+    /// warm first content. Never blocks the UI or raises a boot error — a dead
+    /// refresh token is caught by the global 401 hook.
+    private func validateSessionInBackground() async {
+        await api.ensureValidAccessToken()
+        if let data = try? await api.requestData("users/me/") {
+            ResponseCache.shared.store(data, for: Self.meCacheKey)
+            if let me: User = APIClient.decodeObject(data) { phase = .signedIn(me) }
+        }
+        await warmFirstContent()
+    }
+
+    /// Called by RootView's safety cap when boot hasn't resolved in time. If we
+    /// already have a signed-in session (e.g. cached profile), just let the user
+    /// in rather than blocking on a slow warm-up; only show the retryable error
+    /// when there's no usable session at all.
     func markBootTimedOut() {
-        guard !bootReady, bootError == nil else { return }
+        guard !bootReady else { return }
         if case .signedIn = phase {
+            bootReady = true
+        } else if bootError == nil {
             bootError = "Не удалось загрузить данные. Проверьте соединение."
         }
     }

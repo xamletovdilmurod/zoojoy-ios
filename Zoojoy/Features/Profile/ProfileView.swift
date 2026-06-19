@@ -111,6 +111,9 @@ struct ProfileView: View {
         }
         .environmentObject(store)
         .task { await store.load(); await store.loadCounts() }
+        // Re-fetch /users/me/ each time the profile appears so the listings /
+        // requests counts (and balance) reflect anything posted since.
+        .onAppear { Task { await store.load(force: true) } }
         .refreshable { await store.refresh(); await store.loadCounts() }
         .confirmationDialog(t("profileOwner.logoutConfirm", "Выйти из аккаунта?"), isPresented: $showLogoutConfirm, titleVisibility: .visible) {
             Button(t("profile.logout", "Выйти"), role: .destructive) { Task { await auth.logout() } }
@@ -204,13 +207,13 @@ struct ProfileView: View {
                 MyAnimalsView()
             } label: {
                 StatTile(icon: "square.stack.3d.up.fill",
-                         value: String(store.listingsCountLive ?? me?.listingsCount ?? 0), label: t("profileOwner.statListings", "Объявления"), tint: profileCoral)
+                         value: String(me?.listingsCount ?? store.listingsCountLive ?? 0), label: t("profileOwner.statListings", "Объявления"), tint: profileCoral)
             }
             NavigationLink {
                 AdoptionListView()
             } label: {
                 StatTile(icon: "doc.text.fill",
-                         value: String(store.requestsCountLive ?? 0), label: t("profileOwner.statRequests", "Заявки"), tint: profileViolet)
+                         value: String(me?.requestsCount ?? store.requestsCountLive ?? 0), label: t("profileOwner.statRequests", "Заявки"), tint: profileViolet)
             }
             NavigationLink {
                 PawsView().environmentObject(store)
