@@ -95,15 +95,8 @@ struct ProfileView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { collapsedTitle }
-                if let code = me?.referralCode, !code.isEmpty,
-                   let url = Self.referralURL(code: code) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        ShareLink(item: url,
-                                  message: Text(t("profileOwner.shareMessage", "Присоединяйтесь к Zoojoy — находите питомцев и помогайте приютам."))) {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                    }
-                }
+                // Share lives in the referral card at the bottom — keeping the
+                // toolbar minimal (Settings · Edit) for the Telegram-clean look.
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         EditProfileView().environmentObject(store)
@@ -136,8 +129,7 @@ struct ProfileView: View {
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 0) {
-            hero
-            identity
+            telegramHeader
             statTiles
             if isPremium || canSeePremiumUpsell { premiumRow }
             if !isPremium, canSeePremiumUpsell { premiumCTA }
@@ -150,28 +142,53 @@ struct ProfileView: View {
         .padding(.bottom, 32)
     }
 
-    // MARK: Hero
+    // MARK: Telegram-style header
 
-    private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            ProfileHeroBackground(colorHex: me?.profileBackgroundColor, iconSlug: me?.profileBackgroundText)
-                .frame(height: 150)
-                .overlay(alignment: .topTrailing) {
-                    Text(t("profileOwner.sectionAccount", "АККАУНТ"))
-                        .font(.system(size: 11, weight: .black))
-                        .tracking(1.4)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 18)
+    /// Clean centered header (Telegram "My Profile"): a big circular avatar
+    /// that grows on pull-down and shrinks + parallax-fades as you scroll up,
+    /// handing off to the compact avatar+name in the nav bar (`collapsedTitle`).
+    private var telegramHeader: some View {
+        VStack(spacing: 10) {
+            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 96, corner: 48)
+                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 3))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                .scrollAvatarEffect()
+
+            VStack(spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(me?.displayName ?? me?.name ?? t("tabs.profile", "Профиль"))
+                        .font(.title2.weight(.bold))
+                        .lineLimit(1)
+                    if let icon = me?.emojiStatusIcon?.imageURL {
+                        AnimatedImage(url: icon, contentMode: .fit).frame(width: 22, height: 22)
+                    }
+                    if me?.isVerified == true {
+                        Image(systemName: "checkmark.seal.fill").foregroundStyle(.blue).font(.subheadline)
+                    }
                 }
-            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?")
-                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .stroke(Color(.systemBackground), lineWidth: 4))
-                .padding(.leading, 20)
-                .offset(y: 36)
+                Text("@\(me?.username ?? "")" + (me?.city.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if isStaff { staffBadge.padding(.top, 4) }
+            }
         }
-        .padding(.bottom, 36)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+        .padding(.horizontal, 20)
+    }
+
+    private var staffBadge: some View {
+        HStack(spacing: 6) {
+            Image(systemName: me?.isSuperuser == true ? "shield.fill" : "eye.fill")
+            Text(me?.isSuperuser == true ? t("dashboard.admin", "АДМИН") : t("profileOwner.badgeMod", "МОДЕРАТОР"))
+        }
+        .font(.system(size: 10, weight: .black))
+        .tracking(1)
+        .foregroundStyle(me?.isSuperuser == true ? .red : .orange)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background((me?.isSuperuser == true ? Color.red : Color.orange).opacity(0.1), in: Capsule())
     }
 
     /// Compact avatar + name that glides into the nav-bar title once the big
@@ -193,44 +210,6 @@ struct ProfileView: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: headerCollapsed)
         .allowsHitTesting(false)
         .accessibilityHidden(!headerCollapsed)
-    }
-
-    private var identity: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text(me?.displayName ?? me?.name ?? t("tabs.profile", "Профиль"))
-                    .font(.title3.weight(.black))
-                    .lineLimit(1)
-                if let icon = me?.emojiStatusIcon?.imageURL {
-                    AnimatedImage(url: icon, contentMode: .fit)
-                        .frame(width: 20, height: 20)
-                }
-                if me?.isVerified == true {
-                    Image(systemName: "checkmark.seal.fill").foregroundStyle(.blue).font(.footnote)
-                }
-            }
-            Text("@\(me?.username ?? "")" + (me?.city.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            if isStaff {
-                HStack(spacing: 6) {
-                    Image(systemName: me?.isSuperuser == true ? "shield.fill" : "eye.fill")
-                    Text(me?.isSuperuser == true ? t("dashboard.admin", "АДМИН") : t("profileOwner.badgeMod", "МОДЕРАТОР"))
-                }
-                .font(.system(size: 10, weight: .black))
-                .tracking(1)
-                .foregroundStyle(me?.isSuperuser == true ? .red : .orange)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background((me?.isSuperuser == true ? Color.red : Color.orange).opacity(0.1),
-                            in: Capsule())
-                .padding(.top, 4)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 124)
-        .padding(.trailing, 20)
-        .padding(.top, 8)
     }
 
     // MARK: Stat tiles

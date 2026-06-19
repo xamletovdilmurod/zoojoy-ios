@@ -100,10 +100,6 @@ struct HomeFeedView: View {
     @State private var route: HomeRoute?
     @State private var showThanks = false
     @State private var isCreating = false
-    /// True once the greeting + in-flow search have scrolled away — pins the
-    /// search bar to the top. Stored (not derived from a live offset) so the
-    /// body only recomputes when it flips, never every scroll frame.
-    @State private var searchPinned = false
     @Namespace private var heroNS
     @Namespace private var carouselNS
 
@@ -128,12 +124,20 @@ struct HomeFeedView: View {
                         .padding(.top, 4)
                         .padding(.bottom, 8)
 
+                    // ONE search bar that lifts with the scroll and then
+                    // sticks to the top (no duplicate appearing). The opaque
+                    // band lets the feed slide cleanly underneath it.
                     HomeSearchBar { route = .catalog }
                         .padding(.horizontal, 16)
-                        .padding(.bottom, 4)
-                        // Fade the in-flow bar out as the pinned one takes over,
-                        // so the hand-off reads as one bar lifting to the top.
-                        .opacity(searchPinned ? 0 : 1)
+                        .padding(.top, 2)
+                        .padding(.bottom, 8)
+                        .background(alignment: .bottom) {
+                            Color(.systemBackground)
+                                .overlay(alignment: .bottom) {
+                                    Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 0.5)
+                                }
+                        }
+                        .stickyScrollTop()
 
                     StoriesBarView()
 
@@ -157,15 +161,9 @@ struct HomeFeedView: View {
             .navigationTitle(t("tabs.home", "Главная"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
-            .scrollOffset(space: "homeScroll") { y in
-                let pinned = y > 100
-                if pinned != searchPinned { searchPinned = pinned }
-            }
             .refreshable { await model.refresh() }
-            .overlay(alignment: .top) { stickySearch }
             .overlay(alignment: .bottomTrailing) { newListingFAB }
             .overlay(alignment: .top) { thanksToast }
-            .animation(.spring(response: 0.42, dampingFraction: 0.9), value: searchPinned)
         }
         .task { if model.feed.isEmpty { await model.load() } }
         .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {
@@ -212,30 +210,6 @@ struct HomeFeedView: View {
             .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
             .padding(.top, 10)
             .transition(.move(edge: .top).combined(with: .opacity))
-        }
-    }
-
-    /// Search bar pinned to the top once you scroll past the greeting —
-    /// frosted glass slides + scales in from the top edge so it reads as the
-    /// in-flow bar lifting up and locking under the status bar.
-    @ViewBuilder
-    private var stickySearch: some View {
-        if searchPinned {
-            HomeSearchBar { route = .catalog }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .ignoresSafeArea(edges: .top)
-                }
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
-                }
-                .shadow(color: .black.opacity(0.06), radius: 8, y: 4)
-                .transition(.move(edge: .top)
-                    .combined(with: .opacity)
-                    .combined(with: .scale(scale: 0.98, anchor: .top)))
         }
     }
 

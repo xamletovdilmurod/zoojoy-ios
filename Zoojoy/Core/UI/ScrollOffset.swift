@@ -38,6 +38,44 @@ struct ScrollOffsetReporter: View {
 }
 
 extension View {
+    /// Pins this view to the top of its enclosing ScrollView: it scrolls
+    /// (lifts) with the content until it reaches the top, then sticks there.
+    /// One real view — no duplicate/appearing bar — driven by `visualEffect`
+    /// over the `.scrollView` coordinate space, so it never touches @State and
+    /// never janks. Give the view an opaque background so content scrolls
+    /// cleanly underneath, and a high `zIndex` so it stays on top.
+    func stickyScrollTop() -> some View {
+        visualEffect { content, proxy in
+            let minY = proxy.frame(in: .scrollView).minY
+            return content.offset(y: minY < 0 ? -minY : 0)
+        }
+        .zIndex(10)
+    }
+
+    /// Telegram-style profile-avatar motion driven by scroll position (no
+    /// @State): grows on pull-down (stretchy), and shrinks + parallax-fades as
+    /// it scrolls up toward the nav bar, handing off to a compact avatar+name
+    /// in the nav title. A small dead-band around the rest position keeps it
+    /// at scale 1 when idle.
+    func scrollAvatarEffect() -> some View {
+        visualEffect { content, proxy in
+            let minY = proxy.frame(in: .scrollView).minY
+            let scale: CGFloat
+            if minY > 40 {
+                scale = min(1.5, 1 + (minY - 40) / 220)   // pull-down: grow
+            } else if minY < 0 {
+                scale = max(0.5, 1 + minY / 200)           // scroll-up: shrink
+            } else {
+                scale = 1
+            }
+            let fade: CGFloat = minY < -30 ? max(0, 1 + (minY + 30) / 110) : 1
+            return content
+                .scaleEffect(scale, anchor: .center)
+                .opacity(fade)
+                .offset(y: minY < 0 ? -minY * 0.35 : 0)    // linger as it leaves
+        }
+    }
+
     /// Reports the enclosing ScrollView's vertical offset: 0 at rest, growing
     /// POSITIVE as content scrolls up. iOS 18+ uses the native, reliable
     /// `onScrollGeometryChange`; iOS 17 falls back to a coordinate-space probe
