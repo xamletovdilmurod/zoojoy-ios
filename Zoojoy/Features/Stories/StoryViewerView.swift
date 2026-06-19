@@ -256,6 +256,11 @@ struct StoryViewerView: View {
             }
         }
         .statusBarHidden(true)
+        // iOS 26 fullScreenCover-over-TabView regression: the presenting
+        // (Home) view bleeds THROUGH the cover, compositing its text over the
+        // story chrome — which read as "doubled" text. An opaque presentation
+        // backing occludes the presenter and stops the bleed-through.
+        .presentationBackground(.black)
         .onAppear { model.onFinished = onClose; model.startStory() }
         .onDisappear { model.teardown() }
         .sheet(isPresented: $showViewers, onDismiss: { model.setPaused(false) }) {
