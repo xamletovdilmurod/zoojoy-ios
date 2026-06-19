@@ -54,13 +54,10 @@ struct ProfileView: View {
     @EnvironmentObject private var realtime: RealtimeStore
     @StateObject private var store = ProfileStore()
     @State private var showLogoutConfirm = false
-    /// Live scroll offset (0 at rest, negative scrolling up) — drives the
-    /// collapsing avatar+name into the nav bar.
-    @State private var scrollY: CGFloat = 0
-
-    /// Once the big hero avatar has scrolled away, a compact avatar+name
-    /// glides into the nav-bar title.
-    private var headerCollapsed: Bool { scrollY < -120 }
+    /// True once the big hero avatar has scrolled away — glides a compact
+    /// avatar+name into the nav-bar title. Stored (not derived from a live
+    /// offset) so the body only recomputes when it flips.
+    @State private var headerCollapsed = false
 
     private var me: MeDetail? { store.me }
     private var isStaff: Bool { me?.isStaff == true || me?.isSuperuser == true }
@@ -90,8 +87,10 @@ struct ProfileView: View {
                 }
             }
             .background(Color(.systemGroupedBackground))
-            .coordinateSpace(name: "profileScroll")
-            .onScrollOffsetChange { scrollY = $0 }
+            .scrollOffset(space: "profileScroll") { y in
+                let collapsed = y > 120
+                if collapsed != headerCollapsed { headerCollapsed = collapsed }
+            }
             .navigationTitle(t("tabs.profile", "Профиль"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

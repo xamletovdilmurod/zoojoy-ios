@@ -100,15 +100,12 @@ struct HomeFeedView: View {
     @State private var route: HomeRoute?
     @State private var showThanks = false
     @State private var isCreating = false
-    /// Live scroll offset (0 at rest, negative scrolling up) — drives the
-    /// sticky search bar's appearance.
-    @State private var scrollY: CGFloat = 0
+    /// True once the greeting + in-flow search have scrolled away — pins the
+    /// search bar to the top. Stored (not derived from a live offset) so the
+    /// body only recomputes when it flips, never every scroll frame.
+    @State private var searchPinned = false
     @Namespace private var heroNS
     @Namespace private var carouselNS
-
-    /// The search bar pins to the top once the greeting + in-flow search have
-    /// scrolled away.
-    private var searchPinned: Bool { scrollY < -100 }
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -160,8 +157,10 @@ struct HomeFeedView: View {
             .navigationTitle(t("tabs.home", "Главная"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
-            .coordinateSpace(name: "homeScroll")
-            .onScrollOffsetChange { scrollY = $0 }
+            .scrollOffset(space: "homeScroll") { y in
+                let pinned = y > 100
+                if pinned != searchPinned { searchPinned = pinned }
+            }
             .refreshable { await model.refresh() }
             .overlay(alignment: .top) { stickySearch }
             .overlay(alignment: .bottomTrailing) { newListingFAB }
