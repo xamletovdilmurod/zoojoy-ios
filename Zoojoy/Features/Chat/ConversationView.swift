@@ -249,11 +249,13 @@ struct ConversationView: View {
                                 .transition(.asymmetric(
                                     insertion: .move(edge: model.isMine(msg) ? .trailing : .leading)
                                         .combined(with: .opacity)
-                                        .combined(with: .scale(scale: 0.92)),
+                                        .combined(with: .scale(scale: 0.96)),
                                     removal: .opacity))
                         }
                     }
-                    .animation(.spring(response: 0.34, dampingFraction: 0.82), value: model.messages.count)
+                    // Snappier settle so an optimistic bubble reads as instant
+                    // (the old 0.34 spring made the row visibly slide in ~340ms).
+                    .animation(.spring(response: 0.22, dampingFraction: 0.9), value: model.messages.count)
                     Color.clear.frame(height: 1).id(bottomAnchor)
                         .background(
                             GeometryReader { geo in
@@ -297,6 +299,7 @@ struct ConversationView: View {
             .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searchOpen { searchBar } }
             .overlay(alignment: .bottomTrailing) { scrollToBottomButton(proxy) }
+            .overlay(alignment: .top) { forwardToast }
             .onChange(of: model.messages.count) { _, _ in
                 guard !model.scrolledUp else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
@@ -520,6 +523,22 @@ struct ConversationView: View {
     // MARK: - Scroll-to-bottom button
 
     @ViewBuilder
+    private var forwardToast: some View {
+        if let text = model.forwardToast {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Text(text).font(.subheadline.weight(.semibold))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+            .padding(.top, 10)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
     private func scrollToBottomButton(_ proxy: ScrollViewProxy) -> some View {
         if model.scrolledUp {
             Button {
@@ -704,15 +723,22 @@ struct ConversationView: View {
 
     private func handleFileImport(_ result: Result<[URL], Error>) {
         guard case let .success(urls) = result, let picked = urls.first else { return }
-        let access = picked.startAccessingSecurityScopedResource()
-        defer { if access { picked.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: picked) else { return }
         let name = picked.lastPathComponent
-        // Copy into a temp file so the optimistic bubble can open it locally.
-        let local = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString + "-" + name)
-        try? data.write(to: local)
-        model.sendFile(data: data, localURL: local, filename: name, mime: mimeType(for: picked))
+        let mime = mimeType(for: picked)
+        // Read + copy OFF the main thread so picking a large document doesn't
+        // freeze the UI before the optimistic bubble can appear. The
+        // security-scoped access is held across the read inside the task.
+        Task.detached(priority: .userInitiated) {
+            let access = picked.startAccessingSecurityScopedResource()
+            defer { if access { picked.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: picked) else { return }
+            let local = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString + "-" + name)
+            try? data.write(to: local)
+            await MainActor.run {
+                model.sendFile(data: data, localURL: local, filename: name, mime: mime)
+            }
+        }
     }
 
     private func mimeType(for url: URL) -> String {

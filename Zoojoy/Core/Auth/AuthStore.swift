@@ -18,6 +18,15 @@ final class AuthStore: ObservableObject {
     @Published var pending2FAToken: String?
     @Published var busy = false
 
+    /// True once the signed-in shell has its critical first content warmed
+    /// (profile validated; conversations + home feed touched). RootView keeps
+    /// the splash up until this flips, so the user never lands in an empty app.
+    @Published var bootReady = false
+    /// Non-nil when boot couldn't validate the session despite a live refresh
+    /// token (transient 5xx/offline). RootView shows a Retry over the splash
+    /// rather than dissolving into a blank signed-in shell.
+    @Published var bootError: String?
+
     private let api = APIClient.shared
     private let tokens = TokenStore.shared
 
@@ -25,6 +34,10 @@ final class AuthStore: ObservableObject {
     static let meCacheKey = "user.me"
 
     func bootstrap() async {
+        // Re-entrant for retry: reset the boot gate each run.
+        bootError = nil
+        bootReady = false
+
         // Wire the "refresh token is dead" hook so a 401 from the
         // refresh endpoint bounces the user to the login screen.
         await api.setOnAuthFailed { [weak self] in
@@ -33,6 +46,7 @@ final class AuthStore: ObservableObject {
 
         guard tokens.isLoggedIn else {
             phase = .signedOut
+            bootReady = true
             return
         }
         // Instant boot: paint the cached profile (name + avatar) immediately
@@ -40,24 +54,76 @@ final class AuthStore: ObservableObject {
         if let cached: User = ResponseCache.shared.object(for: Self.meCacheKey) {
             phase = .signedIn(cached)
         }
+
+        // Refresh proactively if the access token is missing/expired, so the
+        // users/me fetch below doesn't have to round-trip a 401 first (the
+        // intermittent boot 401). No-op if the token is still valid.
+        await api.ensureValidAccessToken()
+
         // Validate the session, and cache the raw bytes for the next cold launch.
         do {
             let data = try await api.requestData("users/me/")
             ResponseCache.shared.store(data, for: Self.meCacheKey)
             if let me: User = APIClient.decodeObject(data) {
                 phase = .signedIn(me)
-            }
-        } catch {
-            // A rejected refresh token already cleared the Keychain (real
-            // sign-out). Otherwise keep whatever we already showed (cached
-            // user, or a placeholder so the signed-in shell still loads).
-            if !tokens.isLoggedIn {
-                phase = .signedOut
             } else if case .signedIn = phase {
                 // keep the cached user already on screen
             } else {
                 phase = .signedIn(User(id: -1))
             }
+        } catch {
+            // A rejected refresh token already cleared the Keychain (real
+            // sign-out) — drop to the auth gate. With the token still intact
+            // this was a transient failure (5xx/offline): gate boot with a
+            // retryable bootError instead of dissolving into an empty shell.
+            if !tokens.isLoggedIn {
+                phase = .signedOut
+            } else {
+                bootError = message(for: error)
+                return
+            }
+        }
+
+        // Warm the critical first content so the splash covers it and the
+        // user doesn't land on empty tabs. Results are discarded — this only
+        // primes ResponseCache (so the home + chat tabs paint instantly) and
+        // confirms reachability. Best-effort: individual failures don't block
+        // boot, and we time-box the warm-up so a slow endpoint can't pin the
+        // splash open forever.
+        await warmFirstContent()
+
+        bootReady = true
+    }
+
+    /// Called by RootView's safety cap when boot hasn't resolved in time.
+    /// Only trips if we're still mid-boot (signed-in but not ready, no error
+    /// yet) — surfaces a retryable bootError so the splash shows Retry rather
+    /// than dissolving into an empty signed-in shell.
+    func markBootTimedOut() {
+        guard !bootReady, bootError == nil else { return }
+        if case .signedIn = phase {
+            bootError = "Не удалось загрузить данные. Проверьте соединение."
+        }
+    }
+
+    /// Best-effort warm-up of the home feed + conversation list. Both fetches
+    /// run in parallel; we await whichever finishes first between "both fetches
+    /// done" and a ~4s cap, so the splash covers the warm-up without a slow
+    /// endpoint pinning it open. Errors are swallowed: these prime
+    /// ResponseCache for an instant first paint, they don't gate boot.
+    private func warmFirstContent() async {
+        await withTaskGroup(of: Void.self) { group in
+            // Task A: both content fetches together.
+            group.addTask {
+                async let feed: Void = { _ = try? await HomeAPI.fetchFeed() }()
+                async let convos: Void = { _ = try? await ChatAPI.listConversations() }()
+                _ = await (feed, convos)
+            }
+            // Task B: the safety cap.
+            group.addTask { try? await Task.sleep(nanoseconds: 4_000_000_000) }
+            // Whichever finishes first wins; cancel the other.
+            await group.next()
+            group.cancelAll()
         }
     }
 
@@ -111,6 +177,10 @@ final class AuthStore: ObservableObject {
 
     private func signIn(access: String, refresh: String, user: User) {
         tokens.save(access: access, refresh: refresh)
+        // A fresh interactive sign-in already has a valid token + a real user,
+        // so the boot gate is satisfied immediately (no splash to hold).
+        bootError = nil
+        bootReady = true
         phase = .signedIn(user)
     }
 
@@ -130,11 +200,17 @@ final class AuthStore: ObservableObject {
             _ = try? await api.requestData("auth/logout/", method: .post, body: Body(refresh: refresh))
         }
         tokens.clear()
+        bootError = nil
+        bootReady = true
         phase = .signedOut
     }
 
     private func handleForcedLogout() {
         tokens.clear()
+        // Hard auth failure: clear the boot gate so the auth screen shows
+        // immediately instead of staying behind the splash.
+        bootError = nil
+        bootReady = true
         phase = .signedOut
     }
 }

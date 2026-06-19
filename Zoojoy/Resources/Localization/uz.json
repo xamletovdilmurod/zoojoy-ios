@@ -2142,5 +2142,6 @@
 "chat.pin": "Mahkamlash",
 "chat.unpin": "Mahkamlashni bekor qilish",
 "stories.upload.loading": "Yuklanmoqda…",
-"stories.upload.failed": "Xatolik"
+"stories.upload.failed": "Xatolik",
+"chat.forwarded": "Yuborildi"
 }

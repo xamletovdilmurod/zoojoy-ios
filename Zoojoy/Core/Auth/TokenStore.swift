@@ -47,6 +47,48 @@ final class TokenStore: @unchecked Sendable {
 
     var isLoggedIn: Bool { refresh != nil }
 
+    /// True when there is no access token, or the cached one is unparseable,
+    /// already expired, or within a 30s skew window of its `exp`. The boot
+    /// path reads this to refresh proactively instead of eating a 401.
+    /// A malformed/expired token is always treated as expired so we never
+    /// ride a dead token into the first request.
+    var accessTokenIsExpired: Bool {
+        lock.withLock {
+            loadIfNeeded()
+            guard let token = cachedAccess, let exp = Self.expiry(of: token) else { return true }
+            return exp <= Date().addingTimeInterval(30)
+        }
+    }
+
+    /// Decode a JWT's `exp` claim from its middle (payload) segment. Returns
+    /// nil for anything that isn't a well-formed three-part token carrying a
+    /// numeric `exp` — callers treat nil as "expired". Pure/static so it can
+    /// run inside the lock without touching instance state.
+    private static func expiry(of token: String) -> Date? {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        guard let payload = base64URLDecode(String(parts[1])),
+              let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
+            return nil
+        }
+        // `exp` may decode as Double or Int depending on the JSON number.
+        let exp: Double
+        if let d = json["exp"] as? Double { exp = d }
+        else if let i = json["exp"] as? Int { exp = Double(i) }
+        else { return nil }
+        return Date(timeIntervalSince1970: exp)
+    }
+
+    /// base64url → Data, restoring the standard alphabet and any stripped
+    /// `=` padding. nil on malformed input.
+    private static func base64URLDecode(_ s: String) -> Data? {
+        var str = s.replacingOccurrences(of: "-", with: "+")
+                   .replacingOccurrences(of: "_", with: "/")
+        let pad = str.count % 4
+        if pad > 0 { str += String(repeating: "=", count: 4 - pad) }
+        return Data(base64Encoded: str)
+    }
+
     func bearerHeader() -> String? {
         guard let access else { return nil }
         return "Bearer \(access)"

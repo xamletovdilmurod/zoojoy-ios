@@ -66,25 +66,29 @@ enum ChatAPI {
 
     // MARK: - Send (text)
 
-    private struct SendTextBody: Encodable { let text: String; let replyTo: Int? }
+    private struct SendTextBody: Encodable { let text: String; let replyTo: Int?; let clientId: String? }
 
-    /// `POST /chat/conversations/{id}/messages/` — plain text.
-    static func sendMessage(_ conversationId: Int, text: String, replyTo: Int? = nil) async throws -> Message {
+    /// `POST /chat/conversations/{id}/messages/` — plain text. `clientId` is
+    /// the optimistic bubble's stable id; the server stores + echoes it so the
+    /// websocket/HTTP echo collapses onto the optimistic twin (no duplicate).
+    static func sendMessage(_ conversationId: Int, text: String, replyTo: Int? = nil,
+                            clientId: String? = nil) async throws -> Message {
         try await api.request("chat/conversations/\(conversationId)/messages/",
                               method: .post,
-                              body: SendTextBody(text: text, replyTo: replyTo))
+                              body: SendTextBody(text: text, replyTo: replyTo, clientId: clientId))
     }
 
-    private struct ForwardBody: Encodable { let forwardFrom: Int }
+    private struct ForwardBody: Encodable { let forwardFrom: Int; let clientId: String? }
 
     /// `POST /chat/conversations/{id}/messages/` with `forward_from` —
     /// copies an existing message (text + media by reference, no re-upload)
     /// into the target conversation. The server returns the new message so
     /// a circle video forwards as a circle, an image as an image, etc.
-    static func forwardMessage(_ targetConversationId: Int, sourceMessageId: Int) async throws -> Message {
+    static func forwardMessage(_ targetConversationId: Int, sourceMessageId: Int,
+                               clientId: String? = nil) async throws -> Message {
         try await api.request("chat/conversations/\(targetConversationId)/messages/",
                               method: .post,
-                              body: ForwardBody(forwardFrom: sourceMessageId))
+                              body: ForwardBody(forwardFrom: sourceMessageId, clientId: clientId))
     }
 
     // MARK: - Send (media via multipart)
@@ -98,12 +102,14 @@ enum ChatAPI {
                           replyTo: Int? = nil,
                           mediaGroupId: String? = nil,
                           isGif: Bool = false,
+                          clientId: String? = nil,
                           onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields: [String: String] = [:]
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
         if let mediaGroupId { fields["media_group_id"] = mediaGroupId }
         if isGif { fields["is_gif"] = "1" }
+        if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "image", filename: filename, mime: mime, data: imageData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
                                     fields: fields, files: [file], onProgress: onProgress)
@@ -116,10 +122,12 @@ enum ChatAPI {
                                mime: String = "application/octet-stream",
                                text: String? = nil,
                                replyTo: Int? = nil,
+                               clientId: String? = nil,
                                onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields: [String: String] = [:]
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
+        if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "attachment", filename: filename, mime: mime, data: fileData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
                                     fields: fields, files: [file], onProgress: onProgress)
@@ -136,10 +144,12 @@ enum ChatAPI {
                           mime: String = "video/mp4",
                           text: String? = nil,
                           replyTo: Int? = nil,
+                          clientId: String? = nil,
                           onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields: [String: String] = [:]
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
+        if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "attachment", filename: filename, mime: mime, data: videoData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
                                     fields: fields, files: [file], onProgress: onProgress)
@@ -150,9 +160,11 @@ enum ChatAPI {
                           audioData: Data,
                           duration: Int,
                           replyTo: Int? = nil,
+                          clientId: String? = nil,
                           onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields = ["voice_duration": String(duration)]
         if let replyTo { fields["reply_to"] = String(replyTo) }
+        if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "voice", filename: "voice.m4a", mime: "audio/m4a", data: audioData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
                                     fields: fields, files: [file], onProgress: onProgress)
@@ -166,9 +178,11 @@ enum ChatAPI {
                                 videoData: Data,
                                 duration: Int,
                                 replyTo: Int? = nil,
+                                clientId: String? = nil,
                                 onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields = ["circle_duration": String(duration)]
         if let replyTo { fields["reply_to"] = String(replyTo) }
+        if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "circle_video", filename: "circle.mp4", mime: "video/mp4", data: videoData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",
                                     fields: fields, files: [file], onProgress: onProgress)

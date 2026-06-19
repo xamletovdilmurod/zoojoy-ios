@@ -63,8 +63,7 @@ struct ChannelsListView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
+        Group {
                 if model.loading && model.channels.isEmpty {
                     ScrollView {
                         if isStaff { createBanner }
@@ -122,8 +121,7 @@ struct ChannelsListView: View {
                 }
             }
             .navigationTitle(t("home.channelsTitle", "Каналы"))
-        }
-        .task { if model.channels.isEmpty { await model.load() } }
+            .task { if model.channels.isEmpty { await model.load() } }
     }
 }
 

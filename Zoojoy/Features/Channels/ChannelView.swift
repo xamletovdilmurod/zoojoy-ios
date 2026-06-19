@@ -198,6 +198,7 @@ struct ChannelView: View {
         }
         .navigationTitle(model.channel?.title ?? t("channels.fallbackTitle", "Канал"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if let channel = model.channel {
                 ToolbarItem(placement: .topBarTrailing) {

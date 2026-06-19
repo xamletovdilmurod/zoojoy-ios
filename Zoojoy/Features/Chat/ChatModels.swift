@@ -317,7 +317,7 @@ struct Message: Codable, Identifiable, Equatable {
              mediaGroupId, locationLat, locationLon, locationLabel,
              locationLiveUntil, locationUpdatedAt, adoptionAgreement,
              adoptionRequest, reactions, replyTo, isSystem, isRead,
-             isDeleted, editedAt, readAt, createdAt
+             isDeleted, editedAt, readAt, createdAt, clientId
     }
 
     /// Bulletproof decode: only `id` is required (tolerant of Int-or-String).
@@ -357,6 +357,10 @@ struct Message: Codable, Identifiable, Equatable {
         editedAt         = try? c.decodeIfPresent(Date.self, forKey: .editedAt)
         readAt           = try? c.decodeIfPresent(Date.self, forKey: .readAt)
         createdAt        = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
+        // Server now echoes the client-minted id (set on send), so the live
+        // socket / HTTP echo collapses onto its optimistic twin instead of
+        // appending a duplicate bubble.
+        clientId         = ChatDecode.string(c, .clientId)
     }
 }
 

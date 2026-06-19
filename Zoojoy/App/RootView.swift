@@ -4,53 +4,70 @@ import SwiftUI
 /// either the auth flow or the signed-in tab bar.
 struct RootView: View {
     @EnvironmentObject private var auth: AuthStore
-    /// Once the safety timer fires we stop showing the splash even if the
-    /// store is still `.loading`, so the app can never hang on launch.
-    @State private var bootTimedOut = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            switch auth.phase {
-            case .loading:
-                if bootTimedOut {
-                    // Bootstrap stalled (slow/no network). AuthStore keeps the
-                    // session when offline, so fall back to whatever a stored
-                    // token implies: signed-in shell vs. the auth gate.
-                    if TokenStore.shared.isLoggedIn {
-                        SignedInView(user: ResponseCache.shared.object(for: AuthStore.meCacheKey) ?? User(id: -1))
-                            .transition(launchHandoff)
-                    } else {
-                        AuthGateView()
-                            .transition(launchHandoff)
-                    }
-                } else {
-                    LaunchView()
+            if showLaunch {
+                // Hold the branded splash while we validate the session AND
+                // warm the first content (so the user never lands on empty
+                // tabs). On a transient boot failure we keep the splash but
+                // swap the spinner for a status line + Retry, rather than
+                // dissolving into a blank signed-in shell.
+                LaunchView(
+                    message: auth.bootError,
+                    isError: auth.bootError != nil,
+                    onRetry: auth.bootError != nil
+                        ? { Task { await auth.bootstrap() } }
+                        : nil
+                )
+                .transition(launchHandoff)
+            } else {
+                switch auth.phase {
+                case .loading:
+                    // Covered by showLaunch above; this is just exhaustiveness.
+                    LaunchView().transition(launchHandoff)
+                case .signedOut:
+                    AuthGateView()
+                        .transition(launchHandoff)
+                case let .signedIn(user):
+                    SignedInView(user: user)
                         .transition(launchHandoff)
                 }
-            case .signedOut:
-                AuthGateView()
-                    .transition(launchHandoff)
-            case let .signedIn(user):
-                SignedInView(user: user)
-                    .transition(launchHandoff)
             }
         }
         // Smooth crossfade + gentle scale as the splash hands off to the
         // resolved app, instead of a hard cut.
         .animation(.easeInOut(duration: 0.45), value: handoffKey)
-        .task(id: phaseIsLoading) {
-            // Arm a safety timeout only while we're on the splash. If the
-            // phase resolves the task is cancelled and the timeout never trips.
-            guard auth.phase == .loading else { return }
-            bootTimedOut = false
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
-            if !Task.isCancelled { bootTimedOut = true }
+        .task(id: bootGateActive) {
+            // Arm a safety cap only while the boot gate is up. If the gate
+            // clears (bootReady / signed-out / bootError) the task is
+            // cancelled and the cap never trips. On expiry we DON'T force the
+            // splash away — we ask the store to surface a retryable bootError,
+            // so the screen offers Retry instead of an empty app.
+            guard bootGateActive else { return }
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if !Task.isCancelled { auth.markBootTimedOut() }
         }
     }
 
-    /// Re-arms the safety timer task whenever we (re)enter the loading phase.
-    private var phaseIsLoading: Bool { auth.phase == .loading }
+    /// The splash stays up while the session is resolving, or while a signed-in
+    /// session is still warming its first content — including when a transient
+    /// boot error needs the Retry affordance shown over the branded backdrop.
+    private var showLaunch: Bool {
+        if auth.bootError != nil { return true }
+        switch auth.phase {
+        case .loading: return true
+        case .signedIn: return !auth.bootReady
+        case .signedOut: return false
+        }
+    }
+
+    /// True while the safety cap should be armed: we're gating boot and no
+    /// retryable error has surfaced yet.
+    private var bootGateActive: Bool {
+        auth.bootError == nil && showLaunch
+    }
 
     /// Crossfade + a touch of scale so the launch sequence dissolves into the
     /// app rather than snapping. The splash shrinks slightly as it leaves; the
@@ -67,8 +84,9 @@ struct RootView: View {
     /// A single value that flips whenever the visible top-level branch should
     /// change, so `.animation(value:)` drives exactly the splash→app handoff.
     private var handoffKey: Int {
+        if showLaunch { return auth.bootError != nil ? 1 : 0 }
         switch auth.phase {
-        case .loading: return bootTimedOut ? 1 : 0
+        case .loading: return 0
         case .signedOut: return 2
         case .signedIn: return 3
         }
@@ -329,7 +347,7 @@ enum MoreRoute: String, Identifiable, Hashable {
     /// SellerDashboard) are wrapped in a fresh stack that supplies the bar.
     var ownsNavigationStack: Bool {
         switch self {
-        case .settings, .saved, .paws, .sellerDashboard: return false
+        case .settings, .saved, .paws, .sellerDashboard, .channels: return false
         default: return true
         }
     }

@@ -18,6 +18,14 @@ struct LaunchView: View {
     /// Brand violet (#7C5CFC) — the second half of the coral→violet identity.
     private static let violet = Color(hex: 0x7C5CFC)
 
+    /// Optional status line shown under the wordmark (e.g. a boot error).
+    var message: String? = nil
+    /// When true, the progress spinner is replaced by the status line + a
+    /// brand-styled Retry button (the boot loader hit a transient failure).
+    var isError: Bool = false
+    /// Invoked by the Retry button; nil hides it.
+    var onRetry: (() -> Void)? = nil
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Drives the staged entrance. Toggled once on appear so the spring runs
@@ -158,18 +166,56 @@ struct LaunchView: View {
             .offset(y: entered || reduceMotion ? 0 : 12)
     }
 
-    // MARK: - Progress hint
+    // MARK: - Progress hint / boot-error footer
 
     private var progress: some View {
-        VStack {
+        VStack(spacing: 14) {
             Spacer()
-            ProgressView()
-                .controlSize(.regular)
-                .tint(Self.coral)
-                .opacity(entered ? 0.85 : 0)
-                .padding(.bottom, 56)
+            if isError {
+                errorFooter
+            } else {
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(Self.coral)
+                    .opacity(entered ? 0.85 : 0)
+            }
         }
-        .ignoresSafeArea()
+        .padding(.bottom, 56)
+        .padding(.horizontal, 32)
+        .ignoresSafeArea(edges: .top)
+    }
+
+    /// Shown in place of the spinner on a transient boot failure: a short
+    /// status line and a brand-styled Retry button. Reduce-motion safe — it
+    /// just fades in with the rest of the entrance (no spring/sweep here).
+    @ViewBuilder
+    private var errorFooter: some View {
+        Text(message ?? "Не удалось загрузить данные.")
+            .font(.system(size: 15, weight: .medium, design: .rounded))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+
+        if let onRetry {
+            Button(action: onRetry) {
+                Text("Повторить")
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 34)
+                    .background(
+                        Capsule().fill(
+                            LinearGradient(
+                                colors: [Self.coral, Self.coralDeep],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    )
+                    .shadow(color: Self.coral.opacity(0.35), radius: 12, x: 0, y: 6)
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 

@@ -22,7 +22,12 @@ private let circleCacheLog = Logger(subsystem: "com.zoojoy.circle", category: "c
 ///     peer's messages read server-side. (No separate mark-read call.)
 @MainActor
 final class ConversationViewModel: ObservableObject {
-    @Published var messages: [Message] = []
+    @Published var messages: [Message] = [] {
+        didSet { daySections = computeDaySections() }
+    }
+    /// Pre-bucketed day sections the view renders. Recomputed only when
+    /// `messages` / `visibleWindow` change — never during a plain body eval.
+    @Published private(set) var daySections: [DaySection] = []
     @Published var conversation: Conversation?
     @Published var presence: Presence?
     @Published var loading = false
@@ -56,7 +61,9 @@ final class ConversationViewModel: ObservableObject {
     /// or a scroll jump. The backend's messages endpoint has no
     /// older-than cursor (it returns the last 100 + `after_id` for newer),
     /// so paging older is a reveal over the in-hand list.
-    @Published private(set) var visibleWindow = 40
+    @Published private(set) var visibleWindow = 40 {
+        didSet { if visibleWindow != oldValue { daySections = computeDaySections() } }
+    }
     private let windowPage = 30
     /// The message id at the top of the current visible window — the view
     /// pins the scroll to this row when a page is prepended so the content
@@ -359,9 +366,14 @@ final class ConversationViewModel: ObservableObject {
         var m = messages[i]
         if let v = patch.text { m.text = v }
         if let v = patch.reactions {
-            // Live reaction over the WS — bounce it in if it actually changed.
-            if v != m.reactions { bumpReaction(patch.id) }
-            m.reactions = v
+            // The WS payload is the FULL combined summary of ALL users, so we
+            // always apply it — merged into the existing capsule order so the
+            // row never reorders/flips. Bounce only when it actually changed
+            // (our own just-applied optimistic state merges to a no-op, so no
+            // double-bounce; another user's reaction bounces once).
+            let merged = Self.mergeReactions(m.reactions, server: v)
+            if merged != m.reactions { bumpReaction(patch.id) }
+            m.reactions = merged
         }
         if let v = patch.editedAt { m.editedAt = v }
         if let v = patch.isRead { m.isRead = v }
@@ -472,7 +484,7 @@ final class ConversationViewModel: ObservableObject {
 
         Task {
             do {
-                let real = try await ChatAPI.sendMessage(conversationId, text: text, replyTo: reply)
+                let real = try await ChatAPI.sendMessage(conversationId, text: text, replyTo: reply, clientId: cid)
                 confirm(clientId: cid, with: real)
             } catch {
                 markFailed(clientId: cid)
@@ -496,7 +508,7 @@ final class ConversationViewModel: ObservableObject {
             do {
                 let real = try await ChatAPI.sendImage(conversationId, imageData: data,
                                                         filename: filename, mime: mime, replyTo: reply,
-                                                        onProgress: sink)
+                                                        clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -520,7 +532,7 @@ final class ConversationViewModel: ObservableObject {
             do {
                 let real = try await ChatAPI.sendAttachment(conversationId, fileData: data,
                                                             filename: filename, mime: mime, replyTo: reply,
-                                                            onProgress: sink)
+                                                            clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -547,7 +559,7 @@ final class ConversationViewModel: ObservableObject {
             do {
                 let real = try await ChatAPI.sendVideo(conversationId, videoData: data,
                                                        filename: filename, mime: mime,
-                                                       replyTo: reply, onProgress: sink)
+                                                       replyTo: reply, clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -622,7 +634,7 @@ final class ConversationViewModel: ObservableObject {
         Task {
             do {
                 let real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: duration,
-                                                        replyTo: reply, onProgress: sink)
+                                                        replyTo: reply, clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -672,7 +684,7 @@ final class ConversationViewModel: ObservableObject {
                 }.value
                 let real = try await ChatAPI.sendCircleVideo(
                     convoId, videoData: data, duration: duration, replyTo: reply,
-                    onProgress: { f in sink(f) })
+                    clientId: cid, onProgress: { f in sink(f) })
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -888,51 +900,108 @@ final class ConversationViewModel: ObservableObject {
     ///   When a media message carries no caption, a short kind label
     ///   (the same one the chat list shows) is forwarded instead so the
     ///   forward is never silently empty.
+    /// Transient "Переслано" confirmation shown after a successful forward
+    /// (the target is a different thread, so there's no bubble here to flip).
+    @Published var forwardToast: String?
+
     func forward(message: Message, toConversationId targetId: Int) {
         // Real server-side forward: the backend copies the source message's
         // text AND media (circle video, image, voice, file, location) into
         // the target by file reference, so a circle forwards as a circle —
         // not as the «🎥 Кружок» placeholder text. Needs a server id; an
         // optimistic/not-yet-sent bubble has none, so fall back to text.
-        if message.id > 0 {
-            Task { _ = try? await ChatAPI.forwardMessage(targetId, sourceMessageId: message.id) }
-            return
+        let cid = mintClientId()
+        let fallback: String? = message.id > 0 ? nil : {
+            let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = (trimmed.isEmpty ? message.previewText : trimmed)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return body.isEmpty ? nil : body
+        }()
+        // Was fire-and-forget with `try?`, so a failed forward (e.g. target
+        // was a hidden/blocked thread) vanished silently and looked like it
+        // "disappeared after reopen". Now we await the result and surface
+        // success (toast) or failure (error alert) so the outcome is real.
+        Task {
+            do {
+                if message.id > 0 {
+                    _ = try await ChatAPI.forwardMessage(targetId, sourceMessageId: message.id, clientId: cid)
+                } else if let fallback {
+                    _ = try await ChatAPI.sendMessage(targetId, text: fallback, clientId: cid)
+                } else {
+                    return
+                }
+                showForwardToast(t("chat.forwarded", "Переслано"))
+            } catch {
+                actionError = zjErrorMessage(error)
+            }
         }
-        let trimmedText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let payload = (trimmedText.isEmpty ? message.previewText : trimmedText)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !payload.isEmpty else { return }
-        Task { _ = try? await ChatAPI.sendMessage(targetId, text: payload) }
+    }
+
+    private func showForwardToast(_ text: String) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { forwardToast = text }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_700_000_000)
+            withAnimation(.easeOut(duration: 0.25)) {
+                if forwardToast == text { forwardToast = nil }
+            }
+        }
     }
 
     // MARK: - Reactions
 
     func toggleReaction(_ msg: Message, emoji: String) {
         guard msg.id > 0 else { return }
-        // Optimistic toggle.
-        if let i = messages.firstIndex(where: { $0.id == msg.id }) {
-            var rs = messages[i].reactions
-            if let ri = rs.firstIndex(where: { $0.emoji == emoji }) {
-                if rs[ri].mine {
-                    rs[ri].count -= 1
-                    rs[ri].mine = false
-                    if rs[ri].count <= 0 { rs.remove(at: ri) }
-                } else {
-                    rs[ri].count += 1
-                    rs[ri].mine = true
-                }
+        guard let i = messages.firstIndex(where: { $0.id == msg.id }) else { return }
+        // Snapshot for rollback if the server rejects the toggle.
+        let snapshot = messages[i].reactions
+        // Optimistic toggle — instant. The server is authoritative for the
+        // distinct-emoji cap (per tier); rather than guess it locally (and
+        // risk removing the wrong capsule), we let the HTTP response reconcile.
+        var rs = snapshot
+        if let ri = rs.firstIndex(where: { $0.emoji == emoji }) {
+            if rs[ri].mine {
+                rs[ri].count -= 1
+                rs[ri].mine = false
+                if rs[ri].count <= 0 { rs.remove(at: ri) }
             } else {
-                rs.append(Reaction(emoji: emoji, count: 1, mine: true))
+                rs[ri].count += 1
+                rs[ri].mine = true
             }
-            messages[i].reactions = rs
-            bumpReaction(msg.id)
+        } else {
+            rs.append(Reaction(emoji: emoji, count: 1, mine: true))
         }
+        messages[i].reactions = rs
+        bumpReaction(msg.id)
         Task {
-            if let result = try? await ChatAPI.reactToMessage(msg.id, emoji: emoji),
-               let i = messages.firstIndex(where: { $0.id == result.messageId }) {
-                messages[i].reactions = result.reactions
+            do {
+                // Reconcile against server truth, merged into the existing
+                // capsule order so nothing reorders/flips after the tap.
+                let result = try await ChatAPI.reactToMessage(msg.id, emoji: emoji)
+                if let j = messages.firstIndex(where: { $0.id == result.messageId }) {
+                    messages[j].reactions = Self.mergeReactions(messages[j].reactions, server: result.reactions)
+                }
+            } catch {
+                // Roll back so a failed reaction doesn't linger unconfirmed.
+                if let j = messages.firstIndex(where: { $0.id == msg.id }) {
+                    messages[j].reactions = snapshot
+                }
             }
         }
+    }
+
+    /// Merge a server reaction summary into the current capsule order: keep
+    /// the on-screen order of emojis already shown (updating their count/mine),
+    /// drop any the server no longer reports, then append server-only emojis.
+    /// Keeps the row visually stable across the optimistic→confirmed handoff.
+    private static func mergeReactions(_ current: [Reaction], server: [Reaction]) -> [Reaction] {
+        let byEmoji = Dictionary(server.map { ($0.emoji, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: [Reaction] = []
+        var seen = Set<String>()
+        for r in current {
+            if let s = byEmoji[r.emoji] { out.append(s); seen.insert(r.emoji) }
+        }
+        for s in server where !seen.contains(s.emoji) { out.append(s) }
+        return out
     }
 
     // MARK: - Edit / delete
@@ -1263,7 +1332,11 @@ extension ConversationViewModel {
         let messages: [Message]
     }
 
-    var daySections: [DaySection] {
+    /// Rebuilt only when `messages` or `visibleWindow` change (via their
+    /// didSet), then cached in the published `daySections`. Keeping it out of
+    /// view-body evaluation means a reaction bounce / typing / presence tick
+    /// no longer re-buckets the whole thread (two full layout passes per tap).
+    private func computeDaySections() -> [DaySection] {
         // Only the most recent `visibleWindow` rows render; scrolling to
         // the top reveals the previous page (see `revealOlderPage`).
         let all = messages.filter { $0.isDeleted != true }

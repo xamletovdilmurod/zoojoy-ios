@@ -55,11 +55,15 @@ final class StoryComposerViewModel: ObservableObject {
         previews = []
         guard !items.isEmpty else { return }
 
-        // Video case: the first selected item reports a movie content
-        // type. PhotosPicker still hands its file's bytes back through
-        // `Data.self`, so no custom Transferable is needed.
+        // Video case: detect leniently. Some picked clips report their UTType
+        // as `.video`/`.audiovisualContent` rather than strictly `.movie` —
+        // the old `.movie`-only check silently dropped those ("can't choose
+        // video"). Treat any AV-conforming type as a video. PhotosPicker still
+        // hands the bytes back through `Data.self`, so no custom Transferable.
         if let first = items.first,
-           first.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+           first.supportedContentTypes.contains(where: {
+               $0.conforms(to: .movie) || $0.conforms(to: .video) || $0.conforms(to: .audiovisualContent)
+           }) {
             if let data = try? await first.loadTransferable(type: Data.self) {
                 video = .init(data: data, filename: "story.mp4", mime: "video/mp4")
             }

@@ -86,10 +86,32 @@ actor APIClient {
                 try Self.throwIfError(rHttp, rData)
                 return rData
             }
+            // Refresh returned false. Two very different cases:
+            //   • FORCED LOGOUT — the refresh endpoint itself answered 401, so
+            //     refreshAccessToken already cleared the Keychain (isLoggedIn
+            //     is now false). Fall through to throwIfError(401) as a real
+            //     auth failure; AuthStore has already been told to sign out.
+            //   • TRANSIENT — refresh failed on a 5xx/proxy munge/offline, so
+            //     the tokens are intact. Surface the *original* 401 as a typed
+            //     retryable server error so the boot loader can offer Retry
+            //     instead of nuking the session.
+            if tokens.isLoggedIn {
+                throw APIError.server(status: 401, message: nil)
+            }
         }
 
         try Self.throwIfError(http, data)
         return data
+    }
+
+    /// Proactively refresh the access token if it is missing or about to
+    /// expire (per `TokenStore.accessTokenIsExpired`), so the boot path's
+    /// first authed request doesn't have to eat a 401 first. Reuses the
+    /// existing single-flight refresh, so a concurrent 401 awaits the same
+    /// in-flight refresh. No-op when the token is still valid.
+    func ensureValidAccessToken() async {
+        guard tokens.accessTokenIsExpired else { return }
+        _ = await refreshAccessToken()
     }
 
     // MARK: - List endpoints (envelope-or-array tolerant, per-row safe)
