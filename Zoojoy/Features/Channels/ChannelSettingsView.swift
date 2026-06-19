@@ -62,7 +62,18 @@ struct ChannelSettingsView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.channel == nil {
+            if let channel = model.channel, !channel.canPost {
+                ContentUnavailableView(t("channelSettings.noAccess", "Нет доступа"),
+                                       systemImage: "lock.fill",
+                                       description: Text(t("channelSettings.noAccessDesc", "Доступно только владельцу канала или модератору.")))
+            } else if let channel = model.channel {
+                content(channel: channel)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                // Always render content in the initial/loading state — an empty
+                // body never "appears", so `.task` wouldn't fire and the screen
+                // would stay blank without ever loading.
                 List {
                     Section {
                         ForEach(0..<3, id: \.self) { _ in SkeletonRow(avatar: false, lines: 1) }
@@ -70,14 +81,6 @@ struct ChannelSettingsView: View {
                 }
                 .listStyle(.insetGrouped)
                 .shimmering()
-            } else if let error = model.error, model.channel == nil {
-                LoadFailureView(message: error) { Task { await model.load() } }
-            } else if let channel = model.channel, !channel.canPost {
-                ContentUnavailableView(t("channelSettings.noAccess", "Нет доступа"),
-                                       systemImage: "lock.fill",
-                                       description: Text(t("channelSettings.noAccessDesc", "Доступно только владельцу канала или модератору.")))
-            } else if let channel = model.channel {
-                content(channel: channel)
             }
         }
         .navigationTitle(t("channelSettings.title", "Настройки канала"))

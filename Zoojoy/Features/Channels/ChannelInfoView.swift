@@ -30,6 +30,7 @@ final class ChannelInfoViewModel: ObservableObject {
 struct ChannelInfoView: View {
     let slug: String
     @StateObject private var model: ChannelInfoViewModel
+    @State private var browser = InAppBrowser()
 
     init(slug: String) {
         self.slug = slug
@@ -38,16 +39,20 @@ struct ChannelInfoView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.channel == nil {
-                infoSkeleton
-            } else if let error = model.error, model.channel == nil {
-                LoadFailureView(message: error) { Task { await model.load() } }
-            } else if let channel = model.channel {
+            if let channel = model.channel {
                 content(channel: channel)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                // Always render content in the initial/loading state — an empty
+                // body never "appears", so `.task` wouldn't fire and the screen
+                // would sit blank without ever loading.
+                infoSkeleton
             }
         }
         .navigationTitle(t("channels.info.title", "Информация"))
         .navigationBarTitleDisplayMode(.inline)
+        .inAppBrowser(browser)
         .toolbar {
             if let channel = model.channel, channel.canPost {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -101,9 +106,10 @@ struct ChannelInfoView: View {
 
             if !channel.description.isEmpty {
                 Section(t("volunteer.descLabel", "Описание")) {
-                    Text(channel.description)
+                    LinkifiedText(text: channel.description, tint: .pink, baseColor: .primary) { browser.open($0) }
                         .font(.body)
                         .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 

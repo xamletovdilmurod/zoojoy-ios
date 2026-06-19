@@ -387,6 +387,8 @@ struct ChannelPostCard: View {
     var onDelete: () -> Void = {}
     var onImageTap: (URL) -> Void = { _ in }
 
+    @State private var browser = InAppBrowser()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let url = post.imageURL {
@@ -412,9 +414,10 @@ struct ChannelPostCard: View {
                 }
 
                 if !post.text.isEmpty {
-                    Text(post.text)
+                    LinkifiedText(text: post.text, tint: .pink, baseColor: .primary) { browser.open($0) }
                         .font(.body)
                         .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 HStack(spacing: 4) {
@@ -437,6 +440,7 @@ struct ChannelPostCard: View {
                 Button(role: .destructive) { onDelete() } label: { Label(t("common.delete", "Удалить"), systemImage: "trash") }
             }
         }
+        .inAppBrowser(browser)
     }
 
     @ViewBuilder
