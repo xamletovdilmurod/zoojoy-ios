@@ -27,6 +27,14 @@ final class ChannelsListViewModel: ObservableObject {
 struct ChannelsListView: View {
     @EnvironmentObject private var auth: AuthStore
     @StateObject private var model = ChannelsListViewModel()
+    /// Channel detail + create open as full-screen COVERS, not NavigationLink
+    /// pushes. This list lives inside the More-menu's transitioning, nested
+    /// NavigationStack, where on iOS 26 a push does NOT materialise its
+    /// destination — the channel feed came up blank and never even fired its
+    /// load (.task). A cover presents in its own fresh navigation context, so
+    /// the feed renders every time (and the tab bar is naturally hidden).
+    @State private var openedChannel: Channel?
+    @State private var showCreate = false
 
     private var isStaff: Bool {
         if case let .signedIn(user) = auth.phase { return user.isStaff ?? false }
@@ -36,9 +44,7 @@ struct ChannelsListView: View {
     /// Standalone "Создать канал" banner used in the cold-load skeleton
     /// (the loaded state renders the same affordance as a List section).
     private var createBanner: some View {
-        NavigationLink {
-            NewChannelView()
-        } label: {
+        Button { showCreate = true } label: {
             HStack(spacing: 12) {
                 Image(systemName: "plus.circle.fill")
                     .font(.title2)
@@ -57,6 +63,7 @@ struct ChannelsListView: View {
             .background(Color(red: 0.13, green: 0.62, blue: 0.85),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .buttonStyle(.plain)
         .padding(.horizontal)
         .padding(.top, 8)
     }
@@ -75,8 +82,8 @@ struct ChannelsListView: View {
                     List {
                         if isStaff {
                             Section {
-                                NavigationLink {
-                                    NewChannelView()
+                                Button {
+                                    showCreate = true
                                 } label: {
                                     HStack(spacing: 12) {
                                         Image(systemName: "plus.circle.fill")
@@ -90,9 +97,12 @@ struct ChannelsListView: View {
                                                 .font(.caption)
                                                 .foregroundStyle(.white.opacity(0.8))
                                         }
+                                        Spacer()
                                     }
                                     .padding(.vertical, 4)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                                 .listRowBackground(Color(red: 0.13, green: 0.62, blue: 0.85))
                             }
                         }
@@ -104,17 +114,13 @@ struct ChannelsListView: View {
                         } else {
                             Section {
                                 ForEach(model.channels) { channel in
-                                    NavigationLink {
-                                        // No zoom transition here: the channel
-                                        // feed hides the tab bar, and a zoom
-                                        // transition + `.toolbar(.hidden, for:
-                                        // .tabBar)` together render a blank
-                                        // destination on iOS 26. A plain push
-                                        // renders the feed AND hides the bar.
-                                        ChannelView(slug: channel.slug)
+                                    Button {
+                                        openedChannel = channel
                                     } label: {
                                         ChannelRow(channel: channel)
+                                            .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -126,6 +132,32 @@ struct ChannelsListView: View {
             .navigationTitle(t("home.channelsTitle", "Каналы"))
             .task { if model.channels.isEmpty { await model.load() } }
             .sectionNavStack()
+            // Present in a fresh navigation context so the feed renders
+            // reliably (see `openedChannel` note above).
+            .fullScreenCover(item: $openedChannel) { channel in
+                coveredStack { ChannelView(slug: channel.slug) } onClose: { openedChannel = nil }
+            }
+            .fullScreenCover(isPresented: $showCreate) {
+                coveredStack { NewChannelView() } onClose: { showCreate = false }
+            }
+    }
+
+    /// Wraps a destination in its own NavigationStack with a leading back
+    /// chevron, for full-screen-cover presentation (Telegram opens channels
+    /// full-screen anyway, and this dodges the broken nested-stack push).
+    @ViewBuilder
+    private func coveredStack<Content: View>(@ViewBuilder _ content: () -> Content,
+                                             onClose: @escaping () -> Void) -> some View {
+        NavigationStack {
+            content()
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: onClose) {
+                            Image(systemName: "chevron.left").fontWeight(.semibold)
+                        }
+                    }
+                }
+        }
     }
 }
 
