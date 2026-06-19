@@ -208,6 +208,7 @@ struct UserProfileView: View {
                 archiveSection(p)
                 channelsSection(p)
                 infoCard(p)
+                sharedHistorySection(p)
             }
             .padding(.bottom, 48)
         }
@@ -585,6 +586,18 @@ struct UserProfileView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(ring, lineWidth: ringWidth)
         )
+    }
+
+    // MARK: Shared history (Telegram "shared media")
+
+    /// Bottom-of-profile shared-history block. Hides itself when you've
+    /// never had a direct 1:1 chat with this user. Tapping a row / file /
+    /// message opens that conversation; a photo opens the zoomable viewer;
+    /// a link opens the in-app browser.
+    private func sharedHistorySection(_ p: PublicProfile) -> some View {
+        SharedHistorySection(userId: p.id) { convoId in
+            openedConversation = Conversation(id: convoId)
+        }
     }
 
     // MARK: Channels

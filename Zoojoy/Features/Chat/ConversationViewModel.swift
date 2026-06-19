@@ -1215,6 +1215,37 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Forwarding restriction (Telegram "restrict saving")
+
+    /// Whether forwarding this chat's messages is currently disabled. Drives
+    /// the More-menu toggle label and hides the per-message Forward action.
+    var forwardingDisabled: Bool { conversation?.forwardingDisabled ?? false }
+
+    /// Toggle Telegram "restrict saving" for this chat. Optimistic: the flag
+    /// flips at once (so the Forward action hides instantly and the menu
+    /// label updates); rolls back + surfaces an error on failure.
+    func toggleForwarding() {
+        guard let c = conversation else { return }
+        let snapshot = c
+        let next = !c.forwardingDisabled
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            conversation?.forwardingDisabled = next
+        }
+        Task {
+            do {
+                let saved = try await ChatAPI.setForwarding(conversationId, disabled: next)
+                if conversation?.forwardingDisabled != saved {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        conversation?.forwardingDisabled = saved
+                    }
+                }
+            } catch {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { conversation = snapshot }
+                actionError = zjErrorMessage(error)
+            }
+        }
+    }
+
     /// Declines the request. The screen pops instantly (returns true at
     /// once) while the decline fires in the background; on a network failure
     /// the conversation state is restored and the error surfaced.

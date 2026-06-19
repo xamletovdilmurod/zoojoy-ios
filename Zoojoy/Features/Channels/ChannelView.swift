@@ -10,6 +10,9 @@ final class ChannelViewModel: ObservableObject {
     @Published var error: String?
     @Published var actionError: String?
 
+    private var socket: ChannelSocket?
+    private var socketTask: Task<Void, Never>?
+
     init(slug: String) { self.slug = slug }
 
     /// Posts come back newest-first (-created_at); the design reads
@@ -42,16 +45,60 @@ final class ChannelViewModel: ObservableObject {
         if let ch = try? await ChannelsAPI.fetchChannel(slug: slug) { channel = ch }
     }
 
-    /// Background polling — the iOS app has no channel WebSocket yet, so we
-    /// mirror the RN feed's 5s `refetchInterval` fallback to surface new
-    /// posts and view-count bumps while the screen is open.
+    /// Real-time: join the channel's broadcast group so new/edited/deleted
+    /// posts land instantly (mirrors the chat socket). Connect once the
+    /// screen appears; the poll below stays a fallback for a dropped socket.
+    func connectSocket() {
+        guard socket == nil else { return }
+        let s = ChannelSocket(slug: slug)
+        socket = s
+        s.connect()
+        socketTask = Task { [weak self] in
+            for await event in s.events {
+                guard let self else { break }
+                switch event {
+                case let .new(post):     self.applyIncoming(post)
+                case let .updated(post): self.applyIncoming(post)
+                case let .deleted(id):   self.applyDeleted(id)
+                }
+            }
+        }
+    }
+
+    func disconnectSocket() {
+        socketTask?.cancel(); socketTask = nil
+        socket?.disconnect(); socket = nil
+    }
+
+    /// Insert a freshly-broadcast post or merge an update onto an existing
+    /// row. `posts` is stored newest-first (`-created_at`), so a brand-new
+    /// post goes to index 0.
+    private func applyIncoming(_ post: ChannelPost) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            if let idx = posts.firstIndex(where: { $0.id == post.id }) {
+                posts[idx] = post
+            } else {
+                posts.insert(post, at: 0)
+            }
+        }
+    }
+
+    private func applyDeleted(_ id: Int) {
+        guard posts.contains(where: { $0.id == id }) else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            posts.removeAll { $0.id == id }
+        }
+    }
+
+    /// Background polling fallback. With the broadcast socket primary this
+    /// only needs to catch a dropped connection, so it runs slowly (15s).
     private var pollTask: Task<Void, Never>?
 
     func startPolling() {
         guard pollTask == nil else { return }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
                 if Task.isCancelled { break }
                 guard let self else { break }
                 if let ps = try? await ChannelsAPI.fetchChannelPosts(slug: self.slug) {
@@ -212,9 +259,13 @@ struct ChannelView: View {
         }
         .task {
             if model.channel == nil { await model.load() }
+            model.connectSocket()
             model.startPolling()
         }
-        .onDisappear { model.stopPolling() }
+        .onDisappear {
+            model.stopPolling()
+            model.disconnectSocket()
+        }
         .fullScreenCover(item: $lightboxImage) { item in
             ChannelImageLightbox(url: item.url) { lightboxImage = nil }
         }
@@ -252,7 +303,10 @@ struct ChannelView: View {
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    if model.orderedPosts.isEmpty {
+                    if model.orderedPosts.isEmpty && model.loading {
+                        ForEach(0..<3, id: \.self) { _ in ChannelPostSkeleton() }
+                            .shimmering()
+                    } else if model.orderedPosts.isEmpty {
                         ContentUnavailableView(t("channels.empty", "Пока нет постов"),
                                                systemImage: "doc.text",
                                                description: nil)

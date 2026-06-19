@@ -483,6 +483,9 @@ struct Conversation: Codable, Identifiable, Equatable, Hashable {
     var globalWallpaperProposedById: Int? = nil
     var createdById: Int? = nil
     var isSpam: Bool? = nil
+    /// Telegram "restrict saving" — when true the server refuses to forward
+    /// this chat's messages and the app hides the Forward action.
+    var forwardingDisabled: Bool = false
     var createdAt: Date? = nil
     var updatedAt: Date? = nil
 
@@ -512,7 +515,8 @@ struct Conversation: Codable, Identifiable, Equatable, Hashable {
              avatarUrl, participants, isRequest, requestInitiator, pinnedMessage,
              pinnedMessages, isPinnedForMe, isSavedMessages, personalWallpaperUrl,
              globalWallpaperUrl, globalWallpaperCaption, globalWallpaperStatus,
-             globalWallpaperProposedById, createdById, isSpam, createdAt, updatedAt
+             globalWallpaperProposedById, createdById, isSpam, forwardingDisabled,
+             createdAt, updatedAt
     }
 
     /// Bulletproof decode: only `id` is required (tolerant of Int-or-String).
@@ -542,6 +546,7 @@ struct Conversation: Codable, Identifiable, Equatable, Hashable {
         globalWallpaperProposedById = ChatDecode.int(c, .globalWallpaperProposedById)
         createdById       = ChatDecode.int(c, .createdById)
         isSpam            = ChatDecode.bool(c, .isSpam)
+        forwardingDisabled = ChatDecode.bool(c, .forwardingDisabled) ?? false
         createdAt         = try? c.decodeIfPresent(Date.self, forKey: .createdAt)
         updatedAt         = try? c.decodeIfPresent(Date.self, forKey: .updatedAt)
     }

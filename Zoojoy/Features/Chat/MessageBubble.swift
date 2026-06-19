@@ -29,6 +29,9 @@ struct MessageBubble: View {
     /// Stop broadcasting this live-location message (shown only on my own
     /// in-flight live share). Nil for everything else.
     var onStopLive: (() -> Void)? = nil
+    /// False when the chat has "restrict saving" on — hides the Forward
+    /// action (the server also refuses, this just matches the UI).
+    var canForward: Bool = true
 
     @State private var browser = InAppBrowser()
     @State private var imageItem: ImageViewerItem?
@@ -496,7 +499,9 @@ struct MessageBubble: View {
         }
         .controlGroupStyle(.compactMenu)
         Button { onReply() } label: { Label(t("common.reply", "Ответить"), systemImage: "arrowshape.turn.up.left") }
-        Button { onForward() } label: { Label(t("chat.forward", "Переслать"), systemImage: "arrowshape.turn.up.right") }
+        if canForward {
+            Button { onForward() } label: { Label(t("chat.forward", "Переслать"), systemImage: "arrowshape.turn.up.right") }
+        }
         if message.id > 0 {
             Button { onTogglePin() } label: {
                 isPinned

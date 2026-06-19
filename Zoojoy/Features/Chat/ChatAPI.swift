@@ -91,6 +91,34 @@ enum ChatAPI {
                               body: ForwardBody(forwardFrom: sourceMessageId, clientId: clientId))
     }
 
+    private struct ForwardingBody: Encodable { let disabled: Bool }
+    private struct ForwardingResult: Decodable { let forwardingDisabled: Bool }
+
+    /// `POST /chat/conversations/{id}/forwarding/` — Telegram "restrict
+    /// saving". While disabled, the server refuses to forward this chat's
+    /// messages. Returns the resulting flag.
+    @discardableResult
+    static func setForwarding(_ conversationId: Int, disabled: Bool) async throws -> Bool {
+        let r: ForwardingResult = try await api.request(
+            "chat/conversations/\(conversationId)/forwarding/",
+            method: .post, body: ForwardingBody(disabled: disabled))
+        return r.forwardingDisabled
+    }
+
+    // MARK: - Shared history (public-profile "shared media")
+
+    struct SharedHistory: Decodable {
+        let conversationId: Int?
+        let results: [Message]
+    }
+
+    /// `GET /chat/conversations/with-user/{userId}/shared/?filter=…` — the
+    /// EXISTING 1:1 conversation's messages with a user, filtered by type for
+    /// the public-profile tabs. `conversationId` is nil when never chatted.
+    static func fetchSharedHistory(userId: Int, filter: String) async throws -> SharedHistory {
+        try await api.request("chat/conversations/with-user/\(userId)/shared/?filter=\(filter)")
+    }
+
     // MARK: - Send (media via multipart)
 
     /// `POST /chat/conversations/{id}/messages/` with an `image` part.

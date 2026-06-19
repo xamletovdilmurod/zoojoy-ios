@@ -77,6 +77,25 @@ struct ConversationView: View {
                         .foregroundStyle(model.searchOpen ? Color.pink : Color.primary)
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                if model.conversation?.isSavedMessages != true {
+                    Menu {
+                        Button {
+                            model.toggleForwarding()
+                        } label: {
+                            Label(model.forwardingDisabled
+                                    ? t("chat.allowForwarding", "Разрешить пересылку")
+                                    : t("chat.restrictForwarding", "Запретить пересылку"),
+                                  systemImage: model.forwardingDisabled
+                                    ? "lock.open"
+                                    : "lock")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(Color.primary)
+                    }
+                }
+            }
         }
         .task {
             if case let .signedIn(user) = auth.phase {
@@ -368,7 +387,8 @@ struct ConversationView: View {
             onRetry: { model.retry(msg) },
             isPinned: model.isMessagePinned(msg),
             onTogglePin: { model.isMessagePinned(msg) ? model.unpin(msg) : model.pin(msg) },
-            onStopLive: model.liveLocationMessageId == msg.id ? { model.stopLiveLocation() } : nil
+            onStopLive: model.liveLocationMessageId == msg.id ? { model.stopLiveLocation() } : nil,
+            canForward: !model.forwardingDisabled
         )
         .background {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
