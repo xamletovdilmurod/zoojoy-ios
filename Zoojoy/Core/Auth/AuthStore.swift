@@ -195,14 +195,21 @@ final class AuthStore: ObservableObject {
     }
 
     func logout() async {
-        if let refresh = tokens.refresh {
-            struct Body: Encodable { let refresh: String }
-            _ = try? await api.requestData("auth/logout/", method: .post, body: Body(refresh: refresh))
-        }
+        // Instant: clear local state + switch to the auth screen immediately,
+        // then revoke the refresh token on the server in the background so the
+        // user never waits on the network to sign out.
+        let refresh = tokens.refresh
         tokens.clear()
         bootError = nil
         bootReady = true
         phase = .signedOut
+        if let refresh {
+            struct Body: Encodable { let refresh: String }
+            Task.detached {
+                _ = try? await APIClient.shared.requestData(
+                    "auth/logout/", method: .post, body: Body(refresh: refresh))
+            }
+        }
     }
 
     private func handleForcedLogout() {

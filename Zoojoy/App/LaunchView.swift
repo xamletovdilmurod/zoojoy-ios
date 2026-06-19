@@ -90,33 +90,43 @@ struct LaunchView: View {
                 .scaleEffect(pulse ? 1.06 : 0.92)
                 .opacity(entered ? 1 : 0)
 
-            // Thin glass ring that gives the coin a rim of light.
-            Circle()
-                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
-                .background(Circle().fill(.ultraThinMaterial))
-                .frame(width: 124, height: 124)
-                .shadow(color: Self.coral.opacity(0.30), radius: 18, x: 0, y: 10)
-                .scaleEffect(entered ? 1 : 0.6)
-                .opacity(entered ? 1 : 0)
+            if let gif = Self.bootGIFURL {
+                // Branded animated boot mark — the bundled GIF, rendered
+                // (and looping) via the app's GIF engine, centered in the halo.
+                AnimatedImage(url: gif, contentMode: .fit)
+                    .frame(width: 200, height: 200)
+                    .scaleEffect(entered ? 1 : 0.7)
+                    .opacity(entered ? 1 : 0)
+            } else {
+                // Thin glass ring that gives the coin a rim of light.
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .frame(width: 124, height: 124)
+                    .shadow(color: Self.coral.opacity(0.30), radius: 18, x: 0, y: 10)
+                    .scaleEffect(entered ? 1 : 0.6)
+                    .opacity(entered ? 1 : 0)
 
-            mark
-                .scaleEffect(entered ? 1 : 0.4)
-                .opacity(entered ? 1 : 0)
-                .rotationEffect(.degrees(entered || reduceMotion ? 0 : -12))
-                .overlay { sweepHighlight }
-                .mask {
-                    // The mark itself when drawn (so the sweep follows the
-                    // glyph); a rounded square for the bundled logo art.
-                    if Self.hasLogoAsset {
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .frame(width: 84, height: 84)
-                    } else {
-                        Image(systemName: "pawprint.fill")
-                            .font(.system(size: 56, weight: .semibold))
+                mark
+                    .scaleEffect(entered ? 1 : 0.4)
+                    .opacity(entered ? 1 : 0)
+                    .rotationEffect(.degrees(entered || reduceMotion ? 0 : -12))
+                    .overlay { sweepHighlight }
+                    .mask {
+                        if Self.hasLogoAsset {
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .frame(width: 84, height: 84)
+                        } else {
+                            Image(systemName: "pawprint.fill")
+                                .font(.system(size: 56, weight: .semibold))
+                        }
                     }
-                }
+            }
         }
     }
+
+    /// The bundled boot animation (Resources/launch.gif), if present.
+    private static let bootGIFURL = Bundle.main.url(forResource: "launch", withExtension: "gif")
 
     /// Brand art if bundled, else the drawn coral→violet paw mark.
     @ViewBuilder

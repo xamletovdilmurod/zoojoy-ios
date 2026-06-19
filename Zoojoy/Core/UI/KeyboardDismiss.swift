@@ -36,8 +36,17 @@ private struct KeyboardDismissInstaller: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        DispatchQueue.main.async {
-            guard let window = uiView.window else { return }
+        // Retry until the view is actually in a window — the old one-shot
+        // `guard let window` silently gave up when the window wasn't ready
+        // (common on first appear / inside sheets), leaving the recognizer
+        // never installed, so tapping outside didn't dismiss the keyboard.
+        func install(_ attempt: Int) {
+            guard let window = uiView.window else {
+                if attempt < 15 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { install(attempt + 1) }
+                }
+                return
+            }
             let already = window.gestureRecognizers?.contains { $0 is KeyboardDismissTap } ?? false
             if already { return }
             let tap = KeyboardDismissTap(target: context.coordinator,
@@ -46,6 +55,7 @@ private struct KeyboardDismissInstaller: UIViewRepresentable {
             tap.delegate = context.coordinator
             window.addGestureRecognizer(tap)
         }
+        DispatchQueue.main.async { install(0) }
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {

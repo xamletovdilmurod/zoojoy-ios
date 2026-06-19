@@ -39,6 +39,9 @@ struct RootView: View {
         // Smooth crossfade + gentle scale as the splash hands off to the
         // resolved app, instead of a hard cut.
         .animation(.easeInOut(duration: 0.45), value: handoffKey)
+        // Tap anywhere outside a field dismisses the keyboard, app-wide
+        // (window-level, idempotent — covers login, tabs, sheets).
+        .dismissKeyboardOnTap()
         .task(id: bootGateActive) {
             // Arm a safety cap only while the boot gate is up. If the gate
             // clears (bootReady / signed-out / bootError) the task is
