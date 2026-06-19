@@ -31,6 +31,10 @@ actor APIClient {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
         config.waitsForConnectivity = true
+        // Sends + media downloads share this session; the default 6
+        // connections/host let a flood of circle-video downloads queue a tiny
+        // text send behind them. More headroom keeps sends snappy.
+        config.httpMaximumConnectionsPerHost = 12
         session = URLSession(configuration: config)
     }
 
