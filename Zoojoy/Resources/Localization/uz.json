@@ -2143,5 +2143,6 @@
 "chat.unpin": "Mahkamlashni bekor qilish",
 "stories.upload.loading": "Yuklanmoqda…",
 "stories.upload.failed": "Xatolik",
-"chat.forwarded": "Yuborildi"
+"chat.forwarded": "Yuborildi",
+"stories.composer.camera": "Kamerada suratga olish"
 }

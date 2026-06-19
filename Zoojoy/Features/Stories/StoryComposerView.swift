@@ -86,6 +86,29 @@ final class StoryComposerViewModel: ObservableObject {
         previews = loaded.compactMap { UIImage(data: $0.data) }
     }
 
+    /// A photo captured by the in-app camera becomes the single story frame.
+    func setCameraImage(_ image: UIImage) {
+        guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+        video = nil
+        images = [.init(data: data, filename: "story.jpg", mime: "image/jpeg")]
+        previews = [image]
+    }
+
+    /// A clip recorded by the in-app camera becomes the story video. Bytes are
+    /// read off the main thread so a long clip never freezes the composer.
+    func setCameraVideo(url: URL) {
+        loadingMedia = true
+        Task {
+            let data = try? await Task.detached(priority: .userInitiated) {
+                try Data(contentsOf: url)
+            }.value
+            images = []
+            previews = []
+            if let data { video = .init(data: data, filename: "story.mp4", mime: "video/mp4") }
+            loadingMedia = false
+        }
+    }
+
     /// Hand the built payload to the shared upload store + flip `posted`
     /// IMMEDIATELY so the view dismisses while the multipart POST streams in
     /// the background. The store owns the in-flight upload, paints the
@@ -144,6 +167,7 @@ struct StoryComposerView: View {
     @StateObject private var model = StoryComposerViewModel()
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
+    @State private var showCamera = false
 
     private var currentAuthor: StoryAuthor {
         var a = StoryAuthor()
@@ -197,14 +221,25 @@ struct StoryComposerView: View {
                 model.author = currentAuthor
             }
             .onChange(of: model.pickerItems) { _, _ in Task { await model.loadPicked() } }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraCapture(
+                    onImage: { image in model.setCameraImage(image); showCamera = false },
+                    onVideo: { url in model.setCameraVideo(url: url); showCamera = false },
+                    onCancel: { showCamera = false }
+                )
+                .ignoresSafeArea()
+            }
         }
     }
 
     private var mediaSection: some View {
         Section(t("stories.composer.media", "Медиа")) {
+            Button { showCamera = true } label: {
+                Label(t("stories.composer.camera", "Снять на камеру"), systemImage: "camera.fill")
+            }
             PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 5,
                          matching: .any(of: [.images, .videos])) {
-                Label(model.hasMedia ? t("stories.composer.replaceMedia", "Заменить медиа") : t("stories.composer.pickMedia", "Выбрать фото или видео"),
+                Label(model.hasMedia ? t("stories.composer.replaceMedia", "Заменить медиа") : t("stories.composer.pickMedia", "Выбрать из галереи"),
                       systemImage: "photo.on.rectangle.angled")
             }
 
