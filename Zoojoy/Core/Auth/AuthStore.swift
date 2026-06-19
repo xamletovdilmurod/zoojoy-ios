@@ -59,6 +59,7 @@ final class AuthStore: ObservableObject {
         if let cached: User = ResponseCache.shared.object(for: Self.meCacheKey) {
             phase = .signedIn(cached)
             bootReady = true
+            RealtimeStore.shared.connect()
             Task { await self.validateSessionInBackground() }
             return
         }
@@ -82,6 +83,7 @@ final class AuthStore: ObservableObject {
             }
         }
         bootReady = true
+        if case .signedIn = phase { RealtimeStore.shared.connect() }
         Task { await warmFirstContent() }
     }
 
@@ -187,6 +189,7 @@ final class AuthStore: ObservableObject {
         bootError = nil
         bootReady = true
         phase = .signedIn(user)
+        RealtimeStore.shared.connect()
     }
 
     /// Public sign-in entry for the register / Google / email-verify flows,
@@ -205,6 +208,7 @@ final class AuthStore: ObservableObject {
         // user never waits on the network to sign out.
         let refresh = tokens.refresh
         tokens.clear()
+        RealtimeStore.shared.disconnect()
         bootError = nil
         bootReady = true
         phase = .signedOut
@@ -219,6 +223,7 @@ final class AuthStore: ObservableObject {
 
     private func handleForcedLogout() {
         tokens.clear()
+        RealtimeStore.shared.disconnect()
         // Hard auth failure: clear the boot gate so the auth screen shows
         // immediately instead of staying behind the splash.
         bootError = nil

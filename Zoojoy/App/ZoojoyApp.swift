@@ -24,6 +24,7 @@ struct ZoojoyApp: App {
             RootView()
                 .environmentObject(auth)
                 .environmentObject(loc)
+                .environmentObject(RealtimeStore.shared)
                 .preferredColorScheme(scheme)
                 .id(loc.lang)
                 .task { await auth.bootstrap() }

@@ -75,6 +75,9 @@ final class HomeFeedViewModel: ObservableObject {
         }
         adoptionRequests = await requests
         unreadCount = await unread
+        // Seed the live badge from the fetched count; the user socket keeps it
+        // current after this.
+        RealtimeStore.shared.seedUnread(unreadCount)
         loading = false
     }
 
@@ -91,6 +94,7 @@ final class HomeFeedViewModel: ObservableObject {
 /// Public entry view.
 struct HomeFeedView: View {
     @EnvironmentObject private var auth: AuthStore
+    @EnvironmentObject private var realtime: RealtimeStore
     @StateObject private var model = HomeFeedViewModel()
     @State private var showNewListing = false
     @State private var route: HomeRoute?
@@ -113,7 +117,7 @@ struct HomeFeedView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    HomeHeader(user: currentUser, unread: model.unreadCount) { route = $0 }
+                    HomeHeader(user: currentUser, unread: realtime.unreadNotifications) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 4)
                         .padding(.bottom, 8)

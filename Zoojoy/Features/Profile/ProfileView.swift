@@ -51,6 +51,7 @@ final class ProfileStore: ObservableObject {
 /// card, and logout. Mirrors RN `app/(app)/profile.tsx`.
 struct ProfileView: View {
     @EnvironmentObject private var auth: AuthStore
+    @EnvironmentObject private var realtime: RealtimeStore
     @StateObject private var store = ProfileStore()
     @State private var showLogoutConfirm = false
 
@@ -114,6 +115,8 @@ struct ProfileView: View {
         // Re-fetch /users/me/ each time the profile appears so the listings /
         // requests counts (and balance) reflect anything posted since.
         .onAppear { Task { await store.load(force: true) } }
+        // Live: a counts event (new listing/application) refreshes immediately.
+        .onChange(of: realtime.countsTick) { _, _ in Task { await store.load(force: true) } }
         .refreshable { await store.refresh(); await store.loadCounts() }
         .confirmationDialog(t("profileOwner.logoutConfirm", "Выйти из аккаунта?"), isPresented: $showLogoutConfirm, titleVisibility: .visible) {
             Button(t("profile.logout", "Выйти"), role: .destructive) { Task { await auth.logout() } }

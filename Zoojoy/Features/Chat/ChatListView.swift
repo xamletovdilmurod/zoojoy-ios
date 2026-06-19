@@ -194,6 +194,7 @@ enum ChatRoute: Hashable {
 struct ChatListView: View {
     @StateObject private var model = ChatListViewModel()
     @EnvironmentObject private var auth: AuthStore
+    @EnvironmentObject private var realtime: RealtimeStore
     @State private var showNewGroup = false
 
     /// Telegram-exact navigation: the conversation is PUSHED onto this path
@@ -249,6 +250,9 @@ struct ChatListView: View {
             await model.load()
             model.startPolling()
         }
+        // Live: any conversation that gets a new message refreshes the list
+        // (bump + unread) instantly over the user socket — no waiting on poll.
+        .onChange(of: realtime.conversationTick) { _, _ in Task { await model.load() } }
         .onDisappear { model.stopPolling() }
     }
 
