@@ -55,7 +55,6 @@ struct StoriesBarView: View {
 
     @State private var openSelection: StoryRailSelection?
     @State private var showComposer = false
-    @Namespace private var heroNS
 
     private var myId: Int? {
         if case let .signedIn(user) = auth.phase { return user.id }
@@ -91,7 +90,6 @@ struct StoriesBarView: View {
                                 action: { openSelection = StoryRailSelection(index: index, peek: false) },
                                 onLongPress: { openSelection = StoryRailSelection(index: index, peek: true) }
                             )
-                            .zoomSource(id: bundle.author.id, in: heroNS)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -102,11 +100,13 @@ struct StoriesBarView: View {
         .task { if model.bundles.isEmpty { await model.load(myId: myId) } }
         .onChange(of: uploadStore.completedTick) { _, _ in Task { await model.load(myId: myId) } }
         .fullScreenCover(item: $openSelection) { selection in
+            // No zoom transition on the cover — the navigation zoom transition
+            // misbehaves on iOS 26 presentations (glitchy double-render of the
+            // viewer chrome). Plain cover present.
             StoryViewerView(bundles: model.bundles, initialBundleIndex: selection.index, peekMode: selection.peek) {
                 openSelection = nil
                 Task { await model.load(myId: myId) }
             }
-            .zoomTarget(id: model.bundles.indices.contains(selection.index) ? model.bundles[selection.index].author.id : -1, in: heroNS)
         }
         .fullScreenCover(isPresented: $showComposer) {
             StoryComposerView(anchorAnimalId: anchorAnimalId) {

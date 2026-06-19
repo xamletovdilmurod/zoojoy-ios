@@ -79,7 +79,21 @@ enum StoriesAPI {
     static func bundle(_ stories: [Story]) -> [StoryBundle] {
         var order: [Int] = []
         var byAuthor: [Int: StoryBundle] = [:]
+        // Collapse duplicate rows from the same upload (a single post that the
+        // backend / a retried upload stored more than once): one story per
+        // distinct (author + media + caption) so it shows as ONE segment, not
+        // three. Also dedupes the exact same story id appearing twice.
+        var seenIds = Set<Int>()
+        var seenSig = Set<String>()
         for s in stories {
+            if s.id != 0 {
+                if !seenIds.insert(s.id).inserted { continue }
+            }
+            let media = s.videoUrl ?? s.imageUrl ?? s.imageUrls.first ?? ""
+            if !media.isEmpty {
+                let sig = "\(s.author.id)|\(media)|\(s.caption)"
+                if !seenSig.insert(sig).inserted { continue }
+            }
             if var b = byAuthor[s.author.id] {
                 b.stories.append(s)
                 byAuthor[s.author.id] = b
