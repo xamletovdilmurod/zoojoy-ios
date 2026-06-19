@@ -339,7 +339,7 @@ final class ConversationViewModel: ObservableObject {
                 switch event {
                 case let .new(msg):       self.applyIncomingNew(msg)
                 case let .updated(patch): self.applyPatch(patch)
-                case let .deleted(id):    self.messages.removeAll { $0.id == id }
+                case let .deleted(id):    self.messages.removeAll { $0.id == id }; self.persistMessagesCache()
                 }
             }
         }
@@ -358,9 +358,11 @@ final class ConversationViewModel: ObservableObject {
             incoming.sendState = .sent
             messages[i] = incoming
             clientIdByServerId[incoming.id] = cid
+            persistMessagesCache()
             return
         }
         insertSorted(incoming)
+        persistMessagesCache()
     }
 
     /// Message ids whose reactions changed in the last live update — the
@@ -441,6 +443,34 @@ final class ConversationViewModel: ObservableObject {
 
     private func preserveLocalMedia(_ target: inout Message, from existing: Message) {
         if target.localMediaURL == nil { target.localMediaURL = existing.localMediaURL }
+    }
+
+    /// Encoder that writes the SAME wire shape `APIClient.decoder` reads back
+    /// (snake_case keys + ISO8601-with-fractional-seconds dates), so the
+    /// disk-cache round-trip is lossless and dates don't collapse to
+    /// distantPast (which would scramble the recency sort).
+    private static let messageCacheEncoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        e.dateEncodingStrategy = .custom { date, encoder in
+            var c = encoder.singleValueContainer()
+            try c.encode(iso.string(from: date))
+        }
+        return e
+    }()
+
+    /// Persist the confirmed thread to disk on every change, so a message you
+    /// JUST sent (or received) is in the cache immediately. Re-entering the
+    /// chat then paints it straight from cache instead of briefly dropping it
+    /// until the next server fetch — the "messages disappear then reappear"
+    /// fix. Pending (id<=0) rows live in PendingOutbox and are restored
+    /// separately, so they're excluded here to avoid a double-insert.
+    private func persistMessagesCache() {
+        let confirmed = messages.filter { $0.id > 0 && $0.isDeleted != true }
+        guard let data = try? Self.messageCacheEncoder.encode(confirmed) else { return }
+        ResponseCache.shared.store(data, for: messagesCacheKey)
     }
 
     private func insertSorted(_ msg: Message) {
@@ -803,6 +833,9 @@ final class ConversationViewModel: ObservableObject {
         clientIdByServerId[real.id] = clientId
         // Confirmed by the server — drop it from the persisted outbox.
         PendingOutbox.shared.remove(clientId: clientId, conversationId: conversationId)
+        // Cache the now-confirmed thread so a re-enter shows this message
+        // straight from disk (never disappears waiting for a fetch).
+        persistMessagesCache()
     }
 
     /// Copy a freshly-sent local file into the disk cache under the server
