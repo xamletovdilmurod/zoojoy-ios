@@ -8,7 +8,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.4.31"
+    MARKETING_VERSION: "1.4.32"
     CURRENT_PROJECT_VERSION: "150"
     SWIFT_VERSION: "5.10"
     DEVELOPMENT_LANGUAGE: ru
