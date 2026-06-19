@@ -2144,5 +2144,6 @@
 "stories.upload.loading": "Загрузка…",
 "stories.upload.failed": "Ошибка",
 "chat.forwarded": "Переслано",
-"stories.composer.camera": "Снять на камеру"
+"stories.composer.camera": "Снять на камеру",
+"chat.forwardedFrom": "Переслано от"
 }

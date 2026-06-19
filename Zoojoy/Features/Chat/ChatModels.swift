@@ -238,10 +238,29 @@ struct ChatAdoptionRequest: Codable, Equatable, Hashable {
 
 /// A single chat message. The discriminated "kind" is derived (matching
 /// the RN screen's logic) rather than carried as a server field.
+/// Original author of a forwarded message (Telegram "Forwarded from").
+struct ForwardedFrom: Codable, Equatable {
+    var id: Int = 0
+    var username: String = ""
+    var displayName: String = ""
+    var avatarUrl: String? = nil
+    var name: String { displayName.isEmpty ? (username.isEmpty ? "" : username) : displayName }
+
+    private enum CodingKeys: String, CodingKey { case id, username, displayName, avatarUrl }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ChatDecode.intID(c, .id)
+        username = ChatDecode.string(c, .username) ?? ""
+        displayName = ChatDecode.string(c, .displayName) ?? ""
+        avatarUrl = ChatDecode.string(c, .avatarUrl)
+    }
+}
+
 struct Message: Codable, Identifiable, Equatable {
     let id: Int
     var sender: ChatUser? = nil
     var text: String = ""
+    var forwardedFrom: ForwardedFrom? = nil
 
     // Media
     var imageUrl: String? = nil          // legacy external URL
@@ -317,7 +336,7 @@ struct Message: Codable, Identifiable, Equatable {
              mediaGroupId, locationLat, locationLon, locationLabel,
              locationLiveUntil, locationUpdatedAt, adoptionAgreement,
              adoptionRequest, reactions, replyTo, isSystem, isRead,
-             isDeleted, editedAt, readAt, createdAt, clientId
+             isDeleted, editedAt, readAt, createdAt, clientId, forwardedFrom
     }
 
     /// Bulletproof decode: only `id` is required (tolerant of Int-or-String).
@@ -364,6 +383,7 @@ struct Message: Codable, Identifiable, Equatable {
         // nil, otherwise every old message shares stableKey "" and the merge
         // de-dupe + ForEach .id collapse the whole thread to a single row.
         clientId         = ChatDecode.string(c, .clientId).flatMap { $0.isEmpty ? nil : $0 }
+        forwardedFrom    = try? c.decodeIfPresent(ForwardedFrom.self, forKey: .forwardedFrom)
     }
 }
 

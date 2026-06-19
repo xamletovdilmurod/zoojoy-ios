@@ -194,9 +194,15 @@ final class ConversationViewModel: ObservableObject {
                 draft = saved
             }
         }
+        // Paint any still-pending sends from a previous session immediately so
+        // a "sending" message never vanishes on re-enter.
+        restorePendingBubbles()
         Task {
             await loadConversation()
             await loadMessages()
+            // Now that we have server truth, drop outbox entries that landed
+            // and retry the ones that genuinely never sent (no duplicates).
+            reconcileOutbox()
             startSocket()
             startPolling()
             startPresencePolling()
@@ -437,8 +443,12 @@ final class ConversationViewModel: ObservableObject {
     }
 
     private func insertSorted(_ msg: Message) {
-        messages.append(msg)
-        messages.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        // Build + assign once so the messages didSet (which rebuilds
+        // daySections) fires a single time per insert, not twice.
+        var arr = messages
+        arr.append(msg)
+        arr.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        messages = arr
     }
 
     // MARK: - Send (optimistic)
@@ -481,6 +491,9 @@ final class ConversationViewModel: ObservableObject {
         opt.text = text
         opt.replyTo = reply
         insertSorted(opt)
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "text",
+            text: text, replyTo: reply, createdAt: Date()))
 
         Task {
             do {
@@ -503,6 +516,9 @@ final class ConversationViewModel: ObservableObject {
         opt.replyTo = reply
         opt.uploadProgress = 0
         insertSorted(opt)
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "image", replyTo: reply,
+            localPath: localURL?.path, filename: filename, mime: mime, createdAt: Date()))
         let sink = progressSink(for: cid)
         Task {
             do {
@@ -527,6 +543,9 @@ final class ConversationViewModel: ObservableObject {
         opt.replyTo = reply
         opt.uploadProgress = 0
         insertSorted(opt)
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "file", replyTo: reply,
+            localPath: localURL?.path, filename: filename, mime: mime, createdAt: Date()))
         let sink = progressSink(for: cid)
         Task {
             do {
@@ -554,6 +573,9 @@ final class ConversationViewModel: ObservableObject {
         opt.replyTo = reply
         opt.uploadProgress = 0
         insertSorted(opt)
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "video", replyTo: reply,
+            localPath: localURL?.path, filename: filename, mime: mime, createdAt: Date()))
         let sink = progressSink(for: cid)
         Task {
             do {
@@ -630,6 +652,9 @@ final class ConversationViewModel: ObservableObject {
         opt.replyTo = reply
         opt.uploadProgress = 0
         insertSorted(opt)
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "voice", replyTo: reply,
+            localPath: localURL?.path, duration: duration, createdAt: Date()))
         let sink = progressSink(for: cid)
         Task {
             do {
@@ -672,6 +697,9 @@ final class ConversationViewModel: ObservableObject {
         // file), so it's always safe to pre-cache for instant re-entry.
         fullLocalClientIds.insert(cid)
         insertSorted(opt)
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "circle", replyTo: reply,
+            localPath: persistent.path, duration: duration, createdAt: Date()))
         let sink = progressSink(for: cid)
         let convoId = conversationId
         Task {
@@ -772,6 +800,8 @@ final class ConversationViewModel: ObservableObject {
         real.uploadProgress = nil
         messages[i] = real
         clientIdByServerId[real.id] = clientId
+        // Confirmed by the server — drop it from the persisted outbox.
+        PendingOutbox.shared.remove(clientId: clientId, conversationId: conversationId)
     }
 
     /// Copy a freshly-sent local file into the disk cache under the server
@@ -828,9 +858,81 @@ final class ConversationViewModel: ObservableObject {
 
     private func markFailed(clientId: String) {
         fullLocalClientIds.remove(clientId)
+        // Keep it in the outbox (flagged failed) so it survives re-enter and
+        // can be retried instead of silently vanishing.
+        PendingOutbox.shared.markFailed(clientId: clientId, conversationId: conversationId)
         guard let i = messages.firstIndex(where: { $0.clientId == clientId }) else { return }
         messages[i].sendState = .failed
         messages[i].uploadProgress = nil
+    }
+
+    // MARK: - Outbox (pending-send persistence)
+
+    /// Paint the persisted pending sends as bubbles immediately on open, so a
+    /// message that was still "sending" when you left the chat (or killed the
+    /// app) is right there instead of vanishing. Reconciliation/retry happens
+    /// after the server fetch (`reconcileOutbox`).
+    private func restorePendingBubbles() {
+        for p in PendingOutbox.shared.load(conversationId) {
+            if messages.contains(where: { $0.clientId == p.clientId }) { continue }
+            var opt = optimisticBase(clientId: p.clientId)
+            opt.text = p.text ?? ""
+            opt.replyTo = p.replyTo
+            opt.sendState = p.failed ? .failed : .sending
+            let url = p.localPath.map { URL(fileURLWithPath: $0) }
+            switch p.kind {
+            case "image":  opt.localMediaURL = url; opt.imageUploadUrl = url?.absoluteString
+            case "file":   opt.localMediaURL = url; opt.attachmentUrl = url?.absoluteString; opt.attachmentName = p.filename
+            case "video":  opt.localMediaURL = url; opt.attachmentUrl = url?.absoluteString; opt.attachmentName = p.filename
+            case "voice":  opt.localMediaURL = url; opt.voiceUrl = url?.absoluteString; opt.voiceDuration = p.duration
+            case "circle": opt.localMediaURL = url; opt.circleVideoUrl = url?.absoluteString; opt.circleDuration = p.duration
+                           if url != nil { fullLocalClientIds.insert(p.clientId) }
+            default: break
+            }
+            insertSorted(opt)
+        }
+    }
+
+    /// After the server fetch: anything in the outbox that DID reach the server
+    /// (its clientId now maps to a real row) is dropped; the rest genuinely
+    /// never sent, so retry it. Avoids duplicates from re-sending a message the
+    /// server already has.
+    private func reconcileOutbox() {
+        for p in PendingOutbox.shared.load(conversationId) {
+            let landed = messages.contains { $0.clientId == p.clientId && $0.id > 0 }
+            if landed {
+                PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
+            } else if !p.failed {
+                resendPending(p)
+            }
+        }
+    }
+
+    private func resendPending(_ p: PendingMessage) {
+        let cid = p.clientId, reply = p.replyTo
+        Task {
+            do {
+                if p.kind == "text" {
+                    let real = try await ChatAPI.sendMessage(conversationId, text: p.text ?? "", replyTo: reply, clientId: cid)
+                    confirm(clientId: cid, with: real); return
+                }
+                guard let path = p.localPath, FileManager.default.fileExists(atPath: path) else { markFailed(clientId: cid); return }
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try Data(contentsOf: URL(fileURLWithPath: path))
+                }.value
+                let sink = progressSink(for: cid)
+                let real: Message
+                switch p.kind {
+                case "image":  real = try await ChatAPI.sendImage(conversationId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", replyTo: reply, clientId: cid, onProgress: sink)
+                case "file":   real = try await ChatAPI.sendAttachment(conversationId, fileData: data, filename: p.filename ?? "file", mime: p.mime ?? "application/octet-stream", replyTo: reply, clientId: cid, onProgress: sink)
+                case "video":  real = try await ChatAPI.sendVideo(conversationId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", replyTo: reply, clientId: cid, onProgress: sink)
+                case "voice":  real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
+                case "circle": real = try await ChatAPI.sendCircleVideo(conversationId, videoData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
+                default: markFailed(clientId: cid); return
+                }
+                confirm(clientId: cid, with: real)
+            } catch { markFailed(clientId: cid) }
+        }
     }
 
     func retry(_ msg: Message) {
@@ -1365,15 +1467,22 @@ extension ConversationViewModel {
         return sections
     }
 
+    /// Shared formatter — building a DateFormatter is ~1ms; the old code made
+    /// a fresh one per day-section on every message mutation, which janked the
+    /// optimistic insert and the scroll. One reused instance fixes that.
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ru_RU")
+        f.dateFormat = "d MMMM"
+        return f
+    }()
+
     func dayLabel(_ date: Date?) -> String {
         guard let date else { return "" }
         let cal = Calendar.current
         if cal.isDateInToday(date) { return t("chatDetail.today", "Сегодня") }
         if cal.isDateInYesterday(date) { return t("chatDetail.yesterday", "Вчера") }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.dateFormat = "d MMMM"
-        return f.string(from: date)
+        return Self.dayFormatter.string(from: date)
     }
 }
 

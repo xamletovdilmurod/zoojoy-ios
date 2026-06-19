@@ -81,6 +81,7 @@ struct MessageBubble: View {
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let fwd = message.forwardedFrom, !fwd.name.isEmpty { forwardedHeader(fwd) }
             if let reply = replyPreview { replyQuote(reply) }
             content
         }
@@ -159,6 +160,18 @@ struct MessageBubble: View {
         } else {
             Color(.secondarySystemBackground)
         }
+    }
+
+    /// Telegram-style "Forwarded from <name>" header atop a forwarded bubble.
+    private func forwardedHeader(_ fwd: ForwardedFrom) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "arrowshape.turn.up.right.fill")
+                .font(.system(size: 10, weight: .bold))
+            Text("\(t("chat.forwardedFrom", "Переслано от")) \(fwd.name)")
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(mine ? Color.white.opacity(0.9) : storyCoral)
     }
 
     @ViewBuilder

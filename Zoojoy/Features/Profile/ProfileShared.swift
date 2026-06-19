@@ -250,6 +250,10 @@ struct ProfileNavRow: View {
             Spacer(minLength: 4)
         }
         .padding(.vertical, 2)
+        // Make the WHOLE row tappable (incl. the empty spacer area), not just
+        // the text/icon — otherwise the row only responds when you hit a word.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 

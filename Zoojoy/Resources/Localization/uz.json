@@ -2144,5 +2144,6 @@
 "stories.upload.loading": "Yuklanmoqda…",
 "stories.upload.failed": "Xatolik",
 "chat.forwarded": "Yuborildi",
-"stories.composer.camera": "Kamerada suratga olish"
+"stories.composer.camera": "Kamerada suratga olish",
+"chat.forwardedFrom": "Yuborildi —"
 }
