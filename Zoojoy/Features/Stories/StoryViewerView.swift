@@ -380,6 +380,8 @@ struct StoryViewerView: View {
                             Image(systemName: "eye").font(.system(size: 11))
                             Text("\(storyRelTime(story.createdAt)) · \(storyViewsLabel(story.viewsCount))")
                                 .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
+                                .fixedSize()
                             Image(systemName: "chevron.right").font(.system(size: 11))
                         }
                         .foregroundStyle(.white.opacity(0.85))
@@ -389,6 +391,8 @@ struct StoryViewerView: View {
                     Text("\(storyRelTime(story.createdAt)) · \(storyViewsLabel(story.viewsCount))")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
             Spacer()
@@ -405,6 +409,7 @@ struct StoryViewerView: View {
                 Text(story.caption)
                     .font(.system(size: 14))
                     .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.6), radius: 4)
                     .padding(.bottom, 2)
             }
@@ -422,6 +427,8 @@ struct StoryViewerView: View {
                         Image(systemName: "person.2.fill")
                         Text("\(t("stories.viewer.whoViewed", "Кто посмотрел")) · \(story.viewsCount)")
                             .font(.system(size: 13, weight: .bold))
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
