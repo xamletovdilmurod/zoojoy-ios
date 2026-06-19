@@ -14,8 +14,18 @@ import Foundation
 actor APIClient {
     static let shared = APIClient()
 
-    static let baseURL = URL(string: "https://www.zoojoy.uz/api/v1")!
+    // The HTTP API runs on the DIRECT origin host (upload.zoojoy.uz), not the
+    // Cloudflare-proxied www: from some regions (e.g. Uzbekistan) the direct
+    // route is markedly faster + more reliable than Cloudflare's edge, which
+    // was making sends feel slow. Media already uses this host. Websockets
+    // stay on the Cloudflare host (only there is /ws/ proxied to Daphne) —
+    // see `wsHost`.
+    static let baseURL = URL(string: "https://upload.zoojoy.uz/api/v1")!
     static let uploadBaseURL = URL(string: "https://upload.zoojoy.uz/api/v1")!
+    /// Host for websocket connections (chat + user stream). Kept on the
+    /// Cloudflare host because that's the only vhost wired to proxy `/ws/`
+    /// through to the Daphne ASGI server.
+    static let wsHost = "www.zoojoy.uz"
 
     private let session: URLSession
     private let tokens = TokenStore.shared

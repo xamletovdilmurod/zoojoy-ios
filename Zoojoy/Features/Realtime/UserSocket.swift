@@ -38,7 +38,8 @@ final class UserSocket {
 
     private func makeURL() -> URL? {
         guard let access = tokens.access, !access.isEmpty else { return nil }
-        let host = APIClient.baseURL.host ?? "www.zoojoy.uz"
+        // WS stays on the Cloudflare host (only vhost proxying /ws/ to Daphne).
+        let host = APIClient.wsHost
         let escaped = access.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? access
         return URL(string: "wss://\(host)/ws/user/?token=\(escaped)")
     }

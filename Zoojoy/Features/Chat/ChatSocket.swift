@@ -65,8 +65,9 @@ final class ChatSocket {
     /// The exact WS URL this socket connects to (token appended).
     private func makeURL() -> URL? {
         guard let access = tokens.access, !access.isEmpty else { return nil }
-        // Derive wss origin from the API base, like the RN `wsOrigin()`.
-        let host = APIClient.baseURL.host ?? "www.zoojoy.uz"
+        // WS lives on the Cloudflare host (the only vhost proxying /ws/ to
+        // Daphne) even though the HTTP API now uses the direct origin.
+        let host = APIClient.wsHost
         let escaped = access.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? access
         return URL(string: "wss://\(host)/ws/chat/\(conversationId)/?token=\(escaped)")
     }
