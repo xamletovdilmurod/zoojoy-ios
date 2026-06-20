@@ -197,6 +197,7 @@ struct ChatComposer: View {
         Button { onOpenCircle() } label: {
             CircleRecordGlyph(size: 24, color: .pink)
                 .frame(width: 48, height: 48)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .liquidGlass(Circle())

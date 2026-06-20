@@ -534,6 +534,19 @@ struct ConversationView: View {
         DispatchQueue.main.async(execute: retry)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: retry)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: retry)
+        // Deterministic landing fallback. The offset-based landing in
+        // onPreferenceChange flips `pinning` false the moment the bottom anchor
+        // reaches the fold — but on a short thread (or when an inset/rounding
+        // keeps the anchor's reported minY just under the +200 tolerance, or a
+        // settle tick is coalesced away) that atBottom report may never arrive,
+        // which would leave `pinning` stuck TRUE forever and gate out ALL
+        // scroll-up detection (the chevron-down button never appears). After
+        // the re-pulls have had their runloops to converge, release the pin
+        // unconditionally so up-detection always goes live. The offset path
+        // still wins whenever it fires first; this is a pure safety net.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if pinning, !model.jumpedAway { pinning = false }
+        }
     }
 
     /// Top-of-list trigger: when this row scrolls into view, reveal the
@@ -867,7 +880,11 @@ struct ConversationView: View {
             }
             .buttonStyle(.plain)
             .padding(.trailing, 14)
-            .padding(.bottom, 10)
+            // Clear the floating composer: the overlay aligns to the full
+            // messageList bounds (which extend UNDER the bottom safeAreaInset
+            // composer), so a small inset would tuck the chevron behind the
+            // input row. Lift it above the composer's input field.
+            .padding(.bottom, 64)
             .transition(.scale.combined(with: .opacity))
         }
     }

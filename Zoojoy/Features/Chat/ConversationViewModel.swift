@@ -1143,9 +1143,13 @@ final class ConversationViewModel: ObservableObject {
 
     private func markFailed(clientId: String) {
         fullLocalClientIds.remove(clientId)
-        // Keep it in the outbox (flagged failed) so it survives re-enter and
-        // can be retried instead of silently vanishing.
-        PendingOutbox.shared.markFailed(clientId: clientId, conversationId: conversationId)
+        // REMOVE it from the durable outbox (Telegram parity): a genuinely
+        // rejected send shows its failed bubble + retry THIS session, but must
+        // not re-appear as a ghost "Не удалось" card every time the chat is
+        // re-opened. (Transient/offline errors never reach markFailed — they
+        // stay pending and resend on reconnect.) retry(_:) rebuilds the outbox
+        // row from the live failed bubble, so in-session retry still works.
+        PendingOutbox.shared.remove(clientId: clientId, conversationId: conversationId)
         guard let i = messages.firstIndex(where: { $0.clientId == clientId }) else { return }
         messages[i].sendState = .failed
         messages[i].uploadProgress = nil
@@ -1159,11 +1163,14 @@ final class ConversationViewModel: ObservableObject {
     /// after the server fetch (`reconcileOutbox`).
     private func restorePendingBubbles() {
         for p in PendingOutbox.shared.load(conversationId) {
+            // A failed send is transient — never re-paint it as a ghost on open
+            // (reconcileOutbox reaps the row); only restore still-pending sends.
+            if p.failed { continue }
             if messages.contains(where: { $0.clientId == p.clientId }) { continue }
             var opt = optimisticBase(clientId: p.clientId)
             opt.text = p.text ?? ""
             opt.replyTo = p.replyTo
-            opt.sendState = p.failed ? .failed : .sending
+            opt.sendState = .sending
             let url = p.localPath.map { URL(fileURLWithPath: $0) }
             switch p.kind {
             case "image":  opt.localMediaURL = url; opt.imageUploadUrl = url?.absoluteString
@@ -1188,13 +1195,10 @@ final class ConversationViewModel: ObservableObject {
             if landed {
                 PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
             } else if p.failed {
-                // Reap stale failed orphans (e.g. from older builds whose retry
-                // minted a NEW clientId, leaving this one unreapable and
-                // re-painting as a ghost forever) after a 24h TTL. A live failed
-                // bubble is retried by the user via `retry(_:)`, not here.
-                if Date().timeIntervalSince(p.createdAt) > 86_400 {
-                    PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
-                }
+                // Reap any failed row left on disk (markFailed no longer writes
+                // them, but older builds did) so a stale "Не удалось" ghost
+                // clears on the next open instead of lingering.
+                PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
             } else {
                 resendPending(p)
             }
