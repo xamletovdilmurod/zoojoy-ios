@@ -76,6 +76,24 @@ extension View {
         }
     }
 
+    /// Reports how far the scroll is from the BOTTOM (0 at the bottom, growing
+    /// positive as the user scrolls up). iOS 18+ only — uses the reliable
+    /// `onScrollGeometryChange` (the GeometryReader+coordinateSpace+preference
+    /// approach does NOT fire on iOS 26). On iOS 17 this is a no-op; callers
+    /// keep their BottomOffsetKey path for that fallback.
+    @ViewBuilder
+    func scrollBottomDistance(_ action: @escaping (CGFloat) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentSize.height - geo.contentOffset.y - geo.containerSize.height
+            } action: { _, newValue in
+                action(newValue)
+            }
+        } else {
+            self
+        }
+    }
+
     /// Reports the enclosing ScrollView's vertical offset: 0 at rest, growing
     /// POSITIVE as content scrolls up. iOS 18+ uses the native, reliable
     /// `onScrollGeometryChange`; iOS 17 falls back to a coordinate-space probe

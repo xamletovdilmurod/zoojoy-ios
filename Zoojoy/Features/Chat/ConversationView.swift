@@ -447,6 +447,12 @@ struct ConversationView: View {
                     withAnimation(.easeInOut(duration: 0.2)) { model.scrolledUp = up }
                 }
             }
+            // iOS 18+ reliable scroll tracking — the BottomOffsetKey
+            // preference above does NOT fire during scroll on iOS 26, which is
+            // why the scroll-to-bottom button only showed after a calendar
+            // jump. This drives the same land/up-detection off the real scroll
+            // geometry.
+            .scrollBottomDistance { handleScrollDistance($0, proxy) }
             .background(
                 GeometryReader { geo in
                     Color.clear
@@ -525,6 +531,22 @@ struct ConversationView: View {
     /// is repeated across the next runloops; all attempts target the same
     /// anchor (idempotent) and none animate, so the chat simply appears at the
     /// bottom rather than sliding down from the top.
+    /// Land the initial pin + drive the scroll-to-bottom button from the real
+    /// scroll geometry (iOS 18+, reliable on iOS 26). `dist` is points from the
+    /// bottom: ~0 at the newest message, large as the user scrolls up.
+    private func handleScrollDistance(_ dist: CGFloat, _ proxy: ScrollViewProxy) {
+        let atBottom = dist < 250
+        if pinning {
+            guard !model.daySections.isEmpty, !model.jumpedAway else { return }
+            if atBottom { pinning = false } else { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+            return
+        }
+        let up = !atBottom
+        if up != model.scrolledUp {
+            withAnimation(.easeInOut(duration: 0.2)) { model.scrolledUp = up }
+        }
+    }
+
     private func pinToBottom(_ proxy: ScrollViewProxy) {
         proxy.scrollTo(bottomAnchor, anchor: .bottom)
         // The deferred retries re-check the live pin state so a calendar jump
@@ -879,12 +901,12 @@ struct ConversationView: View {
                 }
             }
             .buttonStyle(.plain)
-            .padding(.trailing, 14)
-            // Clear the floating composer: the overlay aligns to the full
-            // messageList bounds (which extend UNDER the bottom safeAreaInset
-            // composer), so a small inset would tuck the chevron behind the
-            // input row. Lift it above the composer's input field.
-            .padding(.bottom, 64)
+            // Sit just above the composer, right-aligned directly over the
+            // mic/audio button (Telegram placement). The overlay aligns to the
+            // full messageList bounds which extend UNDER the bottom safeAreaInset
+            // composer, so the bottom inset clears the ~90pt input bar.
+            .padding(.trailing, 10)
+            .padding(.bottom, 96)
             .transition(.scale.combined(with: .opacity))
         }
     }
