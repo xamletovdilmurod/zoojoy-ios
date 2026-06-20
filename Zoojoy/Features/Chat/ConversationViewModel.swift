@@ -663,11 +663,16 @@ final class ConversationViewModel: ObservableObject {
     // N concurrent multipart POSTs that saturate the connection and trip the
     // request timeout (the "Не отправлено" storm). Text/location sends are
     // tiny and stay un-queued.
-    private var uploadQueue: [() async -> Void] = []
+    private var uploadQueue: [(clientId: String, run: () async -> Void)] = []
     private var uploadRunning = false
+    /// clientIds currently queued or uploading — so a network-restore resend
+    /// (reconcileOutbox) can't re-enqueue an item already in flight.
+    private var inFlightUploads: Set<String> = []
 
-    private func enqueueUpload(_ run: @escaping () async -> Void) {
-        uploadQueue.append(run)
+    private func enqueueUpload(clientId: String, _ run: @escaping () async -> Void) {
+        guard !inFlightUploads.contains(clientId) else { return }
+        inFlightUploads.insert(clientId)
+        uploadQueue.append((clientId, run))
         drainUploads()
     }
 
@@ -676,8 +681,9 @@ final class ConversationViewModel: ObservableObject {
         uploadRunning = true
         let job = uploadQueue.removeFirst()
         Task { [weak self] in
-            await job()                       // the job owns confirm()/markFailed()
+            await job.run()                   // the job owns confirm()/markFailed()
             guard let self else { return }
+            self.inFlightUploads.remove(job.clientId)
             self.uploadRunning = false
             self.drainUploads()
         }
@@ -724,7 +730,7 @@ final class ConversationViewModel: ObservableObject {
             localPath: localURL?.path, filename: filename, mime: mime,
             mediaGroupId: mediaGroupId, createdAt: Date()))
         let sink = progressSink(for: cid)
-        enqueueUpload { [weak self] in
+        enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
             do {
                 let real = try await ChatAPI.sendImage(self.conversationId, imageData: data,
@@ -753,7 +759,7 @@ final class ConversationViewModel: ObservableObject {
             clientId: cid, conversationId: conversationId, kind: "file", replyTo: reply,
             localPath: localURL?.path, filename: filename, mime: mime, createdAt: Date()))
         let sink = progressSink(for: cid)
-        enqueueUpload { [weak self] in
+        enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
             do {
                 let real = try await ChatAPI.sendAttachment(self.conversationId, fileData: data,
@@ -786,7 +792,7 @@ final class ConversationViewModel: ObservableObject {
             localPath: localURL?.path, filename: filename, mime: mime,
             mediaGroupId: mediaGroupId, createdAt: Date()))
         let sink = progressSink(for: cid)
-        enqueueUpload { [weak self] in
+        enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
             do {
                 let real = try await ChatAPI.sendVideo(self.conversationId, videoData: data,
@@ -826,7 +832,7 @@ final class ConversationViewModel: ObservableObject {
         // The whole transcode + upload runs as ONE queued job, so several
         // picked videos transcode + upload one at a time (the bubbles already
         // appeared above) instead of all transcoding/uploading at once.
-        enqueueUpload { [weak self] in
+        enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
             // Read the (possibly large) transcoded file OFF the main actor so
             // the UI doesn't freeze (mirrors sendCircle).
@@ -930,7 +936,7 @@ final class ConversationViewModel: ObservableObject {
             clientId: cid, conversationId: conversationId, kind: "voice", replyTo: reply,
             localPath: localURL?.path, duration: duration, createdAt: Date()))
         let sink = progressSink(for: cid)
-        enqueueUpload { [weak self] in
+        enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
             do {
                 let real = try await ChatAPI.sendVoice(self.conversationId, audioData: data, duration: duration,
@@ -977,7 +983,7 @@ final class ConversationViewModel: ObservableObject {
             localPath: persistent.path, duration: duration, createdAt: Date()))
         let sink = progressSink(for: cid)
         let convoId = conversationId
-        enqueueUpload { [weak self] in
+        enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
             do {
                 // Read off the main actor so the UI stays smooth while the
@@ -1197,28 +1203,33 @@ final class ConversationViewModel: ObservableObject {
 
     private func resendPending(_ p: PendingMessage) {
         let cid = p.clientId, reply = p.replyTo
-        Task {
+        // Route through the SAME serial queue (with the in-flight guard) so a
+        // batch of pending items resends one-at-a-time and never doubles an
+        // item that's already uploading.
+        enqueueUpload(clientId: cid) { [weak self] in
+            guard let self else { return }
             do {
                 if p.kind == "text" {
-                    let real = try await ChatAPI.sendMessage(conversationId, text: p.text ?? "", replyTo: reply, clientId: cid)
-                    confirm(clientId: cid, with: real); return
+                    let real = try await ChatAPI.sendMessage(self.conversationId, text: p.text ?? "", replyTo: reply, clientId: cid)
+                    self.confirm(clientId: cid, with: real); return
                 }
-                guard let path = p.localPath, FileManager.default.fileExists(atPath: path) else { markFailed(clientId: cid); return }
+                guard let path = p.localPath, FileManager.default.fileExists(atPath: path) else { self.markFailed(clientId: cid); return }
                 let data = try await Task.detached(priority: .userInitiated) {
                     try Data(contentsOf: URL(fileURLWithPath: path))
                 }.value
-                let sink = progressSink(for: cid)
+                let sink = self.progressSink(for: cid)
+                let convoId = self.conversationId
                 let real: Message
                 switch p.kind {
-                case "image":  real = try await ChatAPI.sendImage(conversationId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
-                case "file":   real = try await ChatAPI.sendAttachment(conversationId, fileData: data, filename: p.filename ?? "file", mime: p.mime ?? "application/octet-stream", replyTo: reply, clientId: cid, onProgress: sink)
-                case "video":  real = try await ChatAPI.sendVideo(conversationId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
-                case "voice":  real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
-                case "circle": real = try await ChatAPI.sendCircleVideo(conversationId, videoData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
-                default: markFailed(clientId: cid); return
+                case "image":  real = try await ChatAPI.sendImage(convoId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
+                case "file":   real = try await ChatAPI.sendAttachment(convoId, fileData: data, filename: p.filename ?? "file", mime: p.mime ?? "application/octet-stream", replyTo: reply, clientId: cid, onProgress: sink)
+                case "video":  real = try await ChatAPI.sendVideo(convoId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
+                case "voice":  real = try await ChatAPI.sendVoice(convoId, audioData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
+                case "circle": real = try await ChatAPI.sendCircleVideo(convoId, videoData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
+                default: self.markFailed(clientId: cid); return
                 }
-                confirm(clientId: cid, with: real)
-            } catch { if !isTransient(error) { markFailed(clientId: cid) } }
+                self.confirm(clientId: cid, with: real)
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
     }
 
