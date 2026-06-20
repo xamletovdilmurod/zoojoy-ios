@@ -30,8 +30,9 @@ struct ConversationView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var showCamera = false
-    /// Camera opened straight onto the video recorder («Видео» shortcut).
-    @State private var showVideoCamera = false
+    /// «Видео» shortcut — system gallery filtered to videos.
+    @State private var showVideoPicker = false
+    @State private var videoItems: [PhotosPickerItem] = []
     /// True from open until the conversation has actually LANDED on its newest
     /// message. While pinning, layout-driven offset changes (the lazy list
     /// settling from the top) are treated as "not yet pinned" — never as a
@@ -68,12 +69,11 @@ struct ConversationView: View {
 
     var body: some View {
         // The composer is pinned via a native bottom safe-area inset (NOT a
-        // custom keyboard float) and uses liquid-glass (.chatBarGlass), so the
-        // chat scrolls UNDER a translucent input — Telegram-style — while the
-        // system handles keyboard avoidance without the old double-shift. The
-        // nav bar keeps a translucent material backing (Telegram-style) so the
-        // conversation shows through behind the header while the title + back
-        // chevron stay legible over scrolling bubbles.
+        // custom keyboard float) and has NO bar background — only the rounded
+        // input field + buttons float over the chat (Telegram-exact), and the
+        // nav bar background is hidden — so the conversation shows fully behind
+        // both the header and the input. The system still handles keyboard
+        // avoidance, so there's no double-shift regression.
         messageList
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if model.isIncomingRequest {
@@ -85,8 +85,7 @@ struct ConversationView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
         // Pushed onto the chat-list stack: the system supplies the leading
         // back chevron + interactive edge-swipe-back for free (Telegram-
         // exact right-slide nav). The tab bar is hidden by the LIST via
@@ -191,6 +190,15 @@ struct ConversationView: View {
             photoItems = []
             handlePickedMedia(picked)
         }
+        // «Видео» — open the gallery filtered to VIDEOS (not the camera).
+        .photosPicker(isPresented: $showVideoPicker, selection: $videoItems,
+                      maxSelectionCount: 10, matching: .videos)
+        .onChange(of: videoItems) { _, items in
+            guard !items.isEmpty else { return }
+            let picked = items
+            videoItems = []
+            handlePickedMedia(picked)
+        }
         // «Геопозиция» / «Трансляция» — in-app MapKit picker. Opening it
         // from «Трансляция» pre-arms a 15-min live share.
         .sheet(isPresented: $showLocationPicker) {
@@ -240,25 +248,6 @@ struct ConversationView: View {
             )
             .ignoresSafeArea()
         }
-        // «Видео» — camera opened straight onto the video recorder.
-        .fullScreenCover(isPresented: $showVideoCamera) {
-            CameraCapture(
-                onImage: { image in
-                    showVideoCamera = false
-                    guard let data = image.jpegData(compressionQuality: 0.9) else { return }
-                    let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
-                    try? data.write(to: url)
-                    model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
-                },
-                onVideo: { url in
-                    showVideoCamera = false
-                    Task { await sendCapturedVideo(url) }
-                },
-                onCancel: { showVideoCamera = false },
-                startInVideoMode: true
-            )
-            .ignoresSafeArea()
-        }
     }
 
     /// Copy the just-shot video out of the picker temp, transcode to a
@@ -287,7 +276,7 @@ struct ConversationView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             switch option {
             case .camera:       showCamera = true
-            case .video:        showVideoCamera = true
+            case .video:        showVideoPicker = true
             case .photoVideo:   showPhotoPicker = true
             case .file:         showFileImporter = true
             case .location:     locationPickerLive = false; showLocationPicker = true
@@ -912,9 +901,9 @@ struct ConversationView: View {
                 onEmoji: { model.draft += $0 }
             )
         }
-        // One liquid-glass surface for the whole bar (strips + input) so there
-        // is no seam between the reply/edit strip and the composer.
-        .chatBarGlass()
+        // No bar background — only the rounded input field + buttons float
+        // over the chat, Telegram-style. The inline emoji panel carries its
+        // own material (it replaces the keyboard, so it must be opaque).
     }
 
     private func previewStrip(icon: String, title: String, body: String, onClose: @escaping () -> Void) -> some View {

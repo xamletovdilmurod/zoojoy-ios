@@ -1415,7 +1415,7 @@ final class ConversationViewModel: ObservableObject {
     // MARK: - Header helpers
 
     var headerTitle: String {
-        if let c = conversation, c.isSavedMessages { return t("chatList.savedTitle", "Сохранённые сообщения") }
+        if let c = conversation, c.isSavedMessages { return t("chat.savedTitleShort", "Сохранённые") }
         if let c = conversation, c.isGroup { return c.displayTitle }
         if let p = presence, let n = p.displayName, !n.isEmpty { return n }
         return conversation?.displayTitle ?? t("tabs.chat", "Чат")
