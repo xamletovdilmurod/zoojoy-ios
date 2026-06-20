@@ -200,11 +200,13 @@ enum ChatAPI {
                           mime: String = "video/mp4",
                           text: String? = nil,
                           replyTo: Int? = nil,
+                          mediaGroupId: String? = nil,
                           clientId: String? = nil,
                           onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields: [String: String] = [:]
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
+        if let mediaGroupId { fields["media_group_id"] = mediaGroupId }
         if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "attachment", filename: filename, mime: mime, data: videoData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",

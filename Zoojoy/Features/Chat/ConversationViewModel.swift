@@ -644,7 +644,7 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
-    func sendImage(data: Data, localURL: URL?, mime: String, filename: String) {
+    func sendImage(data: Data, localURL: URL?, mime: String, filename: String, mediaGroupId: String? = nil) {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
@@ -653,16 +653,19 @@ final class ConversationViewModel: ObservableObject {
         opt.localMediaURL = localURL
         opt.imageUploadUrl = localURL?.absoluteString
         opt.replyTo = reply
+        opt.mediaGroupId = mediaGroupId
         opt.uploadProgress = 0
         insertSorted(opt)
         PendingOutbox.shared.add(PendingMessage(
             clientId: cid, conversationId: conversationId, kind: "image", replyTo: reply,
-            localPath: localURL?.path, filename: filename, mime: mime, createdAt: Date()))
+            localPath: localURL?.path, filename: filename, mime: mime,
+            mediaGroupId: mediaGroupId, createdAt: Date()))
         let sink = progressSink(for: cid)
         Task {
             do {
                 let real = try await ChatAPI.sendImage(conversationId, imageData: data,
                                                         filename: filename, mime: mime, replyTo: reply,
+                                                        mediaGroupId: mediaGroupId,
                                                         clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
@@ -699,7 +702,7 @@ final class ConversationViewModel: ObservableObject {
     /// Optimistic video send. Inserts a video bubble carrying the LOCAL file
     /// URL (so it plays inline immediately) and uploads on the attachment
     /// field with a live progress ring — distinct from the round circle.
-    func sendVideo(data: Data, localURL: URL?, filename: String, mime: String) {
+    func sendVideo(data: Data, localURL: URL?, filename: String, mime: String, mediaGroupId: String? = nil) {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
@@ -710,17 +713,20 @@ final class ConversationViewModel: ObservableObject {
         opt.attachmentUrl = localURL?.absoluteString
         opt.localMediaURL = localURL
         opt.replyTo = reply
+        opt.mediaGroupId = mediaGroupId
         opt.uploadProgress = 0
         insertSorted(opt)
         PendingOutbox.shared.add(PendingMessage(
             clientId: cid, conversationId: conversationId, kind: "video", replyTo: reply,
-            localPath: localURL?.path, filename: filename, mime: mime, createdAt: Date()))
+            localPath: localURL?.path, filename: filename, mime: mime,
+            mediaGroupId: mediaGroupId, createdAt: Date()))
         let sink = progressSink(for: cid)
         Task {
             do {
                 let real = try await ChatAPI.sendVideo(conversationId, videoData: data,
                                                        filename: filename, mime: mime,
-                                                       replyTo: reply, clientId: cid, onProgress: sink)
+                                                       replyTo: reply, mediaGroupId: mediaGroupId,
+                                                       clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
             } catch { markFailed(clientId: cid) }
         }
@@ -1044,7 +1050,15 @@ final class ConversationViewModel: ObservableObject {
             let landed = messages.contains { $0.clientId == p.clientId && $0.id > 0 }
             if landed {
                 PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
-            } else if !p.failed {
+            } else if p.failed {
+                // Reap stale failed orphans (e.g. from older builds whose retry
+                // minted a NEW clientId, leaving this one unreapable and
+                // re-painting as a ghost forever) after a 24h TTL. A live failed
+                // bubble is retried by the user via `retry(_:)`, not here.
+                if Date().timeIntervalSince(p.createdAt) > 86_400 {
+                    PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
+                }
+            } else {
                 resendPending(p)
             }
         }
@@ -1065,9 +1079,9 @@ final class ConversationViewModel: ObservableObject {
                 let sink = progressSink(for: cid)
                 let real: Message
                 switch p.kind {
-                case "image":  real = try await ChatAPI.sendImage(conversationId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", replyTo: reply, clientId: cid, onProgress: sink)
+                case "image":  real = try await ChatAPI.sendImage(conversationId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
                 case "file":   real = try await ChatAPI.sendAttachment(conversationId, fileData: data, filename: p.filename ?? "file", mime: p.mime ?? "application/octet-stream", replyTo: reply, clientId: cid, onProgress: sink)
-                case "video":  real = try await ChatAPI.sendVideo(conversationId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", replyTo: reply, clientId: cid, onProgress: sink)
+                case "video":  real = try await ChatAPI.sendVideo(conversationId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
                 case "voice":  real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
                 case "circle": real = try await ChatAPI.sendCircleVideo(conversationId, videoData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
                 default: markFailed(clientId: cid); return
@@ -1077,56 +1091,54 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    /// Retry a failed send by REUSING the same clientId + the existing outbox
+    /// row (never minting a new id). This is the fix for the "ghost" bug: the
+    /// old retry re-sent via send* helpers that minted a fresh clientId, so the
+    /// original failed PendingMessage was orphaned in the outbox and re-painted
+    /// every re-open forever. One identity end-to-end means confirm() reaps the
+    /// one true row and no ghost can exist.
     func retry(_ msg: Message) {
         guard msg.sendState == .failed, let cid = msg.clientId else { return }
-        messages.removeAll { $0.clientId == cid }
-        let reply = msg.replyTo
-        replyTarget = reply.flatMap { id in messages.first { $0.id == id } }
-
-        // Media retries re-send from the preserved local file (it never
-        // re-downloads — the optimistic round keeps its captured frame).
-        if let local = msg.localMediaURL, local.isFileURL {
-            switch msg.kind {
-            case .circle:
-                replyTarget = nil
-                sendCircle(localURL: local, duration: msg.circleDuration ?? 0)
-                return
-            case .voice:
-                if let data = try? Data(contentsOf: local) {
-                    replyTarget = nil
-                    sendVoice(data: data, localURL: local, duration: msg.voiceDuration ?? 0)
-                    return
-                }
-            case .image:
-                if let data = try? Data(contentsOf: local) {
-                    replyTarget = nil
-                    sendImage(data: data, localURL: local, mime: "image/jpeg", filename: "photo.jpg")
-                    return
-                }
-            case .video:
-                if let data = try? Data(contentsOf: local) {
-                    replyTarget = nil
-                    sendVideo(data: data, localURL: local,
-                              filename: msg.attachmentName ?? "video.mp4", mime: "video/mp4")
-                    return
-                }
-            case .file:
-                if let data = try? Data(contentsOf: local) {
-                    replyTarget = nil
-                    sendFile(data: data, localURL: local,
-                             filename: msg.attachmentName ?? local.lastPathComponent,
-                             mime: "application/octet-stream")
-                    return
-                }
-            default:
-                break
-            }
+        guard var p = PendingOutbox.shared.load(conversationId).first(where: { $0.clientId == cid })
+                ?? pendingMessage(from: msg, clientId: cid) else {
+            // No durable row and nothing to rebuild from — drop the dead bubble.
+            messages.removeAll { $0.clientId == cid }
+            return
         }
+        p.failed = false
+        if let i = messages.firstIndex(where: { $0.clientId == cid }) {
+            messages[i].sendState = .sending
+            messages[i].uploadProgress = p.kind == "text" ? nil : 0
+        }
+        if p.kind != "text", p.localPath != nil { fullLocalClientIds.insert(cid) }
+        PendingOutbox.shared.add(p)          // overwrite the same-cid row, failed:false
+        resendPending(p)
+    }
 
-        // Text (and any media whose local file is gone) falls back to a
-        // plain text re-send so nothing is silently dropped.
-        draft = msg.text
-        sendText()
+    /// Rebuild a `PendingMessage` from a failed optimistic bubble when its
+    /// outbox row is missing (legacy orphan), so retry still reuses its
+    /// clientId rather than dropping the message.
+    private func pendingMessage(from msg: Message, clientId: String) -> PendingMessage? {
+        let kindStr: String
+        switch msg.kind {
+        case .image:  kindStr = "image"
+        case .video:  kindStr = "video"
+        case .file:   kindStr = "file"
+        case .voice:  kindStr = "voice"
+        case .circle: kindStr = "circle"
+        default:      kindStr = "text"
+        }
+        if kindStr == "text" {
+            guard !msg.text.isEmpty else { return nil }
+            return PendingMessage(clientId: clientId, conversationId: conversationId, kind: "text",
+                                  text: msg.text, replyTo: msg.replyTo, createdAt: msg.createdAt ?? Date())
+        }
+        guard let local = msg.localMediaURL, local.isFileURL else { return nil }
+        return PendingMessage(clientId: clientId, conversationId: conversationId, kind: kindStr,
+                              text: msg.text.isEmpty ? nil : msg.text, replyTo: msg.replyTo,
+                              localPath: local.path, filename: msg.attachmentName, mime: nil,
+                              duration: msg.voiceDuration ?? msg.circleDuration,
+                              mediaGroupId: msg.mediaGroupId, createdAt: msg.createdAt ?? Date())
     }
 
     // MARK: - Forward

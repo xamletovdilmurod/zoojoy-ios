@@ -13,6 +13,9 @@ struct PendingMessage: Codable {
     var filename: String?
     var mime: String?
     var duration: Int?
+    /// Shared across the N items of one Telegram-style photo/video album so
+    /// the group survives an outbox replay/retry.
+    var mediaGroupId: String?
     var createdAt: Date
     var failed: Bool = false
 }

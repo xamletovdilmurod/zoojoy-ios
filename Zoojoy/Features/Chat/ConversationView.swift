@@ -25,7 +25,7 @@ struct ConversationView: View {
     @State private var showFileImporter = false
     // Attachment-panel state.
     @State private var showAttachPanel = false
-    @State private var photoItem: PhotosPickerItem?
+    @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var showLocationPicker = false
     /// When true the location picker opens primed for a LIVE share.
@@ -37,6 +37,8 @@ struct ConversationView: View {
     /// newest message has scrolled off the bottom (drives the scroll-to-
     /// bottom button + the "don't yank me back" auto-scroll guard).
     @State private var scrollViewportHeight: CGFloat = 0
+    /// Tapped album cell → full-screen image viewer.
+    @State private var albumLightbox: ImageViewerItem?
 
     private let scrollSpace = "chat-scroll-space"
 
@@ -155,10 +157,15 @@ struct ConversationView: View {
             AttachmentPanel { handleAttach($0) }
         }
         // «Фото/Видео» — system picker for images + videos.
-        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem,
-                      matching: .any(of: [.images, .videos]))
-        .onChange(of: photoItem) { _, item in
-            if let item { handlePickedMedia(item); photoItem = nil }
+        // Telegram-style: pick up to 10 photos/videos; >1 send as ONE album
+        // (a shared media_group_id), each item independently retryable.
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems,
+                      maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            let picked = items
+            photoItems = []
+            handlePickedMedia(picked)
         }
         // «Геопозиция» / «Трансляция» — in-app MapKit picker. Opening it
         // from «Трансляция» pre-arms a 15-min live share.
@@ -190,6 +197,7 @@ struct ConversationView: View {
                 Task { await model.jump(toDate: date) }
             }
         }
+        .imageViewer(item: $albumLightbox)
     }
 
     /// Route an attachment-panel choice to its picker / send path. A short
@@ -272,17 +280,22 @@ struct ConversationView: View {
                     }
                     ForEach(model.daySections) { section in
                         daySeparator(section.label)
-                        ForEach(section.messages) { msg in
-                            messageRow(msg)
-                                .id(msg.stableKey)
-                                // Telegram-like bubble pop-in: a new (mine,
-                                // optimistic) row springs up from a touch
-                                // below + slightly small as it lands.
-                                .transition(.asymmetric(
-                                    insertion: .move(edge: model.isMine(msg) ? .trailing : .leading)
-                                        .combined(with: .opacity)
-                                        .combined(with: .scale(scale: 0.96)),
-                                    removal: .opacity))
+                        ForEach(albumRows(section.messages)) { row in
+                            switch row {
+                            case let .single(msg):
+                                messageRow(msg)
+                                    .id(msg.stableKey)
+                                    // Telegram-like bubble pop-in: a new (mine,
+                                    // optimistic) row springs up from a touch
+                                    // below + slightly small as it lands.
+                                    .transition(.asymmetric(
+                                        insertion: .move(edge: model.isMine(msg) ? .trailing : .leading)
+                                            .combined(with: .opacity)
+                                            .combined(with: .scale(scale: 0.96)),
+                                        removal: .opacity))
+                            case let .album(_, group):
+                                albumRow(group).id(row.id)
+                            }
                         }
                     }
                     // Snappier settle so an optimistic bubble reads as instant
@@ -412,6 +425,54 @@ struct ConversationView: View {
                 .padding(.horizontal, -6)
                 .animation(.easeInOut(duration: 0.3), value: highlighted)
         }
+    }
+
+    // MARK: - Album grouping (Telegram media_group_id)
+
+    private enum ChatRow: Identifiable {
+        case single(Message)
+        case album(String, [Message])
+        var id: String {
+            switch self {
+            case let .single(m):  return m.stableKey
+            case let .album(g, _): return "album-\(g)"
+            }
+        }
+    }
+
+    /// Fold consecutive media messages sharing a non-empty mediaGroupId into
+    /// one album row; everything else stays a single bubble.
+    private func albumRows(_ messages: [Message]) -> [ChatRow] {
+        var rows: [ChatRow] = []
+        var i = 0
+        while i < messages.count {
+            let m = messages[i]
+            if let g = m.mediaGroupId, !g.isEmpty {
+                var group = [m]
+                var j = i + 1
+                while j < messages.count, messages[j].mediaGroupId == g {
+                    group.append(messages[j]); j += 1
+                }
+                if group.count > 1 { rows.append(.album(g, group)); i = j; continue }
+            }
+            rows.append(.single(m)); i += 1
+        }
+        return rows
+    }
+
+    private func albumRow(_ group: [Message]) -> some View {
+        let mine = model.isMine(group[0])
+        return HStack(spacing: 0) {
+            if mine { Spacer(minLength: 40) }
+            AlbumBubble(messages: group, mine: mine) { idx in
+                let m = group[idx]
+                if let url = m.displayImageURL { albumLightbox = ImageViewerItem(url: url) }
+                else if let local = m.localMediaURL { albumLightbox = ImageViewerItem(url: nil, local: local) }
+            }
+            if !mine { Spacer(minLength: 40) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 1)
     }
 
     private func daySeparator(_ label: String) -> some View {
@@ -740,21 +801,50 @@ struct ConversationView: View {
     /// A picked PhotosPicker item is either an image or a video. Sniff the
     /// supplied content types: a movie/video type routes to the inline-video
     /// send (plays with AVPlayer), everything else is treated as a photo.
-    private func handlePickedMedia(_ item: PhotosPickerItem) {
-        let isVideo = item.supportedContentTypes.contains {
-            $0.conforms(to: .movie) || $0.conforms(to: .video)
-        }
+    private func handlePickedMedia(_ items: [PhotosPickerItem]) {
+        // One shared album id when sending more than one; a single pick stays
+        // ungrouped. Each item is sent independently (own clientId) in order.
+        let groupId = items.count > 1 ? UUID().uuidString : nil
         Task {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-            let ext = isVideo ? "mp4" : "jpg"
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString + "." + ext)
-            try? data.write(to: url)
-            if isVideo {
-                model.sendVideo(data: data, localURL: url, filename: "video.mp4", mime: "video/mp4")
-            } else {
-                model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
+            for item in items {
+                let isVideo = item.supportedContentTypes.contains {
+                    $0.conforms(to: .movie) || $0.conforms(to: .video)
+                }
+                if isVideo { await sendPickedVideo(item, groupId: groupId) }
+                else       { await sendPickedImage(item, groupId: groupId) }
             }
+        }
+    }
+
+    private func sendPickedImage(_ item: PhotosPickerItem, groupId: String?) async {
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            model.actionError = t("chat.photoLoadFailed", "Не удалось загрузить фото.")
+            return
+        }
+        let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
+        try? data.write(to: url)
+        model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg", mediaGroupId: groupId)
+    }
+
+    private func sendPickedVideo(_ item: PhotosPickerItem, groupId: String?) async {
+        do {
+            // Load as a durable FILE (not Data — nil for HEVC/iCloud/large),
+            // then transcode to a network-friendly H.264 MP4.
+            guard let movie = try await item.loadTransferable(type: Movie.self) else {
+                model.actionError = t("chat.videoLoadFailed", "Не удалось загрузить видео. Убедитесь, что оно скачано из iCloud.")
+                return
+            }
+            let mp4 = await VideoPrep.transcodeToMP4(movie.url) ?? movie.url
+            if VideoPrep.fileSize(mp4) > 95_000_000 {
+                try? FileManager.default.removeItem(at: movie.url)
+                model.actionError = t("chat.videoTooBig", "Видео слишком большое. Снимите короче или в меньшем качестве.")
+                return
+            }
+            let data = try Data(contentsOf: mp4)
+            model.sendVideo(data: data, localURL: mp4, filename: "video.mp4", mime: "video/mp4", mediaGroupId: groupId)
+            if movie.url != mp4 { try? FileManager.default.removeItem(at: movie.url) }
+        } catch {
+            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
         }
     }
 
