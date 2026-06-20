@@ -644,6 +644,34 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Serial upload queue
+
+    // Media uploads run ONE AT A TIME (FIFO). Optimistic bubbles still appear
+    // instantly; only the network upload is serialized — so picking an album
+    // uploads step-by-step (one finishes, the next starts) instead of firing
+    // N concurrent multipart POSTs that saturate the connection and trip the
+    // request timeout (the "Не отправлено" storm). Text/location sends are
+    // tiny and stay un-queued.
+    private var uploadQueue: [() async -> Void] = []
+    private var uploadRunning = false
+
+    private func enqueueUpload(_ run: @escaping () async -> Void) {
+        uploadQueue.append(run)
+        drainUploads()
+    }
+
+    private func drainUploads() {
+        guard !uploadRunning, !uploadQueue.isEmpty else { return }
+        uploadRunning = true
+        let job = uploadQueue.removeFirst()
+        Task { [weak self] in
+            await job()                       // the job owns confirm()/markFailed()
+            guard let self else { return }
+            self.uploadRunning = false
+            self.drainUploads()
+        }
+    }
+
     func sendImage(data: Data, localURL: URL?, mime: String, filename: String, mediaGroupId: String? = nil, caption: String? = nil) {
         let reply = replyTarget?.id
         replyTarget = nil
@@ -651,6 +679,7 @@ final class ConversationViewModel: ObservableObject {
         if localURL != nil { fullLocalClientIds.insert(cid) }
         var opt = optimisticBase(clientId: cid)
         opt.text = caption ?? ""
+        opt.attachmentSize = data.count
         opt.localMediaURL = localURL
         opt.imageUploadUrl = localURL?.absoluteString
         opt.replyTo = reply
@@ -662,14 +691,15 @@ final class ConversationViewModel: ObservableObject {
             localPath: localURL?.path, filename: filename, mime: mime,
             mediaGroupId: mediaGroupId, createdAt: Date()))
         let sink = progressSink(for: cid)
-        Task {
+        enqueueUpload { [weak self] in
+            guard let self else { return }
             do {
-                let real = try await ChatAPI.sendImage(conversationId, imageData: data,
+                let real = try await ChatAPI.sendImage(self.conversationId, imageData: data,
                                                         filename: filename, mime: mime, text: caption, replyTo: reply,
                                                         mediaGroupId: mediaGroupId,
                                                         clientId: cid, onProgress: sink)
-                confirm(clientId: cid, with: real)
-            } catch { markFailed(clientId: cid) }
+                self.confirm(clientId: cid, with: real)
+            } catch { self.markFailed(clientId: cid) }
         }
     }
 
@@ -690,13 +720,14 @@ final class ConversationViewModel: ObservableObject {
             clientId: cid, conversationId: conversationId, kind: "file", replyTo: reply,
             localPath: localURL?.path, filename: filename, mime: mime, createdAt: Date()))
         let sink = progressSink(for: cid)
-        Task {
+        enqueueUpload { [weak self] in
+            guard let self else { return }
             do {
-                let real = try await ChatAPI.sendAttachment(conversationId, fileData: data,
+                let real = try await ChatAPI.sendAttachment(self.conversationId, fileData: data,
                                                             filename: filename, mime: mime, replyTo: reply,
                                                             clientId: cid, onProgress: sink)
-                confirm(clientId: cid, with: real)
-            } catch { markFailed(clientId: cid) }
+                self.confirm(clientId: cid, with: real)
+            } catch { self.markFailed(clientId: cid) }
         }
     }
 
@@ -722,14 +753,15 @@ final class ConversationViewModel: ObservableObject {
             localPath: localURL?.path, filename: filename, mime: mime,
             mediaGroupId: mediaGroupId, createdAt: Date()))
         let sink = progressSink(for: cid)
-        Task {
+        enqueueUpload { [weak self] in
+            guard let self else { return }
             do {
-                let real = try await ChatAPI.sendVideo(conversationId, videoData: data,
+                let real = try await ChatAPI.sendVideo(self.conversationId, videoData: data,
                                                        filename: filename, mime: mime,
                                                        replyTo: reply, mediaGroupId: mediaGroupId,
                                                        clientId: cid, onProgress: sink)
-                confirm(clientId: cid, with: real)
-            } catch { markFailed(clientId: cid) }
+                self.confirm(clientId: cid, with: real)
+            } catch { self.markFailed(clientId: cid) }
         }
     }
 
@@ -758,36 +790,41 @@ final class ConversationViewModel: ObservableObject {
         opt.uploadProgress = 0
         insertSorted(opt)
         let sink = progressSink(for: cid)
-        Task {
+        // The whole transcode + upload runs as ONE queued job, so several
+        // picked videos transcode + upload one at a time (the bubbles already
+        // appeared above) instead of all transcoding/uploading at once.
+        enqueueUpload { [weak self] in
+            guard let self else { return }
             // Read the (possibly large) transcoded file OFF the main actor so
-            // the UI doesn't freeze mid-batch (mirrors sendCircle).
+            // the UI doesn't freeze (mirrors sendCircle).
             guard let uploadURL = await prepare(),
                   let data = try? await Task.detached(priority: .userInitiated, operation: {
                       try Data(contentsOf: uploadURL)
                   }).value else {
-                markFailed(clientId: cid)
+                self.markFailed(clientId: cid)
                 return
             }
             // Repoint the bubble at the transcoded file now that it exists, so
             // the poster, a retry, and the pre-cache all use the actual uploaded
             // bytes — the original library file can be security-scoped/short-lived.
-            if let i = messages.firstIndex(where: { $0.clientId == cid }) {
-                messages[i].localMediaURL = uploadURL
-                messages[i].attachmentUrl = uploadURL.absoluteString
+            if let i = self.messages.firstIndex(where: { $0.clientId == cid }) {
+                self.messages[i].localMediaURL = uploadURL
+                self.messages[i].attachmentUrl = uploadURL.absoluteString
+                self.messages[i].attachmentSize = data.count
             }
             // Persist to the outbox only now that the real upload bytes exist,
             // so a failed upload retries the transcoded file (not the original).
             PendingOutbox.shared.add(PendingMessage(
-                clientId: cid, conversationId: conversationId, kind: "video", text: caption, replyTo: reply,
+                clientId: cid, conversationId: self.conversationId, kind: "video", text: caption, replyTo: reply,
                 localPath: uploadURL.path, filename: filename, mime: mime,
                 mediaGroupId: mediaGroupId, createdAt: Date()))
             do {
-                let real = try await ChatAPI.sendVideo(conversationId, videoData: data,
+                let real = try await ChatAPI.sendVideo(self.conversationId, videoData: data,
                                                        filename: filename, mime: mime, text: caption,
                                                        replyTo: reply, mediaGroupId: mediaGroupId,
                                                        clientId: cid, onProgress: sink)
-                confirm(clientId: cid, with: real)
-            } catch { markFailed(clientId: cid) }
+                self.confirm(clientId: cid, with: real)
+            } catch { self.markFailed(clientId: cid) }
         }
     }
 
@@ -860,12 +897,13 @@ final class ConversationViewModel: ObservableObject {
             clientId: cid, conversationId: conversationId, kind: "voice", replyTo: reply,
             localPath: localURL?.path, duration: duration, createdAt: Date()))
         let sink = progressSink(for: cid)
-        Task {
+        enqueueUpload { [weak self] in
+            guard let self else { return }
             do {
-                let real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: duration,
+                let real = try await ChatAPI.sendVoice(self.conversationId, audioData: data, duration: duration,
                                                         replyTo: reply, clientId: cid, onProgress: sink)
-                confirm(clientId: cid, with: real)
-            } catch { markFailed(clientId: cid) }
+                self.confirm(clientId: cid, with: real)
+            } catch { self.markFailed(clientId: cid) }
         }
     }
 
@@ -906,7 +944,8 @@ final class ConversationViewModel: ObservableObject {
             localPath: persistent.path, duration: duration, createdAt: Date()))
         let sink = progressSink(for: cid)
         let convoId = conversationId
-        Task {
+        enqueueUpload { [weak self] in
+            guard let self else { return }
             do {
                 // Read off the main actor so the UI stays smooth while the
                 // multi-MB clip loads. Read from the PERSISTENT copy so the
@@ -917,8 +956,8 @@ final class ConversationViewModel: ObservableObject {
                 let real = try await ChatAPI.sendCircleVideo(
                     convoId, videoData: data, duration: duration, replyTo: reply,
                     clientId: cid, onProgress: { f in sink(f) })
-                confirm(clientId: cid, with: real)
-            } catch { markFailed(clientId: cid) }
+                self.confirm(clientId: cid, with: real)
+            } catch { self.markFailed(clientId: cid) }
         }
     }
 

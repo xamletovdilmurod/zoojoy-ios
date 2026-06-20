@@ -114,15 +114,18 @@ struct ChatComposer: View {
         HStack(alignment: .bottom, spacing: 7) {
             attachButton
             inputPill
+            // Circle-video lives OUTSIDE the capsule now, beside the mic; it
+            // collapses away the instant text is typed (send takes its slot).
+            if !hasText { circleButton }
             actionButton
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
     }
 
-    /// The message capsule: the text field with the round-video glyph tucked
-    /// inside on the right (it slides away as soon as text is typed). Liquid
-    /// glass, no border line.
+    /// The message capsule: the text field with the sticker button tucked
+    /// inside on the right (opens the sticker/emoji panel). Liquid glass, no
+    /// border line.
     private var inputPill: some View {
         HStack(alignment: .bottom, spacing: 2) {
             TextField(editing ? t("chat.editMessage", "Измени сообщение…") : t("chat.message", "Сообщение"),
@@ -134,7 +137,7 @@ struct ChatComposer: View {
                 .padding(.vertical, 11)
                 .padding(.leading, 16)
                 .onChange(of: draft) { _, _ in onTyping(); onDraftChange() }
-            if !hasText { circleButton }
+            stickerButton
         }
         .padding(.trailing, 6)
         .liquidGlass(Capsule())
@@ -143,12 +146,14 @@ struct ChatComposer: View {
     /// Smile ⇄ keyboard toggle, Telegram-exact: when the inline emoji panel
     /// is open the glyph flips to a keyboard so the same button swaps back
     /// to the system keyboard.
-    private var emojiButton: some View {
+    /// In-capsule sticker/emoji button — opens the inline sticker panel (or
+    /// flips back to the keyboard while it's open). Telegram puts it here.
+    private var stickerButton: some View {
         Button { toggleEmojiPanel() } label: {
             Image(systemName: showEmojiPanel ? "keyboard" : "face.smiling")
-                .font(.system(size: 22))
+                .font(.system(size: 23))
                 .foregroundStyle(.secondary)
-                .frame(width: 34, height: 38)
+                .frame(width: 40, height: 40)
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
@@ -187,12 +192,14 @@ struct ChatComposer: View {
         .liquidGlass(Circle())
     }
 
+    /// Circle-video — its own glass circle beside the mic (Telegram layout).
     private var circleButton: some View {
         Button { onOpenCircle() } label: {
-            CircleRecordGlyph(size: 26, color: .secondary)
-                .frame(width: 38, height: 38)
+            CircleRecordGlyph(size: 24, color: .pink)
+                .frame(width: 48, height: 48)
         }
         .buttonStyle(.plain)
+        .liquidGlass(Circle())
         .transition(.scale.combined(with: .opacity))
     }
 

@@ -39,7 +39,12 @@ actor APIClient {
 
     init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 60
+        // 120s request idle + 10min resource ceiling: a big video upload on a
+        // slow link trickles bytes, and a 60s idle cap was tripping mid-upload
+        // ("Не отправлено"). Media uploads are also serialized one-at-a-time by
+        // the chat view model, so this longer cap can't pile up.
+        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForResource = 600
         config.waitsForConnectivity = true
         // Sends + media downloads share this session; the default 6
         // connections/host let a flood of circle-video downloads queue a tiny

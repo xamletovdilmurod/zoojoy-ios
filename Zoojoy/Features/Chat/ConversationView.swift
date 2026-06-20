@@ -71,7 +71,9 @@ struct ConversationView: View {
     /// other `String`/`Int` destinations on the enclosing stack).
     private struct ProfileLink: Hashable { let username: String }
     /// A video member of an album, opened full-screen in the player on tap.
-    private struct AlbumVideoItem: Identifiable { let id = UUID(); let url: URL }
+    /// Carries both sources so the player can download-then-play (the album
+    /// has no playable local/extensioned URL up front).
+    private struct AlbumVideoItem: Identifiable { let id = UUID(); let remote: URL?; let local: URL? }
 
     var body: some View {
         // The composer is pinned via a native bottom safe-area inset (NOT a
@@ -92,6 +94,7 @@ struct ConversationView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
+            .background(ChatNavBarStyler())
         // Pushed onto the chat-list stack: the system supplies the leading
         // back chevron + interactive edge-swipe-back for free (Telegram-
         // exact right-slide nav). The tab bar is hidden by the LIST via
@@ -219,7 +222,7 @@ struct ConversationView: View {
         }
         .imageViewer(item: $albumLightbox)
         .fullScreenCover(item: $albumVideo) { item in
-            VideoLightbox(url: item.url) { albumVideo = nil }
+            AlbumVideoPlayer(remoteURL: item.remote, localURL: item.local) { albumVideo = nil }
                 .presentationBackground(.black)
         }
         // «Камера» — shoot a photo or video and send it.
@@ -626,13 +629,9 @@ struct ConversationView: View {
                 let m = group[idx]
                 let caption = group.compactMap { $0.text.isEmpty ? nil : $0.text }.first
                 if m.kind == .video {
-                    // Play the video member instead of opening the image viewer
-                    // (local file for an own send, else stream the remote url).
-                    if let local = m.localMediaURL, local.isFileURL {
-                        albumVideo = AlbumVideoItem(url: local)
-                    } else if let remote = m.attachmentURL {
-                        albumVideo = AlbumVideoItem(url: remote)
-                    }
+                    // Play the video member (download-then-play handles both an
+                    // own optimistic local file and a received remote clip).
+                    albumVideo = AlbumVideoItem(remote: m.attachmentURL, local: m.localMediaURL)
                 } else if let url = m.displayImageURL {
                     albumLightbox = ImageViewerItem(url: url, caption: caption)
                 } else if let local = m.localMediaURL {
@@ -1009,12 +1008,12 @@ struct ConversationView: View {
     /// send (plays with AVPlayer), everything else is treated as a photo.
     private func handlePickedMedia(_ items: [PhotosPickerItem]) {
         // One shared album id when sending more than one; a single pick stays
-        // ungrouped. Each item is loaded CONCURRENTLY (its own Task) so a slow
-        // iCloud download for one doesn't stall the others — all bubbles appear
-        // as soon as each item's own load resolves.
+        // ungrouped. Items are loaded IN ORDER (the model serializes the actual
+        // uploads via its queue), so bubbles appear in tap order and the
+        // uploads tick one-by-one rather than all at once.
         let groupId = items.count > 1 ? UUID().uuidString : nil
-        for item in items {
-            Task {
+        Task {
+            for item in items {
                 let isVideo = item.supportedContentTypes.contains {
                     $0.conforms(to: .movie) || $0.conforms(to: .video)
                 }
@@ -1030,12 +1029,12 @@ struct ConversationView: View {
     private func handlePickedAssets(_ assets: [PHAsset], caption: String?) {
         guard !assets.isEmpty else { return }
         let groupId = assets.count > 1 ? UUID().uuidString : nil
-        // Load each asset CONCURRENTLY so one slow iCloud fetch can't stall the
-        // batch; every bubble appears as soon as its own load resolves. One
-        // caption rides the FIRST member (an album shows a single caption).
-        for (idx, asset) in assets.enumerated() {
-            let cap = idx == 0 ? caption : nil
-            Task {
+        // Load + insert IN ORDER so the album keeps tap order; the model's
+        // upload queue serializes the actual uploads (one finishes, the next
+        // starts). One caption rides the FIRST member.
+        Task {
+            for (idx, asset) in assets.enumerated() {
+                let cap = idx == 0 ? caption : nil
                 if asset.mediaType == .video { await sendAssetVideo(asset, groupId: groupId, caption: cap) }
                 else                          { await sendAssetImage(asset, groupId: groupId, caption: cap) }
             }

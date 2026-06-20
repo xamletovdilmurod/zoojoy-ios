@@ -16,6 +16,8 @@ struct InlineVideoBubble: View {
     var localURL: URL? = nil
     var uploading: Bool = false
     var uploadProgress: Double = 0
+    /// Byte size of the clip — surfaces "X МБ · NN%" on the up/download ring.
+    var bytes: Int? = nil
 
     @StateObject private var download = MediaDownloadModel(kind: .file, autoDownload: false)
     @State private var poster: UIImage?
@@ -39,7 +41,7 @@ struct InlineVideoBubble: View {
         return remoteURL
     }
 
-    private static func videoExtensioned(_ url: URL) -> URL {
+    static func videoExtensioned(_ url: URL) -> URL {
         let ext = url.pathExtension.lowercased()
         if ["mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp"].contains(ext) { return url }
         let link = FileManager.default.temporaryDirectory
@@ -55,7 +57,7 @@ struct InlineVideoBubble: View {
         ZStack {
             posterLayer
             if uploading {
-                UploadRing(progress: uploadProgress, size: 52)
+                UploadRing(progress: uploadProgress, size: 52, bytes: bytes)
             } else {
                 // Always a play button — a tap streams immediately (no
                 // download-first dance); a subtle ring still fills while the
@@ -63,7 +65,7 @@ struct InlineVideoBubble: View {
                 playOverlay
                 durationPill
                 if download.phase == .loading {
-                    DownloadRing(phase: .loading, progress: download.progress, size: 38)
+                    DownloadRing(phase: .loading, progress: download.progress, size: 38, bytes: bytes)
                 }
             }
         }
@@ -195,5 +197,55 @@ struct VideoLightbox: View {
             p.play()
         }
         .onDisappear { player?.pause(); player = nil }
+    }
+}
+
+// MARK: - Album video player
+
+/// Full-screen player for a VIDEO member of an album. The album never holds a
+/// local file or a video-extensioned URL, so handing AVPlayer the raw
+/// no-extension signed URL showed AVKit's "cannot play" (slashed) glyph. This
+/// DOWNLOADS the clip (or uses the optimistic local file) and plays it through
+/// the `.mp4`-named link — the same path that works for a single video bubble.
+struct AlbumVideoPlayer: View {
+    let remoteURL: URL?
+    let localURL: URL?
+    let onClose: () -> Void
+
+    @StateObject private var download = MediaDownloadModel(kind: .file, autoDownload: true)
+
+    private var playbackURL: URL? {
+        if let local = download.localURL ?? localURL, local.isFileURL {
+            return InlineVideoBubble.videoExtensioned(local)
+        }
+        return nil
+    }
+
+    var body: some View {
+        Group {
+            if let url = playbackURL {
+                VideoLightbox(url: url, onClose: onClose)
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    Color.black.ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        DownloadRing(phase: download.phase, progress: download.progress, size: 56, dims: false)
+                        Text(t("chat.loadingVideo", "Загрузка видео…"))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 38, height: 38)
+                            .background(.black.opacity(0.55), in: Circle())
+                    }
+                    .padding(.top, 52)
+                    .padding(.trailing, 16)
+                }
+            }
+        }
+        .onAppear { download.bind(localURL: localURL, remoteURL: remoteURL) }
     }
 }

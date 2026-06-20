@@ -326,6 +326,8 @@ struct DownloadRing: View {
     let phase: MediaDownloadModel.Phase
     let progress: Double
     var size: CGFloat = 52
+    /// Total byte size — shows "X.X МБ" (idle) / "X.X МБ · NN%" (downloading).
+    var bytes: Int? = nil
     /// Dim the media behind the dot while it isn't ready (Telegram does).
     var dims: Bool = true
 
@@ -335,22 +337,40 @@ struct DownloadRing: View {
         } else {
             ZStack {
                 if dims { Color.black.opacity(0.18) }
-                ZStack {
-                    Circle().fill(Color.black.opacity(0.55))
-                    Image(systemName: phase == .initial ? "arrow.down" : "xmark")
-                        .font(.system(size: size * 0.42, weight: .bold))
-                        .foregroundStyle(.white)
-                    if phase == .loading {
-                        Circle()
-                            .trim(from: 0, to: max(0.02, progress))
-                            .stroke(Color.white,
-                                    style: StrokeStyle(lineWidth: max(2, size * 0.05), lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .padding(max(2, size * 0.05) / 2)
-                            .animation(.linear(duration: 0.12), value: progress)
+                VStack(spacing: 6) {
+                    ZStack {
+                        Circle().fill(Color.black.opacity(0.55))
+                        // While downloading, the percent replaces the ✕ so the
+                        // user sees how much is left to fetch.
+                        if phase == .loading {
+                            Text("\(Int(progress * 100))")
+                                .font(.system(size: size * 0.3, weight: .bold))
+                                .foregroundStyle(.white)
+                        } else {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: size * 0.42, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        if phase == .loading {
+                            Circle()
+                                .trim(from: 0, to: max(0.02, progress))
+                                .stroke(Color.white,
+                                        style: StrokeStyle(lineWidth: max(2, size * 0.05), lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .padding(max(2, size * 0.05) / 2)
+                                .animation(.linear(duration: 0.12), value: progress)
+                        }
+                    }
+                    .frame(width: size, height: size)
+
+                    if let bytes, bytes > 0 {
+                        Text(phase == .loading ? MediaSize.label(bytes, progress: progress) : MediaSize.mb(bytes))
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(.black.opacity(0.55), in: Capsule())
                     }
                 }
-                .frame(width: size, height: size)
             }
         }
     }
@@ -367,6 +387,8 @@ struct UploadRing: View {
     /// Fraction in [0, 1]. Fills a clockwise arc starting at 12 o'clock.
     let progress: Double
     var size: CGFloat = 52
+    /// Total byte size of the upload — shows "X.X МБ · NN%" under the ring.
+    var bytes: Int? = nil
     /// Dim the media behind the dot while it uploads (Telegram does).
     var dims: Bool = true
 
@@ -375,24 +397,56 @@ struct UploadRing: View {
     var body: some View {
         ZStack {
             if dims { Color.black.opacity(0.22) }
-            ZStack {
-                Circle().fill(Color.black.opacity(0.6))
-                Image(systemName: "arrow.up")
-                    .font(.system(size: size * 0.42, weight: .bold))
-                    .foregroundStyle(.white)
-                let line = max(2, size * 0.06)
-                Circle()
-                    .stroke(Color.white.opacity(0.18), lineWidth: line)
-                    .padding(line / 2)
-                Circle()
-                    .trim(from: 0, to: max(0.02, min(1, progress)))
-                    .stroke(Self.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .padding(line / 2)
-                    .animation(.linear(duration: 0.12), value: progress)
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle().fill(Color.black.opacity(0.6))
+                    // The percent number replaces the arrow once bytes start
+                    // leaving, so the user sees how much is left to upload.
+                    if progress > 0.01 {
+                        Text("\(Int(progress * 100))")
+                            .font(.system(size: size * 0.3, weight: .bold))
+                            .foregroundStyle(.white)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: size * 0.42, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    let line = max(2, size * 0.06)
+                    Circle()
+                        .stroke(Color.white.opacity(0.18), lineWidth: line)
+                        .padding(line / 2)
+                    Circle()
+                        .trim(from: 0, to: max(0.02, min(1, progress)))
+                        .stroke(Self.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(line / 2)
+                        .animation(.linear(duration: 0.12), value: progress)
+                }
+                .frame(width: size, height: size)
+
+                if let bytes, bytes > 0 {
+                    Text(MediaSize.label(bytes, progress: progress))
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(.black.opacity(0.55), in: Capsule())
+                }
             }
-            .frame(width: size, height: size)
         }
+    }
+}
+
+/// Human "X.X МБ" / "NN%" labels for the upload + download rings.
+enum MediaSize {
+    static func mb(_ bytes: Int) -> String {
+        let m = Double(bytes) / 1_000_000
+        if m >= 10 { return String(format: "%.0f МБ", m) }
+        if m >= 1  { return String(format: "%.1f МБ", m) }
+        return String(format: "%.0f КБ", Double(bytes) / 1000)
+    }
+    /// "12.3 МБ · 45%" for an in-flight transfer.
+    static func label(_ bytes: Int, progress: Double) -> String {
+        "\(mb(bytes)) · \(Int(min(1, max(0, progress)) * 100))%"
     }
 }
 
@@ -410,6 +464,8 @@ struct DownloadableImage: View {
     /// Bytes-sent fraction (0…1) for my own in-flight upload — fills the
     /// send-side ring. Ignored unless `uploading` is true.
     var uploadProgress: Double = 0
+    /// Byte size of the photo — surfaces "X МБ · NN%" on the up/download ring.
+    var bytes: Int? = nil
     let width: CGFloat
     let height: CGFloat
     let onOpen: () -> Void
@@ -425,14 +481,14 @@ struct DownloadableImage: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if download.phase != .ready {
-                DownloadRing(phase: download.phase, progress: download.progress, size: 46)
+                DownloadRing(phase: download.phase, progress: download.progress, size: 46, bytes: bytes)
             } else {
                 Image(systemName: "photo").foregroundStyle(.secondary)
             }
             // Upload-in-flight ring for my own optimistic send — fills as
             // bytes leave the device (Telegram-style "dot fillings").
             if uploading {
-                UploadRing(progress: uploadProgress, size: 46)
+                UploadRing(progress: uploadProgress, size: 46, bytes: bytes)
             }
         }
         .frame(width: width, height: height)

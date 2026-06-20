@@ -211,7 +211,8 @@ struct MessageBubble: View {
                 InlineVideoBubble(remoteURL: message.attachmentURL,
                                   localURL: message.localMediaURL,
                                   uploading: isUploading,
-                                  uploadProgress: message.uploadProgress ?? 0)
+                                  uploadProgress: message.uploadProgress ?? 0,
+                                  bytes: message.attachmentSize)
             }
 
         case .file:
@@ -245,6 +246,7 @@ struct MessageBubble: View {
                           localURL: message.localMediaURL,
                           uploading: isUploading,
                           uploadProgress: message.uploadProgress ?? 0,
+                          bytes: message.attachmentSize,
                           width: 240, height: imageHeight) {
             imageItem = ImageViewerItem(url: message.displayImageURL,
                                         local: message.localMediaURL,
