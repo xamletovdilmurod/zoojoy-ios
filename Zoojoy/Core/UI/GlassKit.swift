@@ -53,7 +53,29 @@ private struct GlassRowModifier: ViewModifier {
     }
 }
 
+/// A full-bleed glass backing for pinned bars (the chat composer, the
+/// reply/edit strips): edge-to-edge Liquid Glass on iOS 26, a thin
+/// translucent material otherwise — so chat content shows THROUGH it
+/// instead of sitting on an opaque panel. No corners or shadow since it
+/// spans the full width against the screen edge.
+private struct ChatBarGlassModifier: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Rectangle())
+        } else {
+            content.background(.ultraThinMaterial)
+        }
+    }
+}
+
 extension View {
+    /// Full-width liquid-glass backing for the pinned chat composer + its
+    /// reply/edit strips, so the conversation is visible behind them.
+    func chatBarGlass() -> some View {
+        modifier(ChatBarGlassModifier())
+    }
+
     /// Glass card backing (fill + rim + soft shadow + continuous corners).
     func glassCard(cornerRadius: CGFloat = 20, fill: Material = .ultraThinMaterial) -> some View {
         modifier(GlassCardModifier(cornerRadius: cornerRadius, fill: fill))

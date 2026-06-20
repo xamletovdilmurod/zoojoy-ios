@@ -16,13 +16,14 @@ import SwiftUI
 /// The panel itself only reports the chosen action; the conversation view
 /// owns the actual pickers + send calls so this stays a pure surface.
 enum AttachOption: String, CaseIterable, Identifiable {
-    case camera, photoVideo, file, location, liveLocation, contact, circle
+    case camera, video, photoVideo, file, location, liveLocation, contact, circle
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .camera:       return "Камера"
+        case .video:        return "Видео"
         case .photoVideo:   return "Фото/Видео"
         case .file:         return "Файл"
         case .location:     return "Геопозиция"
@@ -35,6 +36,7 @@ enum AttachOption: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .camera:       return "camera.fill"
+        case .video:        return "video.fill"
         case .photoVideo:   return "photo.on.rectangle.angled"
         case .file:         return "doc.fill"
         case .location:     return "mappin.and.ellipse"
@@ -47,6 +49,7 @@ enum AttachOption: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .camera:       return Color(red: 0.98, green: 0.45, blue: 0.09)
+        case .video:        return Color(red: 0.93, green: 0.27, blue: 0.40)
         case .photoVideo:   return Color(red: 0.66, green: 0.33, blue: 0.97)
         case .file:         return Color(red: 0.23, green: 0.51, blue: 0.96)
         case .location:     return Color(red: 0.06, green: 0.72, blue: 0.51)
@@ -118,6 +121,7 @@ struct AttachmentPanel: View {
     private func label(for opt: AttachOption) -> String {
         switch opt {
         case .camera:       return t("attachment.camera", "Камера")
+        case .video:        return t("attachment.video", "Видео")
         case .photoVideo:   return t("attachment.photoVideo", "Фото/Видео")
         case .file:         return t("chatDetail.fileLabel", "Файл")
         case .location:     return t("attachment.location", "Геопозиция")

@@ -30,6 +30,12 @@ struct ConversationView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var showCamera = false
+    /// Camera opened straight onto the video recorder («Видео» shortcut).
+    @State private var showVideoCamera = false
+    /// One-shot: have we already pinned this open to the newest message?
+    /// Guards the initial scroll-to-bottom so a late retry can't yank a user
+    /// who has since scrolled up.
+    @State private var didInitialScroll = false
     @State private var showLocationPicker = false
     /// When true the location picker opens primed for a LIVE share.
     @State private var locationPickerLive = false
@@ -60,9 +66,11 @@ struct ConversationView: View {
 
     var body: some View {
         // The composer is pinned via a native bottom safe-area inset (NOT a
-        // custom keyboard float) and uses .ultraThinMaterial, so the chat
-        // scrolls UNDER a translucent input — Telegram-style — while the
-        // system handles keyboard avoidance without the old double-shift.
+        // custom keyboard float) and uses liquid-glass (.chatBarGlass), so the
+        // chat scrolls UNDER a translucent input — Telegram-style — while the
+        // system handles keyboard avoidance without the old double-shift. The
+        // nav bar background is hidden so the conversation shows behind the
+        // header too.
         messageList
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if model.isIncomingRequest {
@@ -74,6 +82,7 @@ struct ConversationView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
         // Pushed onto the chat-list stack: the system supplies the leading
         // back chevron + interactive edge-swipe-back for free (Telegram-
         // exact right-slide nav). The tab bar is hidden by the LIST via
@@ -227,6 +236,25 @@ struct ConversationView: View {
             )
             .ignoresSafeArea()
         }
+        // «Видео» — camera opened straight onto the video recorder.
+        .fullScreenCover(isPresented: $showVideoCamera) {
+            CameraCapture(
+                onImage: { image in
+                    showVideoCamera = false
+                    guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+                    let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
+                    try? data.write(to: url)
+                    model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
+                },
+                onVideo: { url in
+                    showVideoCamera = false
+                    Task { await sendCapturedVideo(url) }
+                },
+                onCancel: { showVideoCamera = false },
+                startInVideoMode: true
+            )
+            .ignoresSafeArea()
+        }
     }
 
     /// Copy the just-shot video out of the picker temp, transcode to a
@@ -255,6 +283,7 @@ struct ConversationView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             switch option {
             case .camera:       showCamera = true
+            case .video:        showVideoCamera = true
             case .photoVideo:   showPhotoPicker = true
             case .file:         showFileImporter = true
             case .location:     locationPickerLive = false; showLocationPicker = true
@@ -372,6 +401,9 @@ struct ConversationView: View {
                 guard scrollViewportHeight > 0 else { return }
                 let up = bottomY > scrollViewportHeight + 200
                 if up != model.scrolledUp {
+                    // Once the user has scrolled up, the open is "landed" — a
+                    // pending initial-pin retry must not snap them back down.
+                    if up { didInitialScroll = true }
                     withAnimation(.easeInOut(duration: 0.2)) { model.scrolledUp = up }
                 }
             }
@@ -399,10 +431,30 @@ struct ConversationView: View {
                 // browsing history after a calendar jump — the jump owns the
                 // scroll position via its explicit requestScroll(to:).
                 guard !model.scrolledUp, !model.jumpedAway else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                // Animate only live appends; the first load is pinned
+                // (non-animated) by pinToBottom so it never visibly travels.
+                if didInitialScroll {
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                } else {
+                    proxy.scrollTo(bottomAnchor, anchor: .bottom)
+                }
             }
             .onChange(of: model.loading) { _, isLoading in
                 if !isLoading && !model.scrolledUp { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+            }
+            // First entry: pin to the NEWEST message the moment rows exist
+            // (cache merge OR network load), retried across runloops to beat
+            // the lazy list laying out — otherwise the open lands mid-thread.
+            .onChange(of: model.daySections.isEmpty) { _, isEmpty in
+                guard !isEmpty, !didInitialScroll, !model.scrolledUp, !model.jumpedAway else { return }
+                didInitialScroll = true
+                pinToBottom(proxy)
+            }
+            .onAppear {
+                guard !model.daySections.isEmpty, !didInitialScroll,
+                      !model.scrolledUp, !model.jumpedAway else { return }
+                didInitialScroll = true
+                pinToBottom(proxy)
             }
             .onChange(of: model.scrollTarget) { _, target in
                 guard let target else { return }
@@ -425,6 +477,22 @@ struct ConversationView: View {
                     model.consumedPrependAnchor()
                 }
             }
+        }
+    }
+
+    /// Land the conversation on its newest message without any visible travel.
+    /// The lazy list often isn't laid out on the first attempt, so the scroll
+    /// is repeated across the next runloops; all attempts target the same
+    /// anchor (idempotent) and none animate, so the chat simply appears at the
+    /// bottom rather than sliding down from the top.
+    private func pinToBottom(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo(bottomAnchor, anchor: .bottom)
+        DispatchQueue.main.async { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            proxy.scrollTo(bottomAnchor, anchor: .bottom)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            proxy.scrollTo(bottomAnchor, anchor: .bottom)
         }
     }
 
@@ -842,7 +910,7 @@ struct ConversationView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.ultraThinMaterial)
+        .chatBarGlass()
     }
 
     // MARK: - Photo / video / file handling

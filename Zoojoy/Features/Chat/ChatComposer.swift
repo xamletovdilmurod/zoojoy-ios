@@ -83,7 +83,7 @@ struct ChatComposer: View {
                     .transition(.move(edge: .bottom))
             }
         }
-        .background(.bar)
+        .chatBarGlass()
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: voice.isRecording)
         .animation(.snappy(duration: 0.18), value: hasText)
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: showEmojiPanel)

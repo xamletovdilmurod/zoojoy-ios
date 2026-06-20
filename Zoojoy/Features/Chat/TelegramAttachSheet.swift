@@ -25,7 +25,7 @@ struct TelegramAttachSheet: View {
 
     // The non-gallery shortcuts shown in the bottom row (gallery itself is the
     // grid above, so it reads as the active surface, not a button).
-    private let shortcuts: [AttachOption] = [.camera, .file, .location, .contact, .circle]
+    private let shortcuts: [AttachOption] = [.camera, .video, .file, .location, .contact, .circle]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -245,6 +245,7 @@ struct TelegramAttachSheet: View {
     private func label(for opt: AttachOption) -> String {
         switch opt {
         case .camera:       return t("attachment.camera", "Камера")
+        case .video:        return t("attachment.video", "Видео")
         case .photoVideo:   return t("attachment.photoVideo", "Фото/Видео")
         case .file:         return t("chatDetail.fileLabel", "Файл")
         case .location:     return t("attachment.location", "Геопозиция")

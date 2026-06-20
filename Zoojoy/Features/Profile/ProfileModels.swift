@@ -175,18 +175,38 @@ struct PawsAward: Codable, Identifiable, Equatable {
     /// failing the whole award row.
     var createdAt: Date = Date()
 
+    // The server (paws/api.py _AwardSer) emits the award on the wire as
+    // `kind` (the reason enum), `amount` (the signed delta), and
+    // `description` (the human reason label) — NOT delta/reason/reasonLabel.
+    // Decoding the wrong keys is why history rows showed an empty title and
+    // "+0"; map to the real keys here. `note` is admin-only (not serialized).
     private enum CodingKeys: String, CodingKey {
-        case id, delta, reason, reasonLabel, note, createdAt
+        case id
+        case amount
+        case kind
+        case descriptionLabel = "description"
+        case createdAt
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = ProfileDecode.id(c, .id)
-        delta = (try? c.decode(Int.self, forKey: .delta)) ?? 0
-        reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
-        reasonLabel = (try? c.decode(String.self, forKey: .reasonLabel)) ?? ""
-        note = (try? c.decode(String.self, forKey: .note)) ?? ""
+        delta = (try? c.decode(Int.self, forKey: .amount)) ?? 0
+        reason = (try? c.decode(String.self, forKey: .kind)) ?? ""
+        reasonLabel = (try? c.decode(String.self, forKey: .descriptionLabel)) ?? ""
+        note = ""
         createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
+    }
+
+    // Custom keys mean Encodable can't be synthesised; round-trip back to the
+    // same wire keys (used when a cached PawsMe is re-persisted).
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(delta, forKey: .amount)
+        try c.encode(reason, forKey: .kind)
+        try c.encode(reasonLabel, forKey: .descriptionLabel)
+        try c.encode(createdAt, forKey: .createdAt)
     }
 }
 
