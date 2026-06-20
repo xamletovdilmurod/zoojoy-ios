@@ -732,6 +732,63 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    /// Optimistic video send where the upload bytes are produced LAZILY (a
+    /// transcode) AFTER the bubble appears. Picking several videos can then
+    /// show them all as an album instantly — each with an upload ring — instead
+    /// of one-by-one as each finishes transcoding. `prepare` returns the final
+    /// upload file URL (e.g. the transcoded MP4), or nil to fail that bubble
+    /// (shown as a retryable failed message, so a bad video never silently
+    /// vanishes from the batch). `posterURL` is an immediately-available local
+    /// file used only for the first-frame poster while it sends.
+    func sendVideoDeferred(posterURL: URL?, filename: String, mime: String,
+                           mediaGroupId: String?,
+                           prepare: @escaping () async -> URL?) {
+        let reply = replyTarget?.id
+        replyTarget = nil
+        let cid = mintClientId()
+        if posterURL != nil { fullLocalClientIds.insert(cid) }
+        var opt = optimisticBase(clientId: cid)
+        opt.attachmentName = filename
+        opt.attachmentUrl = posterURL?.absoluteString
+        opt.localMediaURL = posterURL
+        opt.replyTo = reply
+        opt.mediaGroupId = mediaGroupId
+        opt.uploadProgress = 0
+        insertSorted(opt)
+        let sink = progressSink(for: cid)
+        Task {
+            // Read the (possibly large) transcoded file OFF the main actor so
+            // the UI doesn't freeze mid-batch (mirrors sendCircle).
+            guard let uploadURL = await prepare(),
+                  let data = try? await Task.detached(priority: .userInitiated, operation: {
+                      try Data(contentsOf: uploadURL)
+                  }).value else {
+                markFailed(clientId: cid)
+                return
+            }
+            // Repoint the bubble at the transcoded file now that it exists, so
+            // the poster, a retry, and the pre-cache all use the actual uploaded
+            // bytes — the original library file can be security-scoped/short-lived.
+            if let i = messages.firstIndex(where: { $0.clientId == cid }) {
+                messages[i].localMediaURL = uploadURL
+                messages[i].attachmentUrl = uploadURL.absoluteString
+            }
+            // Persist to the outbox only now that the real upload bytes exist,
+            // so a failed upload retries the transcoded file (not the original).
+            PendingOutbox.shared.add(PendingMessage(
+                clientId: cid, conversationId: conversationId, kind: "video", replyTo: reply,
+                localPath: uploadURL.path, filename: filename, mime: mime,
+                mediaGroupId: mediaGroupId, createdAt: Date()))
+            do {
+                let real = try await ChatAPI.sendVideo(conversationId, videoData: data,
+                                                       filename: filename, mime: mime,
+                                                       replyTo: reply, mediaGroupId: mediaGroupId,
+                                                       clientId: cid, onProgress: sink)
+                confirm(clientId: cid, with: real)
+            } catch { markFailed(clientId: cid) }
+        }
+    }
+
     /// Optimistic location send (static or live). Inserts a location bubble
     /// immediately, then posts the coords. When `liveMinutes > 0` the server
     /// stamps `location_live_until`; once the real message lands we begin the

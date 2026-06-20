@@ -44,7 +44,9 @@ struct AlbumBubble: View {
 }
 
 /// One mosaic cell — the optimistic local file if present, else the server
-/// image; a play badge for video members.
+/// image. While the member is uploading it shows a fill ring (so a batch of
+/// videos clearly reads as "being sent"); a failed member shows a warning; a
+/// ready video shows the play badge.
 private struct AlbumCell: View {
     let message: Message
     var body: some View {
@@ -58,11 +60,22 @@ private struct AlbumCell: View {
             } else if message.kind == .video, let local = message.localMediaURL, local.isFileURL {
                 VideoThumb(url: local)
             }
-            if message.kind == .video {
-                Image(systemName: "play.circle.fill")
-                    .font(.title)
-                    .foregroundStyle(.white.opacity(0.92))
-                    .shadow(radius: 3)
+            switch message.sendState {
+            case .sending:
+                UploadRing(progress: message.uploadProgress ?? 0, size: 34)
+            case .failed:
+                ZStack {
+                    Color.black.opacity(0.4)
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.title2).foregroundStyle(.white)
+                }
+            case .sent:
+                if message.kind == .video {
+                    Image(systemName: "play.circle.fill")
+                        .font(.title)
+                        .foregroundStyle(.white.opacity(0.92))
+                        .shadow(radius: 3)
+                }
             }
         }
     }

@@ -19,6 +19,8 @@ struct TelegramAttachSheet: View {
     @StateObject private var library = PhotoLibraryModel()
     /// Selected assets in tap order — the order becomes the album order.
     @State private var selectedIDs: [String] = []
+    /// Which media the grid shows — switched from the «Недавние ▾» menu.
+    @State private var filter: MediaFilter = .all
 
     private let gap: CGFloat = 2
     private let columns = 3
@@ -29,8 +31,7 @@ struct TelegramAttachSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            grabberBar
-            Divider().opacity(0.5)
+            header
             content
             bottomBar
         }
@@ -39,38 +40,48 @@ struct TelegramAttachSheet: View {
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color(.systemBackground))
         .overlay(alignment: .bottomTrailing) { sendButton }
-        .task { library.load() }
+        .task { library.load(filter: filter) }
     }
 
     // MARK: - Header
 
-    private var grabberBar: some View {
-        ZStack {
-            Capsule()
-                .fill(Color.secondary.opacity(0.4))
-                .frame(width: 38, height: 5)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
-
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 30, height: 30)
-                        .background(Color(.tertiarySystemFill), in: Circle())
-                }
-                Spacer()
-                Text(t("attachment.recents", "Недавние"))
-                    .font(.headline)
-                Spacer()
-                // Symmetry spacer so the title stays centered.
-                Color.clear.frame(width: 30, height: 30)
+    /// X to close + a tappable «Недавние ▾» menu that filters the grid to
+    /// Фото / Видео / all. No grabber bar (the "white eyebrow").
+    private var header: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 32, height: 32)
+                    .background(Color(.tertiarySystemFill), in: Circle())
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
+            Spacer()
+            Menu {
+                Button { setFilter(.all) }    label: { Label(MediaFilter.all.title, systemImage: "square.grid.2x2") }
+                Button { setFilter(.photos) } label: { Label(MediaFilter.photos.title, systemImage: "photo") }
+                Button { setFilter(.videos) } label: { Label(MediaFilter.videos.title, systemImage: "video") }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(filter.title).font(.headline)
+                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(.primary)
+            }
+            Spacer()
+            // Symmetry spacer so the menu stays centered.
+            Color.clear.frame(width: 32, height: 32)
         }
-        .padding(.bottom, 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+    }
+
+    private func setFilter(_ f: MediaFilter) {
+        guard f != filter else { return }
+        filter = f
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { selectedIDs.removeAll() }
+        library.load(filter: f)
     }
 
     // MARK: - Grid
@@ -231,12 +242,15 @@ struct TelegramAttachSheet: View {
     }
 
     private func toggle(_ asset: PHAsset) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        // Haptic only on a real selection change — a tap rejected by the 10-item
+        // cap shouldn't feel like a successful pick.
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
             if let idx = selectedIDs.firstIndex(of: asset.localIdentifier) {
                 selectedIDs.remove(at: idx)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
             } else if selectedIDs.count < 10 {
                 selectedIDs.append(asset.localIdentifier)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }
     }
@@ -273,24 +287,28 @@ private struct GalleryCell: View {
     private var selected: Bool { order != nil }
 
     var body: some View {
-        ZStack {
-            Color(.tertiarySystemFill)
-            if let thumb {
-                Image(uiImage: thumb)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: side, height: side)
-                    .clipped()
+        // A Button (not .onTapGesture) so taps reliably register inside the
+        // LazyVGrid/ScrollView — onTapGesture was being swallowed there.
+        Button(action: onTap) {
+            ZStack {
+                Color(.tertiarySystemFill)
+                if let thumb {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: side, height: side)
+                        .clipped()
+                }
             }
+            .frame(width: side, height: side)
+            .clipped()
+            .scaleEffect(selected ? 0.86 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
+            .overlay(alignment: .bottomLeading) { durationBadge }
+            .overlay(alignment: .topTrailing) { selectionBubble }
+            .contentShape(Rectangle())
         }
-        .frame(width: side, height: side)
-        .clipped()
-        .scaleEffect(selected ? 0.86 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
-        .overlay(alignment: .bottomLeading) { durationBadge }
-        .overlay(alignment: .topTrailing) { selectionBubble }
-        .contentShape(Rectangle())
-        .onTapGesture { onTap() }
+        .buttonStyle(.plain)
         .task(id: side) { load() }
     }
 
@@ -333,20 +351,49 @@ private struct GalleryCell: View {
     }
 }
 
+// MARK: - Media filter
+
+/// Which media the «Недавние ▾» menu shows. RU titles stay Russian.
+enum MediaFilter {
+    case all, photos, videos
+
+    var title: String {
+        switch self {
+        case .all:    return "Недавние"
+        case .photos: return "Фото"
+        case .videos: return "Видео"
+        }
+    }
+
+    var predicate: NSPredicate {
+        switch self {
+        case .all:
+            return NSPredicate(format: "mediaType == %d || mediaType == %d",
+                               PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        case .photos:
+            return NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        case .videos:
+            return NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue)
+        }
+    }
+}
+
 // MARK: - Photo library model
 
-/// Fetches recent photos + videos from the device library and vends
-/// thumbnails through a caching image manager. Requests read access on first
-/// `load()`; publishes the authorization status so the sheet can show a
-/// "grant access" fallback when denied.
+/// Fetches recent photos/videos (per the active filter) from the device
+/// library and vends thumbnails through a caching image manager. Requests
+/// read access on first `load()`; publishes the authorization status so the
+/// sheet can show a "grant access" fallback when denied.
 @MainActor
 final class PhotoLibraryModel: ObservableObject {
     @Published var assets: [PHAsset] = []
     @Published var status: PHAuthorizationStatus = .notDetermined
 
+    private var filter: MediaFilter = .all
     private let imageManager = PHCachingImageManager()
 
-    func load() {
+    func load(filter: MediaFilter) {
+        self.filter = filter
         let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         status = current
         switch current {
@@ -367,9 +414,7 @@ final class PhotoLibraryModel: ObservableObject {
     private func fetch() {
         let opts = PHFetchOptions()
         opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        opts.predicate = NSPredicate(
-            format: "mediaType == %d || mediaType == %d",
-            PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        opts.predicate = filter.predicate
         opts.fetchLimit = 300
         let result = PHAsset.fetchAssets(with: opts)
         var arr: [PHAsset] = []

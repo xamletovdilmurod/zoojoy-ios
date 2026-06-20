@@ -927,10 +927,12 @@ struct ConversationView: View {
     /// send (plays with AVPlayer), everything else is treated as a photo.
     private func handlePickedMedia(_ items: [PhotosPickerItem]) {
         // One shared album id when sending more than one; a single pick stays
-        // ungrouped. Each item is sent independently (own clientId) in order.
+        // ungrouped. Each item is loaded CONCURRENTLY (its own Task) so a slow
+        // iCloud download for one doesn't stall the others — all bubbles appear
+        // as soon as each item's own load resolves.
         let groupId = items.count > 1 ? UUID().uuidString : nil
-        Task {
-            for item in items {
+        for item in items {
+            Task {
                 let isVideo = item.supportedContentTypes.contains {
                     $0.conforms(to: .movie) || $0.conforms(to: .video)
                 }
@@ -946,8 +948,10 @@ struct ConversationView: View {
     private func handlePickedAssets(_ assets: [PHAsset]) {
         guard !assets.isEmpty else { return }
         let groupId = assets.count > 1 ? UUID().uuidString : nil
-        Task {
-            for asset in assets {
+        // Load each asset CONCURRENTLY so one slow iCloud fetch can't stall the
+        // batch; every bubble appears as soon as its own load resolves.
+        for asset in assets {
+            Task {
                 if asset.mediaType == .video { await sendAssetVideo(asset, groupId: groupId) }
                 else                          { await sendAssetImage(asset, groupId: groupId) }
             }
@@ -987,20 +991,18 @@ struct ConversationView: View {
             model.actionError = t("chat.videoLoadFailed", "Не удалось загрузить видео. Убедитесь, что оно скачано из iCloud.")
             return
         }
-        guard let mp4 = await VideoPrep.transcode(avAsset) else {
-            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
-            return
+        // Bubble appears NOW (poster from the library file); transcode + upload
+        // run in the background, so a batch of videos shows as an album at once.
+        let posterURL = (avAsset as? AVURLAsset)?.url
+        model.sendVideoDeferred(posterURL: posterURL, filename: "video.mp4",
+                                mime: "video/mp4", mediaGroupId: groupId) {
+            guard let mp4 = await VideoPrep.transcode(avAsset) else { return nil }
+            if VideoPrep.fileSize(mp4) > 95_000_000 {
+                try? FileManager.default.removeItem(at: mp4)
+                return nil
+            }
+            return mp4
         }
-        if VideoPrep.fileSize(mp4) > 95_000_000 {
-            try? FileManager.default.removeItem(at: mp4)
-            model.actionError = t("chat.videoTooBig", "Видео слишком большое. Снимите короче или в меньшем качестве.")
-            return
-        }
-        guard let data = try? Data(contentsOf: mp4) else {
-            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
-            return
-        }
-        model.sendVideo(data: data, localURL: mp4, filename: "video.mp4", mime: "video/mp4", mediaGroupId: groupId)
     }
 
     private func sendPickedImage(_ item: PhotosPickerItem, groupId: String?) async {
@@ -1014,24 +1016,21 @@ struct ConversationView: View {
     }
 
     private func sendPickedVideo(_ item: PhotosPickerItem, groupId: String?) async {
-        do {
-            // Load as a durable FILE (not Data — nil for HEVC/iCloud/large),
-            // then transcode to a network-friendly H.264 MP4.
-            guard let movie = try await item.loadTransferable(type: Movie.self) else {
-                model.actionError = t("chat.videoLoadFailed", "Не удалось загрузить видео. Убедитесь, что оно скачано из iCloud.")
-                return
-            }
-            let mp4 = await VideoPrep.transcodeToMP4(movie.url) ?? movie.url
+        // Load as a durable FILE (not Data — nil for HEVC/iCloud/large). The
+        // bubble appears immediately off this original; the transcode to a
+        // network-friendly MP4 happens in the background.
+        guard let movie = try? await item.loadTransferable(type: Movie.self) else {
+            model.actionError = t("chat.videoLoadFailed", "Не удалось загрузить видео. Убедитесь, что оно скачано из iCloud.")
+            return
+        }
+        model.sendVideoDeferred(posterURL: movie.url, filename: "video.mp4",
+                                mime: "video/mp4", mediaGroupId: groupId) {
+            guard let mp4 = await VideoPrep.transcodeToMP4(movie.url) else { return nil }
             if VideoPrep.fileSize(mp4) > 95_000_000 {
-                try? FileManager.default.removeItem(at: movie.url)
-                model.actionError = t("chat.videoTooBig", "Видео слишком большое. Снимите короче или в меньшем качестве.")
-                return
+                try? FileManager.default.removeItem(at: mp4)
+                return nil
             }
-            let data = try Data(contentsOf: mp4)
-            model.sendVideo(data: data, localURL: mp4, filename: "video.mp4", mime: "video/mp4", mediaGroupId: groupId)
-            if movie.url != mp4 { try? FileManager.default.removeItem(at: movie.url) }
-        } catch {
-            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
+            return mp4
         }
     }
 
