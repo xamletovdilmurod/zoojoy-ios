@@ -901,12 +901,11 @@ struct ConversationView: View {
                 }
             }
             .buttonStyle(.plain)
-            // Sit just above the composer, right-aligned directly over the
-            // mic/audio button (Telegram placement). The overlay aligns to the
-            // full messageList bounds which extend UNDER the bottom safeAreaInset
-            // composer, so the bottom inset clears the ~90pt input bar.
-            .padding(.trailing, 10)
-            .padding(.bottom, 96)
+            // The overlay aligns to the messageList ABOVE the safe-area-inset
+            // composer, so a small inset hugs the chevron just above the input
+            // bar, right over the mic/audio button (Telegram placement).
+            .padding(.trailing, 12)
+            .padding(.bottom, 10)
             .transition(.scale.combined(with: .opacity))
         }
     }
