@@ -135,6 +135,11 @@ struct UserProfileView: View {
     @Namespace private var avatarNS
     @State private var showContactPrompt = false
     @State private var contactName = ""
+    /// 0 at rest, grows positive as the profile scrolls up — drives the
+    /// collapsing photo header + the nav-bar avatar/name fade-in.
+    @State private var scrollY: CGFloat = 0
+    /// Brief "Скопировано" toast after a copy-on-tap info row.
+    @State private var copiedToast = false
 
     init(username: String) {
         _model = StateObject(wrappedValue: UserProfileViewModel(username: username))
@@ -160,6 +165,11 @@ struct UserProfileView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                if let p = model.profile { navTitle(p) }
+            }
+        }
         .navigationDestination(item: $openedConversation) { convo in
             ConversationView(conversationId: convo.id, seed: convo)
         }
@@ -198,7 +208,7 @@ struct UserProfileView: View {
     private func content(_ p: PublicProfile) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                hero(p)
+                photoHeader(p)
                 if let banner = TierBannerSpec.spec(for: p.verifiedTier) {
                     tierBanner(banner, customTitle: p.customTitle)
                 }
@@ -212,14 +222,19 @@ struct UserProfileView: View {
             }
             .padding(.bottom, 48)
         }
-        .background(alignment: .top) {
-            ProfileHeroBackground(colorHex: p.profileBackgroundColor,
-                                  iconSlug: p.profileBackgroundText)
-                .frame(height: 388)
-                .frame(maxWidth: .infinity)
-                .ignoresSafeArea(.container, edges: .top)
-        }
+        .scrollOffset(space: "userprofile") { scrollY = $0 }
         .background(SocPalette.pageBG.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if copiedToast {
+                Text(t("common.copied", "Скопировано"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.black.opacity(0.8), in: Capsule())
+                    .padding(.bottom, 90)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .confirmationDialog("", isPresented: $showMore, titleVisibility: .hidden) {
             if p.isSavedByMe == true {
                 Button(t("userProfile.editName", "Изменить имя")) { contactName = p.displayName; showContactPrompt = true }
@@ -294,55 +309,85 @@ struct UserProfileView: View {
         .shimmering()
     }
 
-    // MARK: Hero
+    // MARK: Photo header (Telegram-style)
 
-    private func hero(_ p: PublicProfile) -> some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 56)
-            Button {
-                openAvatar(p)
-            } label: {
-                SocRingedAvatar(url: p.avatarURL, initials: p.initials,
-                                size: 148, ring: p.profileRing)
-            }
-            .buttonStyle(.plain)
-            .disabled(p.avatarURL == nil)
-            .zoomSource(id: "avatar", in: avatarNS)
-            .padding(.top, 8)
-
-            HStack(spacing: 8) {
-                Text(p.displayName.isEmpty ? p.username : p.displayName)
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .shadow(color: .black.opacity(0.28), radius: 4, y: 1)
-                if p.verifiedTier.hasTick {
-                    SocVerifiedTick(tier: p.verifiedTier, size: 22)
-                }
-                if let icon = p.emojiStatusIcon?.imageURL {
-                    AnimatedImage(url: icon, contentMode: .fit)
-                        .frame(width: 22, height: 22)
-                } else if !p.emojiStatus.isEmpty {
-                    Text(p.emojiStatus).font(.system(size: 18))
+    /// A full-width avatar PHOTO filling the top, name + status overlaid over a
+    /// bottom gradient, Telegram-style — stretches on pull-down and scrolls
+    /// away as you scroll up (the nav bar then shows a compact avatar + name).
+    private func photoHeader(_ p: PublicProfile) -> some View {
+        let pull = scrollY < 0 ? -scrollY : 0          // rubber-band pull-down
+        let height: CGFloat = 360 + pull
+        return ZStack(alignment: .bottomLeading) {
+            Group {
+                if let url = p.avatarURL {
+                    AnimatedImage(url: url, contentMode: .fill)
+                } else {
+                    ZStack {
+                        ProfileHeroBackground(colorHex: p.profileBackgroundColor,
+                                              iconSlug: p.profileBackgroundText)
+                        Text(p.initials)
+                            .font(.system(size: 76, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.92))
+                    }
                 }
             }
-            .padding(.top, 18)
-            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .clipped()
 
-            HStack(spacing: 6) {
-                if p.isOnline {
-                    Circle().fill(Color(red: 0.06, green: 0.72, blue: 0.51))
-                        .frame(width: 7, height: 7)
+            // Legibility scrim under the overlaid name.
+            LinearGradient(colors: [.clear, .black.opacity(0.6)],
+                           startPoint: .center, endPoint: .bottom)
+                .frame(height: 150)
+                .frame(maxWidth: .infinity, alignment: .bottom)
+                .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(p.displayName.isEmpty ? p.username : p.displayName)
+                        .font(.system(size: 27, weight: .bold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                    if p.verifiedTier.hasTick { SocVerifiedTick(tier: p.verifiedTier, size: 22) }
+                    if let icon = p.emojiStatusIcon?.imageURL {
+                        AnimatedImage(url: icon, contentMode: .fit).frame(width: 22, height: 22)
+                    } else if !p.emojiStatus.isEmpty {
+                        Text(p.emojiStatus).font(.system(size: 18))
+                    }
                 }
-                Text(lastSeenText(p))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .shadow(color: .black.opacity(0.28), radius: 3, y: 1)
+                HStack(spacing: 6) {
+                    if p.isOnline {
+                        Circle().fill(Color(red: 0.06, green: 0.72, blue: 0.51)).frame(width: 7, height: 7)
+                    }
+                    Text(lastSeenText(p))
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                }
             }
-            .padding(.top, 6)
+            .padding(16)
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 28)
+        .frame(height: height)
+        .clipped()
+        .offset(y: -pull)                              // anchor the stretch to the top
+        .contentShape(Rectangle())
+        .onTapGesture { openAvatar(p) }
+        .zoomSource(id: "avatar", in: avatarNS)
+        .ignoresSafeArea(.container, edges: .top)      // bleed under the transparent nav bar
+    }
+
+    /// Compact avatar + name docked in the nav bar; fades in as the photo
+    /// header scrolls away (Telegram's nav title hand-off).
+    private func navTitle(_ p: PublicProfile) -> some View {
+        let frac = min(1, max(0, (scrollY - 240) / 60))
+        return HStack(spacing: 8) {
+            SocRingedAvatar(url: p.avatarURL, initials: p.initials, size: 30, ring: p.profileRing)
+            Text(p.displayName.isEmpty ? p.username : p.displayName)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+        }
+        .opacity(frac)
     }
 
     private func lastSeenText(_ p: PublicProfile) -> String {
@@ -659,14 +704,14 @@ struct UserProfileView: View {
     private func infoCard(_ p: PublicProfile) -> some View {
         section(title: nil, right: nil) {
             VStack(spacing: 0) {
-                infoRow(label: t("userProfile.usernameLabel", "Имя пользователя")) {
+                infoRow(label: t("userProfile.usernameLabel", "Имя пользователя"), copy: "@\(p.username)") {
                     Text("@\(p.username)")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(SocPalette.link)
                 }
                 if !p.bio.isEmpty {
                     divider
-                    infoRow(label: t("volunteer.bioLabel", "О себе")) {
+                    infoRow(label: t("volunteer.bioLabel", "О себе"), copy: p.bio) {
                         Text(p.bio)
                             .font(.system(size: 16))
                             .foregroundStyle(SocPalette.value)
@@ -689,13 +734,21 @@ struct UserProfileView: View {
         }
     }
 
-    private func infoRow<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
+    private func infoRow<Content: View>(label: String, copy: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.system(size: 13)).foregroundStyle(SocPalette.label)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 12)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard let copy, !copy.isEmpty else { return }
+            UIPasteboard.general.string = copy
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation { copiedToast = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation { copiedToast = false } }
+        }
     }
 
     private var divider: some View {
