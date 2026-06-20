@@ -15,12 +15,14 @@ struct ChatNavBarStyler: UIViewControllerRepresentable {
     final class Styler: UIViewController {
         private var savedStandard: UINavigationBarAppearance?
         private var savedScrollEdge: UINavigationBarAppearance?
+        private var savedCompact: UINavigationBarAppearance?
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
             guard let bar = navigationController?.navigationBar else { return }
             savedStandard = bar.standardAppearance
             savedScrollEdge = bar.scrollEdgeAppearance
+            savedCompact = bar.compactAppearance
 
             let clear = UINavigationBarAppearance()
             clear.configureWithTransparentBackground()
@@ -34,9 +36,10 @@ struct ChatNavBarStyler: UIViewControllerRepresentable {
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             guard let bar = navigationController?.navigationBar else { return }
+            // Restore each slot from its OWN saved value (symmetric).
             if let savedStandard { bar.standardAppearance = savedStandard }
             bar.scrollEdgeAppearance = savedScrollEdge
-            bar.compactAppearance = savedStandard
+            bar.compactAppearance = savedCompact
         }
     }
 }

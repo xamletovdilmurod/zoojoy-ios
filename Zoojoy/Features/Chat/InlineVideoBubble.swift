@@ -215,7 +215,11 @@ struct AlbumVideoPlayer: View {
     @StateObject private var download = MediaDownloadModel(kind: .file, autoDownload: true)
 
     private var playbackURL: URL? {
-        if let local = download.localURL ?? localURL, local.isFileURL {
+        // Only a READABLE local file is playable: the optimistic localMediaURL
+        // can be a security-scoped Photos path (own video mid-transcode) that
+        // AVPlayer can't open — fall through to the download in that case.
+        if let local = download.localURL ?? localURL, local.isFileURL,
+           FileManager.default.isReadableFile(atPath: local.path) {
             return InlineVideoBubble.videoExtensioned(local)
         }
         return nil
@@ -230,10 +234,16 @@ struct AlbumVideoPlayer: View {
                     Color.black.ignoresSafeArea()
                     VStack(spacing: 14) {
                         DownloadRing(phase: download.phase, progress: download.progress, size: 56, dims: false)
-                        Text(t("chat.loadingVideo", "Загрузка видео…"))
+                        Text(download.phase == .loading
+                                ? t("chat.loadingVideo", "Загрузка видео…")
+                                : t("chat.tapToLoadVideo", "Нажмите, чтобы загрузить"))
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.85))
                     }
+                    // Tap to (re)start a failed/idle download — MediaDownloadModel
+                    // resets to .initial on failure and won't auto-retry.
+                    .contentShape(Rectangle())
+                    .onTapGesture { if download.phase != .loading { download.onTap() } }
                     Button(action: onClose) {
                         Image(systemName: "xmark")
                             .font(.title3.weight(.semibold))

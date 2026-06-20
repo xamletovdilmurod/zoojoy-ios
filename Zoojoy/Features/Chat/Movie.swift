@@ -51,9 +51,20 @@ enum VideoPrep {
         export.outputURL = out
         export.outputFileType = .mp4
         export.shouldOptimizeForNetworkUse = true
+        // Watchdog: a wedged export (corrupt/iCloud-stalled asset, queue
+        // contention) would otherwise never call its completion handler and —
+        // since the upload runs through a serial queue — stall EVERY later
+        // send forever. Cancel it after 180s so the job fails and the queue
+        // advances. cancelExport() fires the handler, so the continuation
+        // resumes exactly once.
+        let watchdog = Task {
+            try? await Task.sleep(nanoseconds: 180 * 1_000_000_000)
+            export.cancelExport()
+        }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             export.exportAsynchronously { cont.resume() }
         }
+        watchdog.cancel()
         return export.status == .completed ? out : nil
     }
 
