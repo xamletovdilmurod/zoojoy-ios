@@ -249,23 +249,15 @@ struct ConversationView: View {
         }
     }
 
-    /// Copy the just-shot video out of the picker temp, transcode to a
-    /// network-friendly MP4, and send it (mirrors the library video path).
+    /// Copy the just-shot video out of the picker temp and send it through the
+    /// same deferred pipeline (transcode, else upload the original).
     private func sendCapturedVideo(_ url: URL) async {
         let stable = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".mov")
         try? FileManager.default.copyItem(at: url, to: stable)
-        let mp4 = await VideoPrep.transcodeToMP4(stable) ?? stable
-        if VideoPrep.fileSize(mp4) > 95_000_000 {
-            model.actionError = t("chat.videoTooBig", "Видео слишком большое. Снимите короче или в меньшем качестве.")
-            return
+        model.sendVideoDeferred(posterURL: stable, filename: "video.mp4",
+                                mime: "video/mp4", mediaGroupId: nil) {
+            await VideoPrep.prepareUpload(original: stable)
         }
-        let data = try? await Task.detached(priority: .userInitiated) { try Data(contentsOf: mp4) }.value
-        guard let data else {
-            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
-            return
-        }
-        model.sendVideo(data: data, localURL: mp4, filename: "video.mp4", mime: "video/mp4")
-        if stable != mp4 { try? FileManager.default.removeItem(at: stable) }
     }
 
     /// Route an attachment-panel choice to its picker / send path. A short
@@ -1071,29 +1063,25 @@ struct ConversationView: View {
     }
 
     private func sendAssetVideo(_ asset: PHAsset, groupId: String?, caption: String? = nil) async {
+        // A quick LOCAL-only AVAsset just for the immediate poster (no iCloud
+        // download here — the real bytes are pulled inside prepare()).
         let opts = PHVideoRequestOptions()
-        opts.isNetworkAccessAllowed = true
-        opts.deliveryMode = .highQualityFormat
+        opts.isNetworkAccessAllowed = false
+        opts.deliveryMode = .fastFormat
         let avAsset: AVAsset? = await withCheckedContinuation { cont in
             PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in
                 cont.resume(returning: av)
             }
         }
-        guard let avAsset else {
-            model.actionError = t("chat.videoLoadFailed", "Не удалось загрузить видео. Убедитесь, что оно скачано из iCloud.")
-            return
-        }
-        // Bubble appears NOW (poster from the library file); transcode + upload
-        // run in the background, so a batch of videos shows as an album at once.
         let posterURL = (avAsset as? AVURLAsset)?.url
+        // The bubble appears NOW; in the background we copy the ORIGINAL bytes
+        // to a durable file (iCloud/security-scope/slow-mo safe) and transcode
+        // — falling back to the original so a clip the encoder rejects (HEVC/
+        // HDR/Dolby-Vision) still uploads instead of turning to "!".
         model.sendVideoDeferred(posterURL: posterURL, filename: "video.mp4",
                                 mime: "video/mp4", mediaGroupId: groupId, caption: caption) {
-            guard let mp4 = await VideoPrep.transcode(avAsset) else { return nil }
-            if VideoPrep.fileSize(mp4) > 95_000_000 {
-                try? FileManager.default.removeItem(at: mp4)
-                return nil
-            }
-            return mp4
+            let original = await VideoPrep.exportOriginal(asset)
+            return await VideoPrep.prepareUpload(original: original)
         }
     }
 
@@ -1117,12 +1105,9 @@ struct ConversationView: View {
         }
         model.sendVideoDeferred(posterURL: movie.url, filename: "video.mp4",
                                 mime: "video/mp4", mediaGroupId: groupId) {
-            guard let mp4 = await VideoPrep.transcodeToMP4(movie.url) else { return nil }
-            if VideoPrep.fileSize(mp4) > 95_000_000 {
-                try? FileManager.default.removeItem(at: mp4)
-                return nil
-            }
-            return mp4
+            // movie.url is already a durable outbox copy; transcode it, else
+            // upload its original bytes — never fail for a transcode reason.
+            await VideoPrep.prepareUpload(original: movie.url)
         }
     }
 

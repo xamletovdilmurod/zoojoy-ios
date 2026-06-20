@@ -1,6 +1,7 @@
 import SwiftUI
 import CoreTransferable
 import AVFoundation
+import Photos
 import UniformTypeIdentifiers
 
 /// A picked video as a STABLE on-disk file. PhotosUI vends a movie as a
@@ -54,10 +55,16 @@ enum VideoPrep {
 
     private static func export(_ asset: AVAsset, preset: String) async -> URL? {
         guard let export = AVAssetExportSession(asset: asset, presetName: preset) else { return nil }
-        let out = outboxDir.appendingPathComponent(UUID().uuidString + ".mp4")
+        // Pick a container the asset ACTUALLY supports. Forcing .mp4 made
+        // passthrough fail for HEVC/HDR/Dolby-Vision clips (the "one video in
+        // the album turns to !" bug) — those remux into .mov but never .mp4.
+        let supported = export.supportedFileTypes
+        let fileType: AVFileType = supported.contains(.mp4) ? .mp4 : (supported.first ?? .mp4)
+        let ext = fileType == .mov ? "mov" : "mp4"
+        let out = outboxDir.appendingPathComponent(UUID().uuidString + "." + ext)
         try? FileManager.default.removeItem(at: out)
         export.outputURL = out
-        export.outputFileType = .mp4
+        export.outputFileType = fileType
         export.shouldOptimizeForNetworkUse = true
         // Watchdog: a wedged export would otherwise never call its completion
         // handler and — since uploads run through a serial queue — stall EVERY
@@ -72,13 +79,72 @@ enum VideoPrep {
         }
         watchdog.cancel()
         if export.status == .completed { return out }
-        NSLog("Zoojoy transcode preset=\(preset) status=\(export.status.rawValue) err=\(String(describing: export.error))")
+        NSLog("Zoojoy transcode preset=\(preset) type=\(fileType.rawValue) status=\(export.status.rawValue) err=\(String(describing: export.error))")
         try? FileManager.default.removeItem(at: out)
         return nil
+    }
+
+    /// Copy a PHAsset's ORIGINAL video bytes into a durable, readable file in
+    /// our outbox (handles iCloud download, security-scoping, and slow-mo
+    /// compositions that have no live AVURLAsset). nil if there is no video
+    /// resource or the write fails/times out.
+    static func exportOriginal(_ asset: PHAsset) async -> URL? {
+        let resources = PHAssetResource.assetResources(for: asset)
+        guard let res = resources.first(where: { $0.type == .video })
+                ?? resources.first(where: { $0.type == .fullSizeVideo })
+                ?? resources.first(where: { $0.type == .pairedVideo }) else { return nil }
+        let ext = (res.originalFilename as NSString).pathExtension
+        let dest = outboxDir.appendingPathComponent(UUID().uuidString + "-orig." + (ext.isEmpty ? "mov" : ext))
+        try? FileManager.default.removeItem(at: dest)
+        let opts = PHAssetResourceRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        return await withCheckedContinuation { (cont: CheckedContinuation<URL?, Never>) in
+            // Resume EXACTLY once (write completion OR the watchdog) so a hung
+            // iCloud pull can't wedge the serial upload queue.
+            let resumed = ResumeOnce()
+            let watchdog = Task {
+                try? await Task.sleep(nanoseconds: 180 * 1_000_000_000)
+                if resumed.tryResume() { cont.resume(returning: nil) }
+            }
+            PHAssetResourceManager.default().writeData(for: res, toFile: dest, options: opts) { error in
+                watchdog.cancel()
+                if resumed.tryResume() { cont.resume(returning: error == nil ? dest : nil) }
+            }
+        }
+    }
+
+    /// The FINAL upload file for a video: a transcoded clip when possible, else
+    /// the original bytes — whichever is readable AND within the size cap. nil
+    /// ONLY when there is genuinely no usable file (>95 MB or unreadable), so a
+    /// transcode reject can never strand a perfectly uploadable video.
+    static func prepareUpload(original: URL?) async -> URL? {
+        if let original, let mp4 = await transcode(AVURLAsset(url: original)), usable(mp4) { return mp4 }
+        if let original, usable(original) { return original }
+        return nil
+    }
+
+    static let maxUploadBytes = 95_000_000
+
+    static func usable(_ url: URL) -> Bool {
+        guard FileManager.default.isReadableFile(atPath: url.path) else { return false }
+        let size = fileSize(url)
+        return size > 0 && size <= maxUploadBytes
     }
 
     static func fileSize(_ url: URL) -> Int {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey])
         return values?.fileSize ?? 0
+    }
+}
+
+/// One-shot resume guard for bridging a callback into a continuation.
+private final class ResumeOnce {
+    private let lock = NSLock()
+    private var done = false
+    func tryResume() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
     }
 }
