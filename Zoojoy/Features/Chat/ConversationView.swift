@@ -503,13 +503,13 @@ struct ConversationView: View {
     /// bottom rather than sliding down from the top.
     private func pinToBottom(_ proxy: ScrollViewProxy) {
         proxy.scrollTo(bottomAnchor, anchor: .bottom)
-        DispatchQueue.main.async { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            proxy.scrollTo(bottomAnchor, anchor: .bottom)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            proxy.scrollTo(bottomAnchor, anchor: .bottom)
-        }
+        // The deferred retries re-check the live pin state so a calendar jump
+        // (or any landing) that happens before they fire can't yank the user
+        // back to the bottom.
+        let retry = { if pinning, !model.jumpedAway { proxy.scrollTo(bottomAnchor, anchor: .bottom) } }
+        DispatchQueue.main.async(execute: retry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: retry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: retry)
     }
 
     /// Top-of-list trigger: when this row scrolls into view, reveal the
