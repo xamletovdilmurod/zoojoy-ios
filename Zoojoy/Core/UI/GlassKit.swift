@@ -76,6 +76,19 @@ extension View {
         modifier(ChatBarGlassModifier())
     }
 
+    /// Liquid-glass fill clipped to an arbitrary shape (a circle button, a
+    /// capsule input). iOS 26 Liquid Glass, a translucent material below — no
+    /// border line, so the element reads as a separated floating glass shape
+    /// over the chat (Telegram iOS 26 composer/header style).
+    @ViewBuilder
+    func liquidGlass(_ shape: some Shape) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+    }
+
     /// Glass card backing (fill + rim + soft shadow + continuous corners).
     func glassCard(cornerRadius: CGFloat = 20, fill: Material = .ultraThinMaterial) -> some View {
         modifier(GlassCardModifier(cornerRadius: cornerRadius, fill: fill))

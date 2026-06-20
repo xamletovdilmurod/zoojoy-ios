@@ -109,38 +109,36 @@ struct ChatComposer: View {
     /// feature; it collapses away the moment text is typed so the send
     /// circle slots in cleanly).
     private var composerRow: some View {
-        HStack(alignment: .bottom, spacing: 6) {
+        // Three SEPARATE liquid-glass shapes floating over the chat — a
+        // paperclip circle, the message capsule (with the round-video glyph
+        // inside), and the mic/send circle — no bar background, no borders.
+        HStack(alignment: .bottom, spacing: 7) {
+            attachButton
             inputPill
-            if !hasText { circleButton }
             actionButton
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
     }
 
-    /// Emoji + attach live INSIDE the pill at its two edges, Telegram-exact.
+    /// The message capsule: the text field with the round-video glyph tucked
+    /// inside on the right (it slides away as soon as text is typed). Liquid
+    /// glass, no border line.
     private var inputPill: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            emojiButton
+        HStack(alignment: .bottom, spacing: 2) {
             TextField(editing ? t("chat.editMessage", "Измени сообщение…") : t("chat.message", "Сообщение"),
                       text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .focused($fieldFocused)
                 .lineLimit(1...6)
                 .font(.body)
-                .padding(.vertical, 9)
+                .padding(.vertical, 11)
+                .padding(.leading, 16)
                 .onChange(of: draft) { _, _ in onTyping(); onDraftChange() }
-            attachButton
+            if !hasText { circleButton }
         }
-        .padding(.horizontal, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 21, style: .continuous)
-                .fill(Color(.secondarySystemBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 21, style: .continuous)
-                .stroke(Color(.separator).opacity(0.22), lineWidth: 0.5)
-        )
+        .padding(.trailing, 6)
+        .liquidGlass(Capsule())
     }
 
     /// Smile ⇄ keyboard toggle, Telegram-exact: when the inline emoji panel
@@ -183,16 +181,17 @@ struct ChatComposer: View {
             Image(systemName: "paperclip")
                 .font(.system(size: 21))
                 .foregroundStyle(.secondary)
-                .frame(width: 34, height: 38)
                 .rotationEffect(.degrees(-45))
+                .frame(width: 48, height: 48)
         }
         .buttonStyle(.plain)
+        .liquidGlass(Circle())
     }
 
     private var circleButton: some View {
         Button { onOpenCircle() } label: {
-            CircleRecordGlyph(size: 26, color: .pink)
-                .frame(width: 40, height: 40)
+            CircleRecordGlyph(size: 26, color: .secondary)
+                .frame(width: 38, height: 38)
         }
         .buttonStyle(.plain)
         .transition(.scale.combined(with: .opacity))
@@ -210,9 +209,9 @@ struct ChatComposer: View {
                 onSendText()
             } label: {
                 ZStack {
-                    Circle().fill(Color.pink).frame(width: 40, height: 40)
+                    Circle().fill(Color.pink).frame(width: 48, height: 48)
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(.white)
                 }
             }
@@ -232,12 +231,13 @@ struct ChatComposer: View {
         Image(systemName: "mic.fill")
             .font(.system(size: 21))
             .foregroundStyle(.pink)
-            .frame(width: 40, height: 40)
-            .scaleEffect(holdActive ? 1.35 : 1)
+            .frame(width: 48, height: 48)
+            .liquidGlass(Circle())
+            .scaleEffect(holdActive ? 1.3 : 1)
             .background(
                 Circle()
                     .fill(Color.pink.opacity(holdActive ? 0.18 : 0))
-                    .frame(width: 56, height: 56)
+                    .frame(width: 60, height: 60)
             )
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holdActive)
             .gesture(

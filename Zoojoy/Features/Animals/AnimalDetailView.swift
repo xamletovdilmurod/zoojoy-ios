@@ -400,6 +400,8 @@ private struct GalleryView: View {
     let listingType: ListingType
     let species: Species
     @State private var index = 0
+    /// Tapping a photo opens the full-screen zoomable lightbox on it.
+    @State private var lightbox: ImageViewerItem?
 
     var body: some View {
         ZStack {
@@ -414,22 +416,30 @@ private struct GalleryView: View {
                     ForEach(Array(urls.enumerated()), id: \.offset) { i, u in
                         PetAsyncImage(url: URL(string: u), species: species)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 320).clipped().tag(i)
+                            .frame(height: 320).clipped()
+                            .contentShape(Rectangle())
+                            .onTapGesture { lightbox = ImageViewerItem(url: URL(string: u)) }
+                            .tag(i)
                     }
                 }
                 .frame(height: 320)
                 .tabViewStyle(.page(indexDisplayMode: urls.count > 1 ? .automatic : .never))
             }
             if closed {
-                Color.black.opacity(0.45)
-                Text(listingType == .sale ? t("animalDetail.soldBadge", "ПРОДАНО") : t("animalDetail.adoptedBadge", "ПРИСТРОЕН"))
-                    .font(.headline.bold()).foregroundStyle(.white)
-                    .padding(.horizontal, 18).padding(.vertical, 8)
-                    .background(Color.black.opacity(0.6), in: Capsule())
-                    .rotationEffect(.degrees(-6))
+                // Non-interactive so a tap still reaches the photo below.
+                ZStack {
+                    Color.black.opacity(0.45)
+                    Text(listingType == .sale ? t("animalDetail.soldBadge", "ПРОДАНО") : t("animalDetail.adoptedBadge", "ПРИСТРОЕН"))
+                        .font(.headline.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 18).padding(.vertical, 8)
+                        .background(Color.black.opacity(0.6), in: Capsule())
+                        .rotationEffect(.degrees(-6))
+                }
+                .allowsHitTesting(false)
             }
         }
         .frame(height: 320)
+        .imageViewer(item: $lightbox)
     }
 }
 

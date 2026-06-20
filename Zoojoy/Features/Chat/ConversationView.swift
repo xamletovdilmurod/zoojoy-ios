@@ -19,6 +19,8 @@ struct ConversationView: View {
 
     @State private var showCircleRecorder = false
     @State private var deleteCandidate: Message?
+    /// Long-press → delete on a photo/video album (deletes every member).
+    @State private var albumDeleteCandidate: [Message]?
     /// The message awaiting a forward target — drives the conversation-picker
     /// sheet (Telegram «Переслать»).
     @State private var forwardCandidate: Message?
@@ -51,6 +53,8 @@ struct ConversationView: View {
     @State private var scrollViewportHeight: CGFloat = 0
     /// Tapped album cell → full-screen image viewer.
     @State private var albumLightbox: ImageViewerItem?
+    /// Tapped album cell that is a VIDEO → full-screen player.
+    @State private var albumVideo: AlbumVideoItem?
 
     private let scrollSpace = "chat-scroll-space"
 
@@ -66,6 +70,8 @@ struct ConversationView: View {
     /// Typed navigation value for the 1:1 header tap (avoids colliding with
     /// other `String`/`Int` destinations on the enclosing stack).
     private struct ProfileLink: Hashable { let username: String }
+    /// A video member of an album, opened full-screen in the player on tap.
+    private struct AlbumVideoItem: Identifiable { let id = UUID(); let url: URL }
 
     var body: some View {
         // The composer is pinned via a native bottom safe-area inset (NOT a
@@ -91,39 +97,9 @@ struct ConversationView: View {
         // exact right-slide nav). The tab bar is hidden by the LIST via
         // path depth, so this view sets nothing about the tab bar.
         .toolbar {
-            ToolbarItem(placement: .principal) { header }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    if model.searchOpen { model.closeSearch() } else { model.searchOpen = true }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(model.searchOpen ? Color.pink : Color.primary)
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showCalendar = true
-                    } label: {
-                        Label(t("chat.jumpToDate", "Календарь"), systemImage: "calendar")
-                    }
-                    if model.conversation?.isSavedMessages != true {
-                        Button {
-                            model.toggleForwarding()
-                        } label: {
-                            Label(model.forwardingDisabled
-                                    ? t("chat.allowForwarding", "Разрешить пересылку")
-                                    : t("chat.restrictForwarding", "Запретить пересылку"),
-                                  systemImage: model.forwardingDisabled
-                                    ? "lock.open"
-                                    : "lock")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(Color.primary)
-                }
-            }
+            ToolbarItem(placement: .principal) { headerCapsule }
+            ToolbarItem(placement: .topBarTrailing) { avatarButton }
+            ToolbarItem(placement: .topBarTrailing) { headerMenu }
         }
         .task {
             if case let .signedIn(user) = auth.phase {
@@ -153,6 +129,18 @@ struct ConversationView: View {
         } message: {
             Text(t("chat.messageGone", "Его больше не увидишь ни ты, ни собеседник."))
         }
+        .confirmationDialog(t("chat.deleteAlbum", "Удалить альбом?"),
+                            isPresented: Binding(get: { albumDeleteCandidate != nil },
+                                                 set: { if !$0 { albumDeleteCandidate = nil } }),
+                            titleVisibility: .visible) {
+            Button(t("common.delete", "Удалить"), role: .destructive) {
+                albumDeleteCandidate?.forEach { model.delete($0) }
+                albumDeleteCandidate = nil
+            }
+            Button(t("common.cancel", "Отмена"), role: .cancel) { albumDeleteCandidate = nil }
+        } message: {
+            Text(t("chat.messageGone", "Его больше не увидишь ни ты, ни собеседник."))
+        }
         .sheet(isPresented: $showCircleRecorder) {
             CircleRecorderView(conversationId: model.conversationId) { clipURL, duration in
                 // Insert the optimistic round FIRST (synchronously, off the
@@ -176,7 +164,7 @@ struct ConversationView: View {
         .sheet(isPresented: $showAttachPanel) {
             TelegramAttachSheet(
                 onSelect: { handleAttach($0) },
-                onSend: { handlePickedAssets($0) }
+                onSend: { assets, caption in handlePickedAssets(assets, caption: caption) }
             )
         }
         // «Фото/Видео» — system picker for images + videos.
@@ -230,6 +218,10 @@ struct ConversationView: View {
             }
         }
         .imageViewer(item: $albumLightbox)
+        .fullScreenCover(item: $albumVideo) { item in
+            VideoLightbox(url: item.url) { albumVideo = nil }
+                .presentationBackground(.black)
+        }
         // «Камера» — shoot a photo or video and send it.
         .fullScreenCover(isPresented: $showCamera) {
             CameraCapture(
@@ -289,30 +281,74 @@ struct ConversationView: View {
 
     // MARK: - Header
 
-    private var header: some View {
+    /// Title + subtitle in a liquid-glass capsule (center), separated from the
+    /// back chevron and the avatar — Telegram iOS 26 header style.
+    private var headerCapsule: some View {
         Button { openInfo() } label: {
-            HStack(spacing: 9) {
-                ChatAvatar(url: model.headerAvatarURL,
-                           fallback: model.headerTitle,
-                           isGroup: model.headerIsGroup,
-                           isSavedMessages: model.headerIsSavedMessages,
-                           size: 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.headerTitle)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.primary)
+            VStack(spacing: 1) {
+                Text(model.headerTitle)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if !model.headerSubtitle.isEmpty {
+                    Text(model.headerSubtitle)
+                        .font(.caption2)
+                        .foregroundStyle(subtitleColor)
                         .lineLimit(1)
-                    if !model.headerSubtitle.isEmpty {
-                        Text(model.headerSubtitle)
-                            .font(.caption2)
-                            .foregroundStyle(subtitleColor)
-                            .lineLimit(1)
-                    }
                 }
-                .fixedSize(horizontal: false, vertical: true)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 7)
+            .liquidGlass(Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    /// The peer/chat avatar as its own glass-ringed circle (right). Opens the
+    /// same profile/info the capsule does.
+    private var avatarButton: some View {
+        Button { openInfo() } label: {
+            ChatAvatar(url: model.headerAvatarURL,
+                       fallback: model.headerTitle,
+                       isGroup: model.headerIsGroup,
+                       isSavedMessages: model.headerIsSavedMessages,
+                       size: 36)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Chat actions (search, calendar, restrict forwarding) folded into one
+    /// glass-circle menu so the bar stays three clean shapes.
+    private var headerMenu: some View {
+        Menu {
+            Button {
+                if model.searchOpen { model.closeSearch() } else { model.searchOpen = true }
+            } label: {
+                Label(t("chat.search", "Поиск"), systemImage: "magnifyingglass")
+            }
+            Button {
+                showCalendar = true
+            } label: {
+                Label(t("chat.jumpToDate", "Календарь"), systemImage: "calendar")
+            }
+            if model.conversation?.isSavedMessages != true {
+                Button {
+                    model.toggleForwarding()
+                } label: {
+                    Label(model.forwardingDisabled
+                            ? t("chat.allowForwarding", "Разрешить пересылку")
+                            : t("chat.restrictForwarding", "Запретить пересылку"),
+                          systemImage: model.forwardingDisabled ? "lock.open" : "lock")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 36, height: 36)
+                .liquidGlass(Circle())
+        }
     }
 
     private var subtitleColor: Color {
@@ -588,13 +624,58 @@ struct ConversationView: View {
             if mine { Spacer(minLength: 40) }
             AlbumBubble(messages: group, mine: mine) { idx in
                 let m = group[idx]
-                if let url = m.displayImageURL { albumLightbox = ImageViewerItem(url: url) }
-                else if let local = m.localMediaURL { albumLightbox = ImageViewerItem(url: nil, local: local) }
+                if m.kind == .video {
+                    // Play the video member instead of opening the image viewer
+                    // (local file for an own send, else stream the remote url).
+                    if let local = m.localMediaURL, local.isFileURL {
+                        albumVideo = AlbumVideoItem(url: local)
+                    } else if let remote = m.attachmentURL {
+                        albumVideo = AlbumVideoItem(url: remote)
+                    }
+                } else if let url = m.displayImageURL {
+                    albumLightbox = ImageViewerItem(url: url)
+                } else if let local = m.localMediaURL {
+                    albumLightbox = ImageViewerItem(url: nil, local: local)
+                }
             }
             if !mine { Spacer(minLength: 40) }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 1)
+        .contextMenu { albumMenu(group) }
+    }
+
+    /// Long-press menu for a photo/video ALBUM — the actions act on the whole
+    /// group (reply/forward to its first member, pin the album, delete every
+    /// member). Mirrors the single-bubble menu, which albums previously lacked.
+    @ViewBuilder
+    private func albumMenu(_ group: [Message]) -> some View {
+        let first = group.first
+        Button { model.replyTarget = first } label: {
+            Label(t("common.reply", "Ответить"), systemImage: "arrowshape.turn.up.left")
+        }
+        if !model.forwardingDisabled {
+            Button { forwardCandidate = first } label: {
+                Label(t("chat.forward", "Переслать"), systemImage: "arrowshape.turn.up.right")
+            }
+        }
+        if let first, first.id > 0 {
+            Button { model.isMessagePinned(first) ? model.unpin(first) : model.pin(first) } label: {
+                model.isMessagePinned(first)
+                    ? Label(t("chat.unpin", "Открепить"), systemImage: "pin.slash")
+                    : Label(t("chat.pin", "Закрепить"), systemImage: "pin")
+            }
+        }
+        if let caption = group.compactMap({ $0.text.isEmpty ? nil : $0.text }).first {
+            Button { UIPasteboard.general.string = caption } label: {
+                Label(t("chatDetail.copy", "Скопировать"), systemImage: "doc.on.doc")
+            }
+        }
+        if model.isMine(group[0]) {
+            Button(role: .destructive) { albumDeleteCandidate = group } label: {
+                Label(t("common.delete", "Удалить"), systemImage: "trash")
+            }
+        }
     }
 
     private func daySeparator(_ label: String) -> some View {
@@ -768,10 +849,10 @@ struct ConversationView: View {
                 ZStack(alignment: .top) {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color.black.opacity(0.55), in: Circle())
-                        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                        .foregroundStyle(.primary)
+                        .frame(width: 46, height: 46)
+                        .liquidGlass(Circle())
+                        .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
                     if let unread = model.conversation?.unreadCount, unread > 0 {
                         Text("\(unread)")
                             .font(.caption2.bold())
@@ -945,20 +1026,22 @@ struct ConversationView: View {
     /// Telegram-sheet selection: send the chosen library assets in tap order.
     /// >1 share one album id (a mosaic on both ends); each item is sent
     /// independently so a single failure is retried alone.
-    private func handlePickedAssets(_ assets: [PHAsset]) {
+    private func handlePickedAssets(_ assets: [PHAsset], caption: String?) {
         guard !assets.isEmpty else { return }
         let groupId = assets.count > 1 ? UUID().uuidString : nil
         // Load each asset CONCURRENTLY so one slow iCloud fetch can't stall the
-        // batch; every bubble appears as soon as its own load resolves.
-        for asset in assets {
+        // batch; every bubble appears as soon as its own load resolves. One
+        // caption rides the FIRST member (an album shows a single caption).
+        for (idx, asset) in assets.enumerated() {
+            let cap = idx == 0 ? caption : nil
             Task {
-                if asset.mediaType == .video { await sendAssetVideo(asset, groupId: groupId) }
-                else                          { await sendAssetImage(asset, groupId: groupId) }
+                if asset.mediaType == .video { await sendAssetVideo(asset, groupId: groupId, caption: cap) }
+                else                          { await sendAssetImage(asset, groupId: groupId, caption: cap) }
             }
         }
     }
 
-    private func sendAssetImage(_ asset: PHAsset, groupId: String?) async {
+    private func sendAssetImage(_ asset: PHAsset, groupId: String?, caption: String? = nil) async {
         let opts = PHImageRequestOptions()
         opts.isNetworkAccessAllowed = true
         opts.deliveryMode = .highQualityFormat
@@ -975,10 +1058,10 @@ struct ConversationView: View {
         let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) ?? data
         let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
         try? jpeg.write(to: url)
-        model.sendImage(data: jpeg, localURL: url, mime: "image/jpeg", filename: "photo.jpg", mediaGroupId: groupId)
+        model.sendImage(data: jpeg, localURL: url, mime: "image/jpeg", filename: "photo.jpg", mediaGroupId: groupId, caption: caption)
     }
 
-    private func sendAssetVideo(_ asset: PHAsset, groupId: String?) async {
+    private func sendAssetVideo(_ asset: PHAsset, groupId: String?, caption: String? = nil) async {
         let opts = PHVideoRequestOptions()
         opts.isNetworkAccessAllowed = true
         opts.deliveryMode = .highQualityFormat
@@ -995,7 +1078,7 @@ struct ConversationView: View {
         // run in the background, so a batch of videos shows as an album at once.
         let posterURL = (avAsset as? AVURLAsset)?.url
         model.sendVideoDeferred(posterURL: posterURL, filename: "video.mp4",
-                                mime: "video/mp4", mediaGroupId: groupId) {
+                                mime: "video/mp4", mediaGroupId: groupId, caption: caption) {
             guard let mp4 = await VideoPrep.transcode(avAsset) else { return nil }
             if VideoPrep.fileSize(mp4) > 95_000_000 {
                 try? FileManager.default.removeItem(at: mp4)

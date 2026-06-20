@@ -13,7 +13,7 @@ import AVFoundation
 /// gallery selection via `onSend`.
 struct TelegramAttachSheet: View {
     let onSelect: (AttachOption) -> Void
-    let onSend: ([PHAsset]) -> Void
+    let onSend: ([PHAsset], String?) -> Void
     @Environment(\.dismiss) private var dismiss
 
     @StateObject private var library = PhotoLibraryModel()
@@ -21,6 +21,8 @@ struct TelegramAttachSheet: View {
     @State private var selectedIDs: [String] = []
     /// Which media the grid shows — switched from the «Недавние ▾» menu.
     @State private var filter: MediaFilter = .all
+    /// Optional caption typed once items are selected (rides the album).
+    @State private var caption: String = ""
 
     private let gap: CGFloat = 2
     private let columns = 3
@@ -33,14 +35,57 @@ struct TelegramAttachSheet: View {
         VStack(spacing: 0) {
             header
             content
-            bottomBar
+            // Once something is selected, the shortcut row becomes a caption +
+            // send bar (Telegram-style); empty selection keeps the shortcuts.
+            if selectedIDs.isEmpty {
+                bottomBar
+            } else {
+                captionBar
+            }
         }
         .background(Color(.systemBackground).ignoresSafeArea())
         .presentationDetents([.fraction(0.62), .large])
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color(.systemBackground))
-        .overlay(alignment: .bottomTrailing) { sendButton }
         .task { library.load(filter: filter) }
+    }
+
+    // MARK: - Caption + send bar
+
+    private var captionBar: some View {
+        HStack(spacing: 10) {
+            TextField(t("attachment.caption", "Подпись…"), text: $caption, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...4)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Color(.secondarySystemBackground),
+                            in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            Button {
+                let chosen = selectedIDs.compactMap { id in
+                    library.assets.first { $0.localIdentifier == id }
+                }
+                let cap = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+                dismiss()
+                onSend(chosen, cap.isEmpty ? nil : cap)
+            } label: {
+                ZStack {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 48, height: 48)
+                        .background(Color(red: 0.04, green: 0.52, blue: 1.0), in: Circle())
+                    Text("\(selectedIDs.count)")
+                        .font(.caption2.bold())
+                        .foregroundStyle(Color(red: 0.04, green: 0.52, blue: 1.0))
+                        .frame(minWidth: 19, minHeight: 19)
+                        .background(.white, in: Circle())
+                        .offset(x: 18, y: -18)
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Color(.systemBackground))
+        .overlay(alignment: .top) { Divider().opacity(0.5) }
     }
 
     // MARK: - Header
@@ -199,39 +244,6 @@ struct TelegramAttachSheet: View {
             .frame(width: 58)
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - Send button
-
-    @ViewBuilder
-    private var sendButton: some View {
-        if !selectedIDs.isEmpty {
-            Button {
-                let chosen = selectedIDs.compactMap { id in
-                    library.assets.first { $0.localIdentifier == id }
-                }
-                dismiss()
-                onSend(chosen)
-            } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 56, height: 56)
-                    .background(Color(red: 0.04, green: 0.52, blue: 1.0), in: Circle())
-                    .overlay(alignment: .topTrailing) {
-                        Text("\(selectedIDs.count)")
-                            .font(.caption2.bold())
-                            .foregroundStyle(Color(red: 0.04, green: 0.52, blue: 1.0))
-                            .frame(minWidth: 20, minHeight: 20)
-                            .background(.white, in: Circle())
-                            .offset(x: 4, y: -4)
-                    }
-                    .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
-            }
-            .padding(.trailing, 18)
-            .padding(.bottom, 96)
-            .transition(.scale.combined(with: .opacity))
-        }
     }
 
     // MARK: - Selection

@@ -644,12 +644,13 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
-    func sendImage(data: Data, localURL: URL?, mime: String, filename: String, mediaGroupId: String? = nil) {
+    func sendImage(data: Data, localURL: URL?, mime: String, filename: String, mediaGroupId: String? = nil, caption: String? = nil) {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
         if localURL != nil { fullLocalClientIds.insert(cid) }
         var opt = optimisticBase(clientId: cid)
+        opt.text = caption ?? ""
         opt.localMediaURL = localURL
         opt.imageUploadUrl = localURL?.absoluteString
         opt.replyTo = reply
@@ -657,14 +658,14 @@ final class ConversationViewModel: ObservableObject {
         opt.uploadProgress = 0
         insertSorted(opt)
         PendingOutbox.shared.add(PendingMessage(
-            clientId: cid, conversationId: conversationId, kind: "image", replyTo: reply,
+            clientId: cid, conversationId: conversationId, kind: "image", text: caption, replyTo: reply,
             localPath: localURL?.path, filename: filename, mime: mime,
             mediaGroupId: mediaGroupId, createdAt: Date()))
         let sink = progressSink(for: cid)
         Task {
             do {
                 let real = try await ChatAPI.sendImage(conversationId, imageData: data,
-                                                        filename: filename, mime: mime, replyTo: reply,
+                                                        filename: filename, mime: mime, text: caption, replyTo: reply,
                                                         mediaGroupId: mediaGroupId,
                                                         clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
@@ -741,13 +742,14 @@ final class ConversationViewModel: ObservableObject {
     /// vanishes from the batch). `posterURL` is an immediately-available local
     /// file used only for the first-frame poster while it sends.
     func sendVideoDeferred(posterURL: URL?, filename: String, mime: String,
-                           mediaGroupId: String?,
+                           mediaGroupId: String?, caption: String? = nil,
                            prepare: @escaping () async -> URL?) {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
         if posterURL != nil { fullLocalClientIds.insert(cid) }
         var opt = optimisticBase(clientId: cid)
+        opt.text = caption ?? ""
         opt.attachmentName = filename
         opt.attachmentUrl = posterURL?.absoluteString
         opt.localMediaURL = posterURL
@@ -776,12 +778,12 @@ final class ConversationViewModel: ObservableObject {
             // Persist to the outbox only now that the real upload bytes exist,
             // so a failed upload retries the transcoded file (not the original).
             PendingOutbox.shared.add(PendingMessage(
-                clientId: cid, conversationId: conversationId, kind: "video", replyTo: reply,
+                clientId: cid, conversationId: conversationId, kind: "video", text: caption, replyTo: reply,
                 localPath: uploadURL.path, filename: filename, mime: mime,
                 mediaGroupId: mediaGroupId, createdAt: Date()))
             do {
                 let real = try await ChatAPI.sendVideo(conversationId, videoData: data,
-                                                       filename: filename, mime: mime,
+                                                       filename: filename, mime: mime, text: caption,
                                                        replyTo: reply, mediaGroupId: mediaGroupId,
                                                        clientId: cid, onProgress: sink)
                 confirm(clientId: cid, with: real)
@@ -1136,9 +1138,9 @@ final class ConversationViewModel: ObservableObject {
                 let sink = progressSink(for: cid)
                 let real: Message
                 switch p.kind {
-                case "image":  real = try await ChatAPI.sendImage(conversationId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
+                case "image":  real = try await ChatAPI.sendImage(conversationId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
                 case "file":   real = try await ChatAPI.sendAttachment(conversationId, fileData: data, filename: p.filename ?? "file", mime: p.mime ?? "application/octet-stream", replyTo: reply, clientId: cid, onProgress: sink)
-                case "video":  real = try await ChatAPI.sendVideo(conversationId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
+                case "video":  real = try await ChatAPI.sendVideo(conversationId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
                 case "voice":  real = try await ChatAPI.sendVoice(conversationId, audioData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
                 case "circle": real = try await ChatAPI.sendCircleVideo(conversationId, videoData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
                 default: markFailed(clientId: cid); return
