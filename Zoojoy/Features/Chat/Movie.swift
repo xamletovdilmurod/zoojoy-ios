@@ -40,23 +40,29 @@ enum VideoPrep {
         await transcode(AVURLAsset(url: input))
     }
 
-    /// Transcode any AVAsset (a picked file, a captured clip, or a Photos
-    /// library `AVAsset` — which may be a non-URL composition for slow-mo)
-    /// into a network-friendly MP4. Returns nil on failure.
+    /// Turn any AVAsset (a picked file, a captured clip, or a Photos library
+    /// `AVAsset`, possibly a non-URL composition) into a network-friendly MP4.
+    /// First a re-encoded 720p H.264 (small, plays everywhere); if that export
+    /// fails — HDR/Dolby/odd-dimension clips the encoder rejects, the old
+    /// "video turns to ! after ~10s" bug — fall back to a PASSTHROUGH remux
+    /// into MP4 (no re-encode) so the clip still sends. nil only when both
+    /// fail (a genuinely unprocessable asset).
     static func transcode(_ asset: AVAsset) async -> URL? {
-        let preset = AVAssetExportPreset1280x720
+        if let out = await export(asset, preset: AVAssetExportPreset1280x720) { return out }
+        return await export(asset, preset: AVAssetExportPresetPassthrough)
+    }
+
+    private static func export(_ asset: AVAsset, preset: String) async -> URL? {
         guard let export = AVAssetExportSession(asset: asset, presetName: preset) else { return nil }
         let out = outboxDir.appendingPathComponent(UUID().uuidString + ".mp4")
         try? FileManager.default.removeItem(at: out)
         export.outputURL = out
         export.outputFileType = .mp4
         export.shouldOptimizeForNetworkUse = true
-        // Watchdog: a wedged export (corrupt/iCloud-stalled asset, queue
-        // contention) would otherwise never call its completion handler and —
-        // since the upload runs through a serial queue — stall EVERY later
-        // send forever. Cancel it after 180s so the job fails and the queue
-        // advances. cancelExport() fires the handler, so the continuation
-        // resumes exactly once.
+        // Watchdog: a wedged export would otherwise never call its completion
+        // handler and — since uploads run through a serial queue — stall EVERY
+        // later send forever. Cancel after 180s; cancelExport() fires the
+        // handler, so the continuation resumes exactly once.
         let watchdog = Task {
             try? await Task.sleep(nanoseconds: 180 * 1_000_000_000)
             export.cancelExport()
@@ -65,7 +71,10 @@ enum VideoPrep {
             export.exportAsynchronously { cont.resume() }
         }
         watchdog.cancel()
-        return export.status == .completed ? out : nil
+        if export.status == .completed { return out }
+        NSLog("Zoojoy transcode preset=\(preset) status=\(export.status.rawValue) err=\(String(describing: export.error))")
+        try? FileManager.default.removeItem(at: out)
+        return nil
     }
 
     static func fileSize(_ url: URL) -> Int {

@@ -27,7 +27,10 @@ struct ZoojoyApp: App {
                 .environmentObject(RealtimeStore.shared)
                 .preferredColorScheme(scheme)
                 .id(loc.lang)
-                .task { await auth.bootstrap() }
+                .task {
+                    NetworkMonitor.shared.start()
+                    await auth.bootstrap()
+                }
         }
     }
 }

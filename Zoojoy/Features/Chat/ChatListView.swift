@@ -233,12 +233,10 @@ struct ChatListView: View {
                         ConversationView(conversationId: id)
                     }
                 }
-                // Drive the tab bar from the list's path depth: hide it the
-                // moment a chat is pushed, show it again the moment we pop
-                // back to the list. Applied at the list root (not on the
-                // pushed view) so SwiftUI restores it reliably on pop.
-                .toolbar(path.isEmpty ? .visible : .hidden, for: .tabBar)
-                .animation(.default, value: path.isEmpty)
+                // The tab bar is hidden by the pushed ConversationView itself
+                // (.toolbar(.hidden, for:.tabBar) on the detail), NOT here:
+                // hiding it at the list root leaked the hidden state across
+                // tabs (open a chat, switch to Home → the bar stayed gone).
                 .sheet(isPresented: $showNewGroup) {
                     NewGroupView { newId in
                         showNewGroup = false

@@ -722,17 +722,13 @@ private struct HomeSearchBar: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
-        .background(homeCoral.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(homeCoral.opacity(0.15), lineWidth: 1)
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        // Liquid glass (iOS 26) / translucent material fallback — no border.
+        .liquidGlass(Capsule())
         // The catalog is the real search surface — opening it on tap keeps
         // a single source of truth for queries.
-        .contentShape(Rectangle())
+        .contentShape(Capsule())
         .onTapGesture { onSubmit() }
     }
 }

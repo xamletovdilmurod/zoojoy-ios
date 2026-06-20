@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import Combine
 import os
 
 /// Cache-slot instrumentation for the circle send→re-enter path (subsystem
@@ -140,7 +141,7 @@ final class ConversationViewModel: ObservableObject {
         }
         if older.count < 100 { hasMoreOlderServer = false }
         guard added > 0 else { return }
-        arr.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        arr.sort { Self.chatOrderAsc($0, $1) }
         messages = arr
         visibleWindow = min(renderableMessages.count, visibleWindow + added)
         anchorOnPrepend = pin
@@ -159,7 +160,7 @@ final class ConversationViewModel: ObservableObject {
             window[i].sendState = .sent
             if let cid = window[i].clientId { clientIdByServerId[window[i].id] = cid }
         }
-        window.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        window.sort { Self.chatOrderAsc($0, $1) }
         var seen = Set<String>()
         let deduped = window.filter { seen.insert($0.stableKey).inserted }
         // Enter the jumped-away state BEFORE replacing the thread, so the
@@ -220,6 +221,8 @@ final class ConversationViewModel: ObservableObject {
     var meUser: ChatUser?
 
     private var socket: ChatSocket?
+    /// Resends pending uploads when connectivity is restored.
+    private var networkCancellable: AnyCancellable?
     private var pollTask: Task<Void, Never>?
     private var presenceTask: Task<Void, Never>?
     private var socketTask: Task<Void, Never>?
@@ -298,9 +301,17 @@ final class ConversationViewModel: ObservableObject {
             startPolling()
             startPresencePolling()
         }
+        // When the internet comes back, resend every pending (not-failed)
+        // upload and kick the queue — so a send that paused on an offline blip
+        // completes itself with no "Не отправлено".
+        networkCancellable = NetworkMonitor.shared.restored.sink { [weak self] in
+            self?.reconcileOutbox()
+            self?.drainUploads()
+        }
     }
 
     func stop() {
+        networkCancellable?.cancel(); networkCancellable = nil
         pollTask?.cancel(); pollTask = nil
         presenceTask?.cancel(); presenceTask = nil
         socketTask?.cancel(); socketTask = nil
@@ -540,7 +551,7 @@ final class ConversationViewModel: ObservableObject {
             result.append(p)
         }
 
-        result.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        result.sort { Self.chatOrderAsc($0, $1) }
         // De-dupe by stable key (clientId/srv-id) as a final guard.
         var seenKeys = Set<String>()
         messages = result.filter { seenKeys.insert($0.stableKey).inserted }
@@ -586,7 +597,7 @@ final class ConversationViewModel: ObservableObject {
         // daySections) fires a single time per insert, not twice.
         var arr = messages
         arr.append(msg)
-        arr.sort { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        arr.sort { Self.chatOrderAsc($0, $1) }
         messages = arr
     }
 
@@ -639,7 +650,7 @@ final class ConversationViewModel: ObservableObject {
                 let real = try await ChatAPI.sendMessage(conversationId, text: text, replyTo: reply, clientId: cid)
                 confirm(clientId: cid, with: real)
             } catch {
-                markFailed(clientId: cid)
+                if !isTransient(error) { markFailed(clientId: cid) }
             }
         }
     }
@@ -672,6 +683,28 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
+    /// A TRANSIENT error (offline / timeout / connection lost / 5xx) — the send
+    /// should stay PENDING (bubble keeps its sending ring, outbox row keeps
+    /// failed=false) and resend itself when the network returns, NOT flip to
+    /// the red "Не отправлено". Only a real server REJECT (4xx, except 408) is
+    /// a hard failure. This is what makes uploads survive an internet drop.
+    /// Stable chat ordering: by createdAt, breaking ties on id so album
+    /// members created in the same instant keep a deterministic order
+    /// (matches the backend's created_at,id ordering).
+    static func chatOrderAsc(_ a: Message, _ b: Message) -> Bool {
+        let ca = a.createdAt ?? .distantPast, cb = b.createdAt ?? .distantPast
+        return ca != cb ? ca < cb : a.id < b.id
+    }
+
+    func isTransient(_ error: Error) -> Bool {
+        switch error as? APIError {
+        case .transport:           return true           // offline / timeout / lost link
+        case let .server(status, _): return status == 408 || status >= 500
+        case .none:                return error is URLError
+        default:                   return false          // 4xx reject, decode, auth
+        }
+    }
+
     func sendImage(data: Data, localURL: URL?, mime: String, filename: String, mediaGroupId: String? = nil, caption: String? = nil) {
         let reply = replyTarget?.id
         replyTarget = nil
@@ -699,7 +732,7 @@ final class ConversationViewModel: ObservableObject {
                                                         mediaGroupId: mediaGroupId,
                                                         clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
-            } catch { self.markFailed(clientId: cid) }
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
     }
 
@@ -727,7 +760,7 @@ final class ConversationViewModel: ObservableObject {
                                                             filename: filename, mime: mime, replyTo: reply,
                                                             clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
-            } catch { self.markFailed(clientId: cid) }
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
     }
 
@@ -761,7 +794,7 @@ final class ConversationViewModel: ObservableObject {
                                                        replyTo: reply, mediaGroupId: mediaGroupId,
                                                        clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
-            } catch { self.markFailed(clientId: cid) }
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
     }
 
@@ -824,7 +857,7 @@ final class ConversationViewModel: ObservableObject {
                                                        replyTo: reply, mediaGroupId: mediaGroupId,
                                                        clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
-            } catch { self.markFailed(clientId: cid) }
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
     }
 
@@ -903,7 +936,7 @@ final class ConversationViewModel: ObservableObject {
                 let real = try await ChatAPI.sendVoice(self.conversationId, audioData: data, duration: duration,
                                                         replyTo: reply, clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
-            } catch { self.markFailed(clientId: cid) }
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
     }
 
@@ -957,7 +990,7 @@ final class ConversationViewModel: ObservableObject {
                     convoId, videoData: data, duration: duration, replyTo: reply,
                     clientId: cid, onProgress: { f in sink(f) })
                 self.confirm(clientId: cid, with: real)
-            } catch { self.markFailed(clientId: cid) }
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
     }
 
@@ -1185,7 +1218,7 @@ final class ConversationViewModel: ObservableObject {
                 default: markFailed(clientId: cid); return
                 }
                 confirm(clientId: cid, with: real)
-            } catch { markFailed(clientId: cid) }
+            } catch { if !isTransient(error) { markFailed(clientId: cid) } }
         }
     }
 

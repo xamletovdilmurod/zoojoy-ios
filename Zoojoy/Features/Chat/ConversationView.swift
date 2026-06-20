@@ -94,6 +94,10 @@ struct ConversationView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
+            // Hide the tab bar while the chat is on screen; scoping it to the
+            // detail view (not the list) avoids the hidden state leaking to
+            // other tabs.
+            .toolbar(.hidden, for: .tabBar)
             .background(ChatNavBarStyler())
         // Pushed onto the chat-list stack: the system supplies the leading
         // back chevron + interactive edge-swipe-back for free (Telegram-
@@ -601,22 +605,27 @@ struct ConversationView: View {
         }
     }
 
-    /// Fold consecutive media messages sharing a non-empty mediaGroupId into
-    /// one album row; everything else stays a single bubble.
+    /// Fold media messages sharing a non-empty mediaGroupId into one album row.
+    /// Grouping is by id, NOT strict adjacency: on reload, server `created_at`
+    /// ties can interleave members, which previously split the album back into
+    /// one-by-one bubbles. The album is anchored at the position of its first
+    /// member; the rest are emitted in-place as part of it.
     private func albumRows(_ messages: [Message]) -> [ChatRow] {
+        // Only group ids that actually have >1 member in this section.
+        var counts: [String: Int] = [:]
+        for m in messages {
+            if let g = m.mediaGroupId, !g.isEmpty { counts[g, default: 0] += 1 }
+        }
         var rows: [ChatRow] = []
-        var i = 0
-        while i < messages.count {
-            let m = messages[i]
-            if let g = m.mediaGroupId, !g.isEmpty {
-                var group = [m]
-                var j = i + 1
-                while j < messages.count, messages[j].mediaGroupId == g {
-                    group.append(messages[j]); j += 1
-                }
-                if group.count > 1 { rows.append(.album(g, group)); i = j; continue }
+        var emitted = Set<String>()
+        for m in messages {
+            if let g = m.mediaGroupId, !g.isEmpty, (counts[g] ?? 0) > 1 {
+                if emitted.contains(g) { continue }
+                emitted.insert(g)
+                rows.append(.album(g, messages.filter { $0.mediaGroupId == g }))
+            } else {
+                rows.append(.single(m))
             }
-            rows.append(.single(m)); i += 1
         }
         return rows
     }
