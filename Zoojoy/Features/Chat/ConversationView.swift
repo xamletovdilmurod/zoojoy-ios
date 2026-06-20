@@ -624,6 +624,7 @@ struct ConversationView: View {
             if mine { Spacer(minLength: 40) }
             AlbumBubble(messages: group, mine: mine) { idx in
                 let m = group[idx]
+                let caption = group.compactMap { $0.text.isEmpty ? nil : $0.text }.first
                 if m.kind == .video {
                     // Play the video member instead of opening the image viewer
                     // (local file for an own send, else stream the remote url).
@@ -633,9 +634,9 @@ struct ConversationView: View {
                         albumVideo = AlbumVideoItem(url: remote)
                     }
                 } else if let url = m.displayImageURL {
-                    albumLightbox = ImageViewerItem(url: url)
+                    albumLightbox = ImageViewerItem(url: url, caption: caption)
                 } else if let local = m.localMediaURL {
-                    albumLightbox = ImageViewerItem(url: nil, local: local)
+                    albumLightbox = ImageViewerItem(url: nil, local: local, caption: caption)
                 }
             }
             if !mine { Spacer(minLength: 40) }

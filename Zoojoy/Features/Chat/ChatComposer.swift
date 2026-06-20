@@ -57,7 +57,6 @@ struct ChatComposer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider().opacity(0.4)
             ZStack(alignment: .bottomTrailing) {
                 // The composer row stays MOUNTED while recording so the
                 // mic button's hold gesture keeps receiving onChanged /
