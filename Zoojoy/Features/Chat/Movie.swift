@@ -37,7 +37,13 @@ enum VideoPrep {
     /// can't decode). Returns nil on failure so the caller can fall back to
     /// the original file.
     static func transcodeToMP4(_ input: URL) async -> URL? {
-        let asset = AVURLAsset(url: input)
+        await transcode(AVURLAsset(url: input))
+    }
+
+    /// Transcode any AVAsset (a picked file, a captured clip, or a Photos
+    /// library `AVAsset` — which may be a non-URL composition for slow-mo)
+    /// into a network-friendly MP4. Returns nil on failure.
+    static func transcode(_ asset: AVAsset) async -> URL? {
         let preset = AVAssetExportPreset1280x720
         guard let export = AVAssetExportSession(asset: asset, presetName: preset) else { return nil }
         let out = outboxDir.appendingPathComponent(UUID().uuidString + ".mp4")

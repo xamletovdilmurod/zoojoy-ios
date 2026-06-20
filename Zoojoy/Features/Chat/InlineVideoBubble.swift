@@ -26,12 +26,17 @@ struct InlineVideoBubble: View {
     private let height: CGFloat = 240
 
     private var ready: Bool { download.phase == .ready }
-    /// AVFoundation picks a decoder by file extension — but a video downloaded
-    /// from secure-chat-media is cached as `.bin`, so the poster + player
-    /// silently fail. Hand back a `.mp4`-named link to the same bytes.
-    private var playableURL: URL? {
-        guard let base = download.localURL ?? localURL else { return nil }
-        return Self.videoExtensioned(base)
+    /// What the player actually opens: the cached/optimistic LOCAL file when we
+    /// have it (instant, offline), otherwise the signed REMOTE url so a tap
+    /// streams right away — Telegram-style — instead of forcing a download
+    /// first. AVFoundation picks a decoder by file extension, and a downloaded
+    /// secure-chat-media clip is cached as `.bin`, so a local file is handed
+    /// back through a `.mp4`-named link to the same bytes.
+    private var playbackURL: URL? {
+        if let local = download.localURL ?? localURL, local.isFileURL {
+            return Self.videoExtensioned(local)
+        }
+        return remoteURL
     }
 
     private static func videoExtensioned(_ url: URL) -> URL {
@@ -51,11 +56,15 @@ struct InlineVideoBubble: View {
             posterLayer
             if uploading {
                 UploadRing(progress: uploadProgress, size: 52)
-            } else if ready {
+            } else {
+                // Always a play button — a tap streams immediately (no
+                // download-first dance); a subtle ring still fills while the
+                // clip caches in the background.
                 playOverlay
                 durationPill
-            } else {
-                DownloadRing(phase: download.phase, progress: download.progress, size: 52)
+                if download.phase == .loading {
+                    DownloadRing(phase: .loading, progress: download.progress, size: 38)
+                }
             }
         }
         .frame(width: width, height: height)
@@ -64,13 +73,20 @@ struct InlineVideoBubble: View {
         .onTapGesture { handleTap() }
         .onAppear { download.bind(localURL: localURL, remoteURL: remoteURL) }
         .onChange(of: remoteURL) { _, new in download.bind(localURL: localURL, remoteURL: new) }
-        // Build the first-frame poster from the local file the moment it's
-        // ready (optimistic local file, or freshly-downloaded cache).
-        .task(id: download.localURL) { await loadPoster(playableURL) }
+        // First-frame poster off whichever source we'll play (local cache or
+        // the remote stream), refreshed when a download upgrades it to local.
+        .task(id: playbackURL) { await loadPoster(playbackURL) }
         .fullScreenCover(isPresented: $expanded) {
-            if let playableURL {
-                VideoLightbox(url: playableURL) { expanded = false }
+            Group {
+                if let url = playbackURL {
+                    VideoLightbox(url: url) { expanded = false }
+                } else {
+                    Color.black.ignoresSafeArea()
+                }
             }
+            // iOS 26 bleeds the presenting view over a fullScreenCover atop a
+            // TabView; an explicit black backing keeps the player opaque.
+            .presentationBackground(.black)
         }
     }
 
@@ -118,13 +134,17 @@ struct InlineVideoBubble: View {
 
     private func handleTap() {
         if uploading { return }
-        guard ready else { download.onTap(); return }
+        // Open the player straight away: it plays the local file if cached, or
+        // streams the remote url otherwise. Kick a background download so the
+        // next open (and re-entry) is instant + offline.
+        if !ready { download.onTap() }
         expanded = true
     }
 
-    /// Render the first frame + read the duration off the local file.
+    /// Render the first frame + read the duration off whichever source we'll
+    /// play — a local file or, before download, the remote stream.
     private func loadPoster(_ url: URL?) async {
-        guard let url, url.isFileURL || download.phase == .ready else { return }
+        guard let url else { return }
         let asset = AVURLAsset(url: url)
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true

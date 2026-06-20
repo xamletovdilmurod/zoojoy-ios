@@ -1,5 +1,7 @@
 import SwiftUI
 import PhotosUI
+import Photos
+import AVFoundation
 import UniformTypeIdentifiers
 
 /// One chat thread. Public entry: `ConversationView(conversationId:)` (the
@@ -157,9 +159,13 @@ struct ConversationView: View {
         .sheet(isPresented: $showGroupMembers) {
             groupMembersSheet
         }
-        // Telegram-style attachment panel (paperclip → glass tile grid).
+        // Telegram-style attachment sheet: inline recents grid + multi-select
+        // bubbles + bottom shortcut row. Gallery picks send as one album.
         .sheet(isPresented: $showAttachPanel) {
-            AttachmentPanel { handleAttach($0) }
+            TelegramAttachSheet(
+                onSelect: { handleAttach($0) },
+                onSend: { handlePickedAssets($0) }
+            )
         }
         // «Фото/Видео» — system picker for images + videos.
         // Telegram-style: pick up to 10 photos/videos; >1 send as ONE album
@@ -857,6 +863,69 @@ struct ConversationView: View {
                 else       { await sendPickedImage(item, groupId: groupId) }
             }
         }
+    }
+
+    /// Telegram-sheet selection: send the chosen library assets in tap order.
+    /// >1 share one album id (a mosaic on both ends); each item is sent
+    /// independently so a single failure is retried alone.
+    private func handlePickedAssets(_ assets: [PHAsset]) {
+        guard !assets.isEmpty else { return }
+        let groupId = assets.count > 1 ? UUID().uuidString : nil
+        Task {
+            for asset in assets {
+                if asset.mediaType == .video { await sendAssetVideo(asset, groupId: groupId) }
+                else                          { await sendAssetImage(asset, groupId: groupId) }
+            }
+        }
+    }
+
+    private func sendAssetImage(_ asset: PHAsset, groupId: String?) async {
+        let opts = PHImageRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        opts.deliveryMode = .highQualityFormat
+        let data: Data? = await withCheckedContinuation { cont in
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, _ in
+                cont.resume(returning: data)
+            }
+        }
+        guard let data else {
+            model.actionError = t("chat.photoLoadFailed", "Не удалось загрузить фото.")
+            return
+        }
+        // Library photos are often HEIC; hand the server a JPEG.
+        let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) ?? data
+        let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
+        try? jpeg.write(to: url)
+        model.sendImage(data: jpeg, localURL: url, mime: "image/jpeg", filename: "photo.jpg", mediaGroupId: groupId)
+    }
+
+    private func sendAssetVideo(_ asset: PHAsset, groupId: String?) async {
+        let opts = PHVideoRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        opts.deliveryMode = .highQualityFormat
+        let avAsset: AVAsset? = await withCheckedContinuation { cont in
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in
+                cont.resume(returning: av)
+            }
+        }
+        guard let avAsset else {
+            model.actionError = t("chat.videoLoadFailed", "Не удалось загрузить видео. Убедитесь, что оно скачано из iCloud.")
+            return
+        }
+        guard let mp4 = await VideoPrep.transcode(avAsset) else {
+            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
+            return
+        }
+        if VideoPrep.fileSize(mp4) > 95_000_000 {
+            try? FileManager.default.removeItem(at: mp4)
+            model.actionError = t("chat.videoTooBig", "Видео слишком большое. Снимите короче или в меньшем качестве.")
+            return
+        }
+        guard let data = try? Data(contentsOf: mp4) else {
+            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
+            return
+        }
+        model.sendVideo(data: data, localURL: mp4, filename: "video.mp4", mime: "video/mp4", mediaGroupId: groupId)
     }
 
     private func sendPickedImage(_ item: PhotosPickerItem, groupId: String?) async {
