@@ -458,6 +458,8 @@ struct InlineEmojiPanel: View {
             .padding(.top, 8)
             .padding(.bottom, 12)
         }
-        .background(Color(.secondarySystemBackground))
+        // Translucent so the chat scrolls under it (Telegram-style); adapts to
+        // light/dark automatically, unlike a hardcoded box.
+        .background(.ultraThinMaterial)
     }
 }

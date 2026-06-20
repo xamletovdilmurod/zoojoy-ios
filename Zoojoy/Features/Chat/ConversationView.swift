@@ -27,6 +27,7 @@ struct ConversationView: View {
     @State private var showAttachPanel = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
+    @State private var showCamera = false
     @State private var showLocationPicker = false
     /// When true the location picker opens primed for a LIVE share.
     @State private var locationPickerLive = false
@@ -56,17 +57,21 @@ struct ConversationView: View {
     private struct ProfileLink: Hashable { let username: String }
 
     var body: some View {
-        VStack(spacing: 0) {
-            messageList
-            if model.isIncomingRequest {
-                incomingRequestBar
-            } else if model.isOutgoingRequest {
-                outgoingRequestStrip
-            } else {
-                composerBar
+        // The composer is pinned via a native bottom safe-area inset (NOT a
+        // custom keyboard float) and uses .ultraThinMaterial, so the chat
+        // scrolls UNDER a translucent input — Telegram-style — while the
+        // system handles keyboard avoidance without the old double-shift.
+        messageList
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if model.isIncomingRequest {
+                    incomingRequestBar
+                } else if model.isOutgoingRequest {
+                    outgoingRequestStrip
+                } else {
+                    composerBar
+                }
             }
-        }
-        .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline)
         // Pushed onto the chat-list stack: the system supplies the leading
         // back chevron + interactive edge-swipe-back for free (Telegram-
         // exact right-slide nav). The tab bar is hidden by the LIST via
@@ -198,6 +203,43 @@ struct ConversationView: View {
             }
         }
         .imageViewer(item: $albumLightbox)
+        // «Камера» — shoot a photo or video and send it.
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraCapture(
+                onImage: { image in
+                    showCamera = false
+                    guard let data = image.jpegData(compressionQuality: 0.9) else { return }
+                    let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
+                    try? data.write(to: url)
+                    model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg")
+                },
+                onVideo: { url in
+                    showCamera = false
+                    Task { await sendCapturedVideo(url) }
+                },
+                onCancel: { showCamera = false }
+            )
+            .ignoresSafeArea()
+        }
+    }
+
+    /// Copy the just-shot video out of the picker temp, transcode to a
+    /// network-friendly MP4, and send it (mirrors the library video path).
+    private func sendCapturedVideo(_ url: URL) async {
+        let stable = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".mov")
+        try? FileManager.default.copyItem(at: url, to: stable)
+        let mp4 = await VideoPrep.transcodeToMP4(stable) ?? stable
+        if VideoPrep.fileSize(mp4) > 95_000_000 {
+            model.actionError = t("chat.videoTooBig", "Видео слишком большое. Снимите короче или в меньшем качестве.")
+            return
+        }
+        let data = try? await Task.detached(priority: .userInitiated) { try Data(contentsOf: mp4) }.value
+        guard let data else {
+            model.actionError = t("chat.videoLoadFailed", "Не удалось обработать видео.")
+            return
+        }
+        model.sendVideo(data: data, localURL: mp4, filename: "video.mp4", mime: "video/mp4")
+        if stable != mp4 { try? FileManager.default.removeItem(at: stable) }
     }
 
     /// Route an attachment-panel choice to its picker / send path. A short
@@ -206,6 +248,7 @@ struct ConversationView: View {
     private func handleAttach(_ option: AttachOption) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             switch option {
+            case .camera:       showCamera = true
             case .photoVideo:   showPhotoPicker = true
             case .file:         showFileImporter = true
             case .location:     locationPickerLive = false; showLocationPicker = true
@@ -793,7 +836,7 @@ struct ConversationView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color(.secondarySystemBackground))
+        .background(.ultraThinMaterial)
     }
 
     // MARK: - Photo / video / file handling

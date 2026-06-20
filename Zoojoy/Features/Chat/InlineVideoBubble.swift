@@ -26,7 +26,25 @@ struct InlineVideoBubble: View {
     private let height: CGFloat = 240
 
     private var ready: Bool { download.phase == .ready }
-    private var playableURL: URL? { download.localURL ?? localURL }
+    /// AVFoundation picks a decoder by file extension — but a video downloaded
+    /// from secure-chat-media is cached as `.bin`, so the poster + player
+    /// silently fail. Hand back a `.mp4`-named link to the same bytes.
+    private var playableURL: URL? {
+        guard let base = download.localURL ?? localURL else { return nil }
+        return Self.videoExtensioned(base)
+    }
+
+    private static func videoExtensioned(_ url: URL) -> URL {
+        let ext = url.pathExtension.lowercased()
+        if ["mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp"].contains(ext) { return url }
+        let link = FileManager.default.temporaryDirectory
+            .appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".mp4")
+        if !FileManager.default.fileExists(atPath: link.path) {
+            do { try FileManager.default.linkItem(at: url, to: link) }
+            catch { try? FileManager.default.copyItem(at: url, to: link) }
+        }
+        return link
+    }
 
     var body: some View {
         ZStack {
@@ -48,7 +66,7 @@ struct InlineVideoBubble: View {
         .onChange(of: remoteURL) { _, new in download.bind(localURL: localURL, remoteURL: new) }
         // Build the first-frame poster from the local file the moment it's
         // ready (optimistic local file, or freshly-downloaded cache).
-        .task(id: download.localURL) { await loadPoster(download.localURL ?? localURL) }
+        .task(id: download.localURL) { await loadPoster(playableURL) }
         .fullScreenCover(isPresented: $expanded) {
             if let playableURL {
                 VideoLightbox(url: playableURL) { expanded = false }
