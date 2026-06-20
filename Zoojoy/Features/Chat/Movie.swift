@@ -49,11 +49,19 @@ enum VideoPrep {
     /// into MP4 (no re-encode) so the clip still sends. nil only when both
     /// fail (a genuinely unprocessable asset).
     static func transcode(_ asset: AVAsset) async -> URL? {
-        if let out = await export(asset, preset: AVAssetExportPreset1280x720) { return out }
-        return await export(asset, preset: AVAssetExportPresetPassthrough)
+        // RE-ENCODE tiers first: they downsize, auto-tone-map HDR→SDR (H.264
+        // presets do this automatically per Apple), AND are size-capped via
+        // fileLengthLimit so even a long clip stays under the upload limit.
+        // Two tiers because one preset can reject a given asset where another
+        // succeeds. Only then a PASSTHROUGH remux (no compression) for clips
+        // the encoder genuinely can't process.
+        if let out = await export(asset, preset: AVAssetExportPreset1280x720, reencode: true) { return out }
+        if let out = await export(asset, preset: AVAssetExportPresetMediumQuality, reencode: true) { return out }
+        if let out = await export(asset, preset: AVAssetExportPresetPassthrough, reencode: false), usable(out) { return out }
+        return nil
     }
 
-    private static func export(_ asset: AVAsset, preset: String) async -> URL? {
+    private static func export(_ asset: AVAsset, preset: String, reencode: Bool) async -> URL? {
         guard let export = AVAssetExportSession(asset: asset, presetName: preset) else { return nil }
         // Pick a container the asset ACTUALLY supports. Forcing .mp4 made
         // passthrough fail for HEVC/HDR/Dolby-Vision clips (the "one video in
@@ -66,6 +74,9 @@ enum VideoPrep {
         export.outputURL = out
         export.outputFileType = fileType
         export.shouldOptimizeForNetworkUse = true
+        // Keep a re-encode under the upload cap — a long 720p clip can otherwise
+        // exceed 95MB and get rejected. The session lowers bitrate to fit.
+        if reencode { export.fileLengthLimit = Int64(maxUploadBytes) - 5_000_000 }
         // Watchdog: a wedged export would otherwise never call its completion
         // handler and — since uploads run through a serial queue — stall EVERY
         // later send forever. Cancel after 180s; cancelExport() fires the
