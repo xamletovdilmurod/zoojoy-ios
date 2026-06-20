@@ -361,6 +361,11 @@ enum ChatAPI {
         try await api.request("stickers/packs/")
     }
 
+    /// Moderator-uploaded animated emojis for the picker (Telegram-style).
+    static func fetchAnimatedEmojis() async throws -> [AnimatedEmoji] {
+        try await api.request("emojis/")
+    }
+
     static func fetchStickerPack(_ slug: String) async throws -> StickerPackDetail {
         try await api.request("stickers/packs/\(slug)/")
     }

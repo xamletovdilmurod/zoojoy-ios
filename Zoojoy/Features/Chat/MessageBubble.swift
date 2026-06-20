@@ -407,8 +407,9 @@ struct MessageBubble: View {
         HStack {
             if mine { Spacer(minLength: 40) }
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                AsyncImage(url: message.sticker?.imageURL) { $0.resizable().scaledToFit() }
-                    placeholder: { Color.clear }
+                // AnimatedImage so an animated WebP/GIF sticker actually plays
+                // (AsyncImage froze it on frame 0).
+                AnimatedImage(url: message.sticker?.imageURL, contentMode: .fit)
                     .frame(width: 130, height: 130)
                     .contextMenu { menu }
                 if !message.reactions.isEmpty { reactionRow }

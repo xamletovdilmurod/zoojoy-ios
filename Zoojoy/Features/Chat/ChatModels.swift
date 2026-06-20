@@ -160,6 +160,16 @@ struct StickerThumb: Codable, Equatable, Hashable, Identifiable {
     var imageURL: URL? { URL(string: url) }
 }
 
+/// Moderator-uploaded animated emoji (GET /emojis/ → [{emoji, url}]): a
+/// unicode emoji paired with an animated GIF/WebP so the picker can show it
+/// playing and the chat can render a lone matching emoji large + animated.
+struct AnimatedEmoji: Codable, Equatable, Hashable, Identifiable {
+    let emoji: String
+    let url: String
+    var id: String { emoji }
+    var gifURL: URL? { URL(string: url) }
+}
+
 struct StickerPackPreview: Codable, Equatable, Identifiable {
     let id: Int
     let title: String

@@ -414,59 +414,144 @@ private struct BlinkModifier: ViewModifier {
 
 // MARK: - Inline emoji keyboard panel
 
-/// Telegram-style INLINE emoji keyboard: a fixed-height grid that swaps in
-/// below the composer in place of the system keyboard (NOT a modal sheet).
-/// Tapping a glyph inserts it into the draft; the composer's smile/keyboard
-/// button raises and dismisses this panel. Mirrors the RN sticker/emoji
-/// panel just enough to insert a glyph; full sticker packs stay out of
-/// scope for the native composer.
+/// Recently-used emoji store — Telegram shows a Recents row first.
+enum EmojiRecents {
+    private static let key = "composer.emoji.recents"
+    static func load() -> [String] { UserDefaults.standard.stringArray(forKey: key) ?? [] }
+    static func push(_ e: String) {
+        var r = load().filter { $0 != e }
+        r.insert(e, at: 0)
+        UserDefaults.standard.set(Array(r.prefix(24)), forKey: key)
+    }
+}
+
+/// Telegram-style INLINE emoji keyboard that swaps in below the composer in
+/// place of the system keyboard: a Recents row, a moderator-uploaded ANIMATED
+/// section (GIFs that actually play, via /emojis), the unicode groups with
+/// floating headers, and a bottom category strip that jumps to a section.
+/// Tapping inserts the glyph and remembers it in Recents.
 struct InlineEmojiPanel: View {
     let onPick: (String) -> Void
 
-    /// Header text is localized in the section `header:` builder (a
-    /// @MainActor view context) — `t(...)` may not run in this stored
-    /// `static let`, so each group carries its localization key + the
-    /// original Russian fallback alongside its emojis.
-    private static let groups: [(key: String, ru: String, emojis: [String])] = [
-        ("composer.emoji.smileys", "Смайлы", ["😀","😁","😂","🤣","😊","😍","😘","😉","😎","🥳","😋","🤗","🤔","😴","😭","😢","😡","🥺","😅","😇"]),
-        ("composer.emoji.gestures", "Жесты",  ["👍","👎","👏","🙏","💪","✌️","🤝","👌","🤙","👋","🫶","🤞","✊","🖐️"]),
-        ("composer.emoji.hearts", "Сердца", ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","💕","💖","💔","❣️"]),
-        ("composer.emoji.animals", "Звери",  ["🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔","🐧","🦄","🐝","🦋"]),
-        ("composer.emoji.other", "Прочее", ["🔥","⭐️","🌟","✨","🎉","🎂","🍕","☕️","🌸","🌈","⚡️","💯","🐾","🎵"]),
+    private struct Group: Identifiable {
+        let id: String, icon: String, key: String, ru: String, emojis: [String]
+    }
+    /// `t(...)` is @MainActor so each group carries its key + Russian fallback.
+    private static let groups: [Group] = [
+        .init(id: "smileys", icon: "face.smiling", key: "composer.emoji.smileys", ru: "Смайлы",
+              emojis: ["😀","😃","😄","😁","😆","😅","😂","🤣","🥲","😊","😇","🙂","🙃","😉","😌","😍","🥰","😘","😗","😙","😚","😋","😛","😝","😜","🤪","🤨","🧐","🤓","😎","🥳","😏","😒","😔","😟","🙁","😣","😖","😫","😩","🥺","😢","😭","😤","😠","😡","🤬","🤯","😳","🥵","🥶","😱","😨","😰","😥","😓","🤗","🤔","🤭","🤫","😶","😐","😴","🤤","😪"]),
+        .init(id: "gestures", icon: "hand.raised.fill", key: "composer.emoji.gestures", ru: "Жесты",
+              emojis: ["👍","👎","👌","🤌","🤏","✌️","🤞","🫰","🤟","🤘","🤙","👈","👉","👆","👇","☝️","👋","🤚","🖐️","✋","🖖","👏","🙌","🫶","👐","🤲","🙏","✊","👊","🤛","🤜","💪"]),
+        .init(id: "hearts", icon: "heart.fill", key: "composer.emoji.hearts", ru: "Сердца",
+              emojis: ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💕","💞","💓","💗","💖","💘","💝","💔","❣️","💟","♥️","💌"]),
+        .init(id: "animals", icon: "pawprint.fill", key: "composer.emoji.animals", ru: "Звери",
+              emojis: ["🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🙈","🙉","🙊","🐔","🐧","🐦","🐤","🦄","🐝","🦋","🐌","🐞","🐢","🐙","🦀","🐠","🐬","🐳","🐾"]),
+        .init(id: "food", icon: "fork.knife", key: "composer.emoji.food", ru: "Еда",
+              emojis: ["🍏","🍎","🍐","🍊","🍋","🍌","🍉","🍇","🍓","🫐","🍒","🍑","🥭","🍍","🥥","🥝","🍅","🥑","🌽","🌶️","🥕","🍕","🍔","🍟","🌭","🍿","🧀","🍰","🎂","🍩","🍪","☕️","🍵","🧋","🍺"]),
+        .init(id: "other", icon: "star.fill", key: "composer.emoji.other", ru: "Прочее",
+              emojis: ["🔥","⭐️","🌟","✨","💫","🎉","🎊","🎈","🎁","🏆","🥇","⚡️","💥","💯","✅","❌","❓","❗️","🌈","☀️","🌸","🌹","🌷","🍀","🐾","🎵","🎶","💤","💬","👀"]),
     ]
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+    @State private var animated: [AnimatedEmoji] = []
+    @State private var recents: [String] = EmojiRecents.load()
+    @State private var active = "smileys"
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 8)
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
-                ForEach(Self.groups, id: \.key) { group in
-                    Section {
-                        LazyVGrid(columns: columns, spacing: 6) {
-                            ForEach(group.emojis, id: \.self) { emoji in
-                                Button { onPick(emoji) } label: {
-                                    Text(emoji).font(.system(size: 30))
-                                        .frame(maxWidth: .infinity, minHeight: 38)
-                                }
-                                .buttonStyle(.plain)
-                            }
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
+                        if !recents.isEmpty {
+                            sectionView(id: "recent", title: t("composer.emoji.recent", "Недавние")) { emojiGrid(recents) }
                         }
-                    } header: {
-                        Text(t(group.key, group.ru))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 4)
-                            .background(.bar)
+                        if !animated.isEmpty {
+                            sectionView(id: "animated", title: t("composer.emoji.animated", "Анимированные")) { animatedGrid }
+                        }
+                        ForEach(Self.groups) { g in
+                            sectionView(id: g.id, title: t(g.key, g.ru)) { emojiGrid(g.emojis) }
+                        }
                     }
+                    .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 10)
                 }
+                Divider().opacity(0.4)
+                categoryStrip(proxy)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
         }
-        // Translucent so the chat scrolls under it (Telegram-style); adapts to
-        // light/dark automatically, unlike a hardcoded box.
         .background(.ultraThinMaterial)
+        .task { if animated.isEmpty { animated = (try? await ChatAPI.fetchAnimatedEmojis()) ?? [] } }
+    }
+
+    @ViewBuilder
+    private func sectionView<Content: View>(id: String, title: String, @ViewBuilder content: () -> Content) -> some View {
+        Section {
+            content()
+        } header: {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+                .background(.bar)
+        }
+        .id(id)
+    }
+
+    private func emojiGrid(_ emojis: [String]) -> some View {
+        LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(emojis, id: \.self) { e in
+                Button { pick(e) } label: {
+                    Text(e).font(.system(size: 30)).frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var animatedGrid: some View {
+        LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(animated) { ae in
+                Button { pick(ae.emoji) } label: {
+                    AnimatedImage(url: ae.gifURL, contentMode: .fit)
+                        .frame(width: 34, height: 34)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func categoryStrip(_ proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 0) {
+            stripIcon("recent", "clock", show: !recents.isEmpty, proxy)
+            stripIcon("animated", "sparkles", show: !animated.isEmpty, proxy)
+            ForEach(Self.groups) { g in stripIcon(g.id, g.icon, show: true, proxy) }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 5)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private func stripIcon(_ id: String, _ icon: String, show: Bool, _ proxy: ScrollViewProxy) -> some View {
+        if show {
+            Button {
+                active = id
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .top) }
+            } label: {
+                Image(systemName: icon)
+                    .font(.system(size: 17))
+                    .foregroundStyle(active == id ? Color.pink : Color.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func pick(_ e: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        EmojiRecents.push(e)
+        recents = EmojiRecents.load()
+        onPick(e)
     }
 }
