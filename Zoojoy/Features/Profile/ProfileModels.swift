@@ -198,8 +198,9 @@ struct PawsAward: Codable, Identifiable, Equatable {
         createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
     }
 
-    // Custom keys mean Encodable can't be synthesised; round-trip back to the
-    // same wire keys (used when a cached PawsMe is re-persisted).
+    // Custom decode keys mean Encodable can't be synthesised; provide a
+    // matching encoder (PawsMe is Codable) that round-trips to the same wire
+    // keys. The cache stores raw response bytes, so this isn't on the hot path.
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)

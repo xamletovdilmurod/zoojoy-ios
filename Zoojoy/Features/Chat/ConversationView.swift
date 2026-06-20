@@ -32,10 +32,12 @@ struct ConversationView: View {
     @State private var showCamera = false
     /// Camera opened straight onto the video recorder («Видео» shortcut).
     @State private var showVideoCamera = false
-    /// One-shot: have we already pinned this open to the newest message?
-    /// Guards the initial scroll-to-bottom so a late retry can't yank a user
-    /// who has since scrolled up.
-    @State private var didInitialScroll = false
+    /// True from open until the conversation has actually LANDED on its newest
+    /// message. While pinning, layout-driven offset changes (the lazy list
+    /// settling from the top) are treated as "not yet pinned" — never as a
+    /// user scroll — so a tall thread can't strand the open mid-history. The
+    /// pin lands when the bottom anchor reaches the fold.
+    @State private var pinning = true
     @State private var showLocationPicker = false
     /// When true the location picker opens primed for a LIVE share.
     @State private var locationPickerLive = false
@@ -69,8 +71,9 @@ struct ConversationView: View {
         // custom keyboard float) and uses liquid-glass (.chatBarGlass), so the
         // chat scrolls UNDER a translucent input — Telegram-style — while the
         // system handles keyboard avoidance without the old double-shift. The
-        // nav bar background is hidden so the conversation shows behind the
-        // header too.
+        // nav bar keeps a translucent material backing (Telegram-style) so the
+        // conversation shows through behind the header while the title + back
+        // chevron stay legible over scrolling bubbles.
         messageList
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if model.isIncomingRequest {
@@ -82,7 +85,8 @@ struct ConversationView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
         // Pushed onto the chat-list stack: the system supplies the leading
         // back chevron + interactive edge-swipe-back for free (Telegram-
         // exact right-slide nav). The tab bar is hidden by the LIST via
@@ -399,11 +403,23 @@ struct ConversationView: View {
                 // visible area (large positive Y). +200pt past the fold is
                 // the RN ~300px "scrolled up" threshold scaled to points.
                 guard scrollViewportHeight > 0 else { return }
-                let up = bottomY > scrollViewportHeight + 200
+                let atBottom = bottomY <= scrollViewportHeight + 200
+                if pinning {
+                    // During the initial pin, an above-the-fold offset is the
+                    // lazy list still laying out — not a user scroll. Keep
+                    // pulling to the newest until the anchor reaches the fold;
+                    // only THEN is the open landed. (A calendar jump cancels
+                    // pinning via scrollTarget, so guard it here too.)
+                    guard !model.daySections.isEmpty, !model.jumpedAway else { return }
+                    if atBottom {
+                        pinning = false
+                    } else {
+                        proxy.scrollTo(bottomAnchor, anchor: .bottom)
+                    }
+                    return
+                }
+                let up = !atBottom
                 if up != model.scrolledUp {
-                    // Once the user has scrolled up, the open is "landed" — a
-                    // pending initial-pin retry must not snap them back down.
-                    if up { didInitialScroll = true }
                     withAnimation(.easeInOut(duration: 0.2)) { model.scrolledUp = up }
                 }
             }
@@ -431,33 +447,33 @@ struct ConversationView: View {
                 // browsing history after a calendar jump — the jump owns the
                 // scroll position via its explicit requestScroll(to:).
                 guard !model.scrolledUp, !model.jumpedAway else { return }
-                // Animate only live appends; the first load is pinned
-                // (non-animated) by pinToBottom so it never visibly travels.
-                if didInitialScroll {
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
-                } else {
+                // Animate only live appends; during the initial pin the scroll
+                // is non-animated so it never visibly travels from the top.
+                if pinning {
                     proxy.scrollTo(bottomAnchor, anchor: .bottom)
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
                 }
             }
             .onChange(of: model.loading) { _, isLoading in
-                if !isLoading && !model.scrolledUp { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                if !isLoading && !model.scrolledUp && !model.jumpedAway { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
             }
-            // First entry: pin to the NEWEST message the moment rows exist
-            // (cache merge OR network load), retried across runloops to beat
-            // the lazy list laying out — otherwise the open lands mid-thread.
+            // First entry: kick the pin to the NEWEST message the moment rows
+            // exist (cache merge OR network load). onPreferenceChange then
+            // converges + detects the landing as the lazy list settles.
             .onChange(of: model.daySections.isEmpty) { _, isEmpty in
-                guard !isEmpty, !didInitialScroll, !model.scrolledUp, !model.jumpedAway else { return }
-                didInitialScroll = true
+                guard !isEmpty, pinning, !model.jumpedAway else { return }
                 pinToBottom(proxy)
             }
             .onAppear {
-                guard !model.daySections.isEmpty, !didInitialScroll,
-                      !model.scrolledUp, !model.jumpedAway else { return }
-                didInitialScroll = true
+                guard !model.daySections.isEmpty, pinning, !model.jumpedAway else { return }
                 pinToBottom(proxy)
             }
             .onChange(of: model.scrollTarget) { _, target in
                 guard let target else { return }
+                // A calendar jump owns the scroll position — abandon any
+                // pending initial pin so it can't fight the jump.
+                pinning = false
                 withAnimation(.easeInOut(duration: 0.3)) {
                     proxy.scrollTo(model.rowKey(forMessageId: target), anchor: .center)
                 }
@@ -896,6 +912,9 @@ struct ConversationView: View {
                 onEmoji: { model.draft += $0 }
             )
         }
+        // One liquid-glass surface for the whole bar (strips + input) so there
+        // is no seam between the reply/edit strip and the composer.
+        .chatBarGlass()
     }
 
     private func previewStrip(icon: String, title: String, body: String, onClose: @escaping () -> Void) -> some View {
@@ -910,7 +929,6 @@ struct ConversationView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .chatBarGlass()
     }
 
     // MARK: - Photo / video / file handling

@@ -67,7 +67,6 @@ struct ChatComposer: View {
                     .opacity(voice.isRecording ? 0 : 1)
                 if voice.isRecording {
                     recordingTray
-                        .background(.bar)
                 }
                 // While holding (not yet locked), float a lock chip above
                 // the mic — slide the finger up onto it to lock hands-free.
@@ -83,7 +82,9 @@ struct ChatComposer: View {
                     .transition(.move(edge: .bottom))
             }
         }
-        .chatBarGlass()
+        // The liquid-glass backing is applied ONCE by the composerBar around
+        // both this and the reply/edit strips (a single GlassEffect surface,
+        // no seam); this view stays background-free.
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: voice.isRecording)
         .animation(.snappy(duration: 0.18), value: hasText)
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: showEmojiPanel)
