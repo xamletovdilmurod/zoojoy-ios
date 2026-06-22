@@ -32,7 +32,7 @@ struct ShelterDonationQRSheet: View {
                         ProgressView()
                     }
                     .frame(width: 220, height: 220)
-                    .background(Color(.systemBackground))
+                    .background(Color.zjBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .id(amount ?? -1)
 

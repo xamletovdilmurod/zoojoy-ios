@@ -83,7 +83,7 @@ struct AdminSettingsView: View {
                                 SkeletonBar(height: 44, cornerRadius: 12)
                             }
                             .padding()
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                            .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
                         }
                     }
                     .padding()

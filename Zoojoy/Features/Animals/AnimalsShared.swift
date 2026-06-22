@@ -52,7 +52,7 @@ struct PetThumbPlaceholder: View {
     var species: Species? = nil
     var body: some View {
         ZStack {
-            Color(.secondarySystemBackground)
+            Color.zjElevated
             Image(systemName: species == .dog ? "dog.fill" : "cat.fill")
                 .foregroundStyle(.secondary)
         }

@@ -265,7 +265,7 @@ private struct StoryUploadingCell: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 18))
                             .foregroundStyle(.white, .red)
-                            .background(Circle().fill(Color(.systemBackground)).padding(2))
+                            .background(Circle().fill(Color.zjBackground).padding(2))
                     }
                     .buttonStyle(.plain)
                     .offset(x: 22, y: -22)
@@ -309,7 +309,7 @@ private struct StoryRingCell: View {
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 64, height: 64)
                 Circle()
-                    .fill(Color(.systemBackground))
+                    .fill(Color.zjBackground)
                     .frame(width: seen ? 61 : 59, height: seen ? 61 : 59)
                 StoryAvatar(url: bundle.author.avatarURL, initial: bundle.author.initial, size: 56)
                     .opacity(seen ? 0.78 : 1)
@@ -353,7 +353,7 @@ private struct StoryDotCluster: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 2.5)
-        .background(Capsule().fill(Color(.systemBackground)))
+        .background(Capsule().fill(Color.zjBackground))
         .shadow(color: .black.opacity(0.10), radius: 2, y: 1)
     }
 }

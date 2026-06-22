@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Reusable "liquid glass" chrome built from system materials so it
 /// compiles on the iOS 17 SDK (no iOS 26 `.glassEffect`). Materials are
@@ -119,11 +120,43 @@ struct GlassBackdrop: View {
     var body: some View {
         LinearGradient(
             colors: scheme == .dark
-                ? [Color(hex: 0x1A1A1F), Color(hex: 0x0E0E12)]
+                ? [Color(hex: 0x17212B), Color(hex: 0x0E1621)]
                 : [Color(hex: 0xF4F1EA), Color(hex: 0xEAE6DC)],
             startPoint: .top,
             endPoint: .bottom
         )
         .ignoresSafeArea()
     }
+}
+
+/// Telegram-night palette. iOS dark resolves the system page colors to pure
+/// black (#000), which reads as a harsh void next to Telegram's soft dark
+/// blue-grey. These dynamic colors return the EXACT system color in LIGHT
+/// mode (so light is untouched) and a Telegram-like blue-grey family in DARK
+/// mode, preserving the base→elevated lightness hierarchy. Tune the dark
+/// values here in one place; the whole app reads from these.
+extension Color {
+    private static func zjDynamic(dark: UIColor, light: UIColor) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+    /// base page background — replaces .systemBackground
+    static let zjBackground = zjDynamic(
+        dark: UIColor(red: 0.090, green: 0.129, blue: 0.169, alpha: 1),   // #17212B
+        light: .systemBackground)
+    /// grouped page base — replaces .systemGroupedBackground
+    static let zjGroupedBackground = zjDynamic(
+        dark: UIColor(red: 0.055, green: 0.086, blue: 0.129, alpha: 1),   // #0E1621
+        light: .systemGroupedBackground)
+    /// elevated surface (cards, bubbles) — replaces .secondarySystemBackground
+    static let zjElevated = zjDynamic(
+        dark: UIColor(red: 0.137, green: 0.180, blue: 0.235, alpha: 1),   // #232E3C
+        light: .secondarySystemBackground)
+    /// rows on grouped pages — replaces .secondarySystemGroupedBackground
+    static let zjGroupedElevated = zjDynamic(
+        dark: UIColor(red: 0.114, green: 0.153, blue: 0.204, alpha: 1),   // #1D2734
+        light: .secondarySystemGroupedBackground)
+    /// tertiary fills — replaces .tertiarySystemBackground
+    static let zjTertiary = zjDynamic(
+        dark: UIColor(red: 0.169, green: 0.220, blue: 0.282, alpha: 1),   // #2B3848
+        light: .tertiarySystemBackground)
 }

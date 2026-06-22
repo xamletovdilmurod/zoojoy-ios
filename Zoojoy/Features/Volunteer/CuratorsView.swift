@@ -109,7 +109,7 @@ struct CuratorsView: View {
                         }
                         .foregroundStyle(active ? .white : .primary)
                         .padding(.horizontal, 16).frame(height: 36)
-                        .background(active ? volCoral : Color(.secondarySystemGroupedBackground), in: Capsule())
+                        .background(active ? volCoral : Color.zjGroupedElevated, in: Capsule())
                         .overlay(Capsule().stroke(active ? volCoral : Color.primary.opacity(0.1), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
@@ -173,7 +173,7 @@ struct CuratorsView: View {
             SkeletonBar(width: 200, height: 12).padding(.top, 6)
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
@@ -250,7 +250,7 @@ struct CuratorRequestRow: View {
             }
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 }

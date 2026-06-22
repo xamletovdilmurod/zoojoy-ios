@@ -213,7 +213,7 @@ struct SupportView: View {
                     LinearGradient(colors: [profileCoralLight, profileCoral],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else {
-                    Color(.secondarySystemGroupedBackground)
+                    Color.zjGroupedElevated
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -258,7 +258,7 @@ struct SupportView: View {
                 TextField(t("chat.message", "Сообщение..."), text: $model.draft, axis: .vertical)
                     .lineLimit(1...5)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                    .background(Color.zjGroupedElevated, in: Capsule())
                 Button {
                     Task { await model.send(myId: myId) }
                 } label: {

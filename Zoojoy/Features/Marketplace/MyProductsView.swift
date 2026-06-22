@@ -140,7 +140,7 @@ struct MyProductsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
+            .background(Color.zjGroupedBackground)
 
             NavigationLink {
                 ProductEditView(mode: .create) { Task { await model.load() } }
@@ -214,7 +214,7 @@ struct MyProductRow: View {
                 .buttonStyle(.plain)
             }
         }
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)

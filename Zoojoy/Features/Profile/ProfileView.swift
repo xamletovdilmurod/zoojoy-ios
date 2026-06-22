@@ -86,7 +86,7 @@ struct ProfileView: View {
                     content
                 }
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.zjGroupedBackground)
             .scrollOffset(space: "profileScroll") { y in
                 let collapsed = y > 120
                 if collapsed != headerCollapsed { headerCollapsed = collapsed }
@@ -150,7 +150,7 @@ struct ProfileView: View {
     private var telegramHeader: some View {
         VStack(spacing: 10) {
             ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 96, corner: 48)
-                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 3))
+                .overlay(Circle().stroke(Color.zjBackground, lineWidth: 3))
                 .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
                 .scrollAvatarEffect()
 
@@ -253,7 +253,7 @@ struct ProfileView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
@@ -271,7 +271,7 @@ struct ProfileView: View {
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.footnote)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(isPremium ? profileGold : .clear, lineWidth: 1))
@@ -390,7 +390,7 @@ struct ProfileView: View {
                 }
             }
             .padding(10)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .padding(14)
@@ -433,7 +433,7 @@ struct ProfileSection<Content: View>: View {
             .buttonStyle(.plain)
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .padding(.horizontal, 16)
@@ -454,7 +454,7 @@ private struct ProfileSkeleton: View {
                     .fill(profileSkeletonFill)
                     .frame(width: 96, height: 96)
                     .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .stroke(Color(.systemBackground), lineWidth: 4))
+                        .stroke(Color.zjBackground, lineWidth: 4))
                     .padding(.leading, 20)
                     .offset(y: 36)
             }
@@ -477,7 +477,7 @@ private struct ProfileSkeleton: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground),
+                    .background(Color.zjGroupedElevated,
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
             }
@@ -490,7 +490,7 @@ private struct ProfileSkeleton: View {
                         ForEach(0..<3, id: \.self) { _ in SkeletonRow(avatar: true, lines: 2) }
                     }
                     .padding(.horizontal, 16)
-                    .background(Color(.secondarySystemGroupedBackground),
+                    .background(Color.zjGroupedElevated,
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .padding(.horizontal, 16).padding(.top, 22)

@@ -161,7 +161,7 @@ struct MessageBubble: View {
                                     Color(red: 0.94, green: 0.32, blue: 0.31)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
         } else {
-            Color(.secondarySystemBackground)
+            Color.zjElevated
         }
     }
 

@@ -56,7 +56,7 @@ struct ShopView: View {
             chips
             content
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationTitle(t("shop.title", "Магазин"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -84,7 +84,7 @@ struct ShopView: View {
                             .font(.subheadline.weight(.bold))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
-                            .background(active ? Color.mktCoral : Color(.secondarySystemBackground),
+                            .background(active ? Color.mktCoral : Color.zjElevated,
                                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .foregroundStyle(active ? .white : .primary)
                     }
@@ -167,7 +167,7 @@ struct ProductGridCard: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(.secondarySystemGroupedBackground))
+        .background(Color.zjGroupedElevated)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -194,7 +194,7 @@ struct ProductGridSkeleton: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(.secondarySystemGroupedBackground))
+        .background(Color.zjGroupedElevated)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

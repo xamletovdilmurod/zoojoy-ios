@@ -54,7 +54,7 @@ struct NewCuratorRequestView: View {
                                     .font(.system(size: 12, weight: .heavy))
                                     .foregroundStyle(model.reason == r ? .white : .primary)
                                     .padding(.horizontal, 13).padding(.vertical, 9)
-                                    .background(model.reason == r ? volCoral : Color(.secondarySystemGroupedBackground), in: Capsule())
+                                    .background(model.reason == r ? volCoral : Color.zjGroupedElevated, in: Capsule())
                                     .overlay(Capsule().stroke(model.reason == r ? volCoral : Color.primary.opacity(0.1), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
@@ -68,7 +68,7 @@ struct NewCuratorRequestView: View {
                               text: $model.description, axis: .vertical)
                         .lineLimit(6...12)
                         .padding(14)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
                     Text("\(model.charCount) / 4000")
                         .font(.caption2).foregroundStyle(.secondary)
@@ -180,7 +180,7 @@ struct NewCuratorRequestView: View {
             }
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? volCoral.opacity(0.3) : Color.primary.opacity(0.06), lineWidth: 1))
     }
 }

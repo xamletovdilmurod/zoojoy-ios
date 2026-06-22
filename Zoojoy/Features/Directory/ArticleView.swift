@@ -183,7 +183,7 @@ struct ArticleView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
         }
         .buttonStyle(.plain)

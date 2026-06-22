@@ -149,7 +149,7 @@ struct ChannelImagePickerRow: View {
 
     private var placeholder: some View {
         ZStack {
-            Color(.secondarySystemBackground)
+            Color.zjElevated
             Image(systemName: systemImage).foregroundStyle(.secondary)
         }
     }

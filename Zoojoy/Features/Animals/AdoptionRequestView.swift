@@ -156,7 +156,7 @@ struct AdoptionRequestView: View {
             Spacer()
         }
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @ViewBuilder
@@ -183,7 +183,7 @@ struct AdoptionRequestView: View {
         }
         .frame(maxWidth: .infinity)
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @ViewBuilder
@@ -203,7 +203,7 @@ struct AdoptionRequestView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @ViewBuilder
@@ -224,7 +224,7 @@ struct AdoptionRequestView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @ViewBuilder
@@ -261,7 +261,7 @@ struct AdoptionRequestView: View {
                         Image(systemName: "chevron.right").foregroundStyle(.secondary)
                     }
                     .padding()
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                    .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
                 }
                 if isAdopter && ar.inCoolingOff {
                     Button(t("adoption.request.revoke24h", "Отозвать соглашение (окно 24 ч)"), role: .destructive) { showRevoke = true }

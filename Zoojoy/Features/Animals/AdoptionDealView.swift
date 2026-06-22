@@ -163,7 +163,7 @@ struct AdoptionDealView: View {
                 if d.reports.isEmpty {
                     Text(t("adoption.deal.noReports", "Пока нет отчётов")).font(.subheadline).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding()
-                        .background(Color(.secondarySystemBackground),
+                        .background(Color.zjElevated,
                                     in: RoundedRectangle(cornerRadius: 16))
                 } else {
                     ForEach(d.reports) { report in ReportRow(report: report) }
@@ -219,7 +219,7 @@ struct AdoptionDealView: View {
             Spacer()
         }
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
     }
 
     @ViewBuilder
@@ -290,7 +290,7 @@ struct AdoptionDealView: View {
         }
         .padding()
         .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
     }
 
     @MainActor
@@ -319,7 +319,7 @@ private struct ReportRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Color(.secondarySystemBackground)
+                Color.zjElevated
                 Image(systemName: "play.circle").font(.title).foregroundStyle(.pink)
             }
             .frame(width: 72, height: 72)
@@ -339,7 +339,7 @@ private struct ReportRow: View {
             Spacer()
         }
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
     }
 
     @ViewBuilder
@@ -403,7 +403,7 @@ private struct ConcernRow: View {
             Spacer()
         }
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.3)))
     }
 }

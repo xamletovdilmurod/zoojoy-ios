@@ -16,7 +16,7 @@ struct AdmAvatar: View {
 
     var body: some View {
         ZStack {
-            Color(.secondarySystemBackground)
+            Color.zjElevated
             if let url {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
@@ -72,7 +72,7 @@ struct AdmChips<Value: Hashable>: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background(
-                                active ? color(value) : Color(.secondarySystemBackground),
+                                active ? color(value) : Color.zjElevated,
                                 in: Capsule()
                             )
                             .foregroundStyle(active ? .white : .secondary)

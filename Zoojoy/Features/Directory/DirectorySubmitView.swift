@@ -154,7 +154,7 @@ struct DirectorySubmitView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(active ? Color.white : Color.primary)
                                 .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(active ? Color.dirCoral : Color(.tertiarySystemBackground),
+                                .background(active ? Color.dirCoral : Color.zjTertiary,
                                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(active ? Color.dirCoral : Color.primary.opacity(0.12), lineWidth: 1))

@@ -226,7 +226,7 @@ struct WelcomeIntentView: View {
                                 .font(.system(size: 14)).foregroundStyle(.secondary)
                         }
                         .padding(18)
-                        .background(Color(.secondarySystemBackground))
+                        .background(Color.zjElevated)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
                     .buttonStyle(.plain)

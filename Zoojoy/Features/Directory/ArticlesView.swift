@@ -96,7 +96,7 @@ struct ArticlesView: View {
                 .font(.system(size: 12.5, weight: .heavy))
                 .foregroundStyle(active ? Color.white : Color.primary)
                 .padding(.horizontal, 14).frame(height: 34)
-                .background(active ? Color.dirCoral : Color(.secondarySystemGroupedBackground), in: Capsule())
+                .background(active ? Color.dirCoral : Color.zjGroupedElevated, in: Capsule())
                 .overlay(Capsule().stroke(active ? Color.dirCoral : Color.primary.opacity(0.1), lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -157,7 +157,7 @@ private var articleCardSkeleton: some View {
         }
         .padding(14)
     }
-    .background(Color(.secondarySystemGroupedBackground))
+    .background(Color.zjGroupedElevated)
     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.1), lineWidth: 1))
 }
@@ -191,7 +191,7 @@ struct ArticleCardCell: View {
             }
             .padding(14)
         }
-        .background(Color(.secondarySystemGroupedBackground))
+        .background(Color.zjGroupedElevated)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.1), lineWidth: 1))
     }

@@ -125,7 +125,7 @@ struct MissionApplicationsView: View {
             SkeletonBar(width: 120, height: 11)
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
@@ -173,7 +173,7 @@ struct MissionApplicationsView: View {
             }
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .stroke(accepted ? Color(red: 0.06, green: 0.73, blue: 0.51) : volCoral.opacity(0.18),
                     lineWidth: accepted ? 1.5 : 1))

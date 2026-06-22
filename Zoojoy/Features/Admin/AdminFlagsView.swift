@@ -147,7 +147,7 @@ private struct FlagCard: View {
                     .lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 8))
             }
 
             if !flag.reviewed {

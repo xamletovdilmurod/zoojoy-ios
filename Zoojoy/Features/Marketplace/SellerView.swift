@@ -114,7 +114,7 @@ struct SellerView: View {
                 }
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
     }
 
     private var skeleton: some View {
@@ -139,7 +139,7 @@ struct SellerView: View {
                 .padding(.top, 24)
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .shimmering()
         .disabled(true)
     }
@@ -166,7 +166,7 @@ struct SellerView: View {
             MktStoreLogo(url: seller.logoURL, initial: seller.initial, size: 80, corner: 18)
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color(.systemBackground), lineWidth: 4)
+                        .strokeBorder(Color.zjBackground, lineWidth: 4)
                 )
                 .padding(.leading, 20)
                 .offset(y: 40)
@@ -198,7 +198,7 @@ struct SellerView: View {
                 .font(.caption.weight(.bold))
                 .foregroundStyle(color)
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Color(.secondarySystemBackground),
+                .background(Color.zjElevated,
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)

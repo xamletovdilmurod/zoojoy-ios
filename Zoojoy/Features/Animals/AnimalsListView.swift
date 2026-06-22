@@ -63,7 +63,7 @@ struct AnimalRow: View {
                 image.resizable().scaledToFill()
             } placeholder: {
                 ZStack {
-                    Color(.secondarySystemBackground)
+                    Color.zjElevated
                     Image(systemName: animal.species == .cat ? "cat.fill" : "dog.fill")
                         .foregroundStyle(.secondary)
                 }

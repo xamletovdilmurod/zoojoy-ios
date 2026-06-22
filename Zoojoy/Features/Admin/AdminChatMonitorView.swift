@@ -157,7 +157,7 @@ private struct LastMessagePreview: View {
             Spacer(minLength: 0)
         }
         .padding(8)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 10))
     }
 
     @MainActor private var previewText: String {

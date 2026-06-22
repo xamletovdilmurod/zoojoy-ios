@@ -39,7 +39,7 @@ struct MktProductThumb: View {
             image.resizable().scaledToFill()
         } placeholder: {
             ZStack {
-                Color(.secondarySystemBackground)
+                Color.zjElevated
                 Image(systemName: "shippingbox.fill")
                     .font(.title2)
                     .foregroundStyle(.tertiary)
@@ -98,7 +98,7 @@ struct MktStatusBadge: View {
         case "out":       return Color(red: 0xFE / 255, green: 0xF3 / 255, blue: 0xC7 / 255)
         case "hidden":    return Color(red: 0xFE / 255, green: 0xE2 / 255, blue: 0xE2 / 255)
         case "moderated": return Color(red: 0xE0 / 255, green: 0xE7 / 255, blue: 0xFF / 255)
-        default:          return Color(.secondarySystemBackground)
+        default:          return Color.zjElevated
         }
     }
     private var fg: Color {

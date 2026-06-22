@@ -67,7 +67,7 @@ struct ChannelComposer: View {
                     .disabled(recorder.isRecording)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
                 if sending {
                     ProgressView().frame(width: 36, height: 36)
@@ -169,7 +169,7 @@ struct ChannelComposer: View {
             }
         }
         .padding(8)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func attachmentIcon(_ field: String) -> String {
@@ -193,7 +193,7 @@ struct ChannelComposer: View {
             }
         }
         .padding(8)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func loadAttachment(_ item: PhotosPickerItem?) async {

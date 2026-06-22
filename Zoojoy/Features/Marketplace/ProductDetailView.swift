@@ -138,7 +138,7 @@ struct ProductDetailView: View {
                 .padding(20)
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationDestination(item: Binding(
             get: { model.openedConversationId },
             set: { model.openedConversationId = $0 }
@@ -153,7 +153,7 @@ struct ProductDetailView: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Color(.secondarySystemBackground),
+            .background(Color.zjElevated,
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
@@ -180,7 +180,7 @@ struct ProductDetailView: View {
                 .padding(20)
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .shimmering()
         .disabled(true)
     }
@@ -203,7 +203,7 @@ struct ProductDetailView: View {
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
             .padding(12)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)

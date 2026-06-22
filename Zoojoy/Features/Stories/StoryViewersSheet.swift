@@ -130,7 +130,7 @@ struct StoryViewersSheet: View {
         HStack(spacing: -10) {
             ForEach(Array(urls.prefix(6).enumerated()), id: \.offset) { _, raw in
                 StoryAvatar(url: URL(string: raw), initial: "?", size: 26)
-                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+                    .overlay(Circle().stroke(Color.zjBackground, lineWidth: 1.5))
             }
         }
     }

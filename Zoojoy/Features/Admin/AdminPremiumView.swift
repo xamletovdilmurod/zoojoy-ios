@@ -113,7 +113,7 @@ private struct PremiumCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 12))
             }
 
             if !request.decisionNote.isEmpty {

@@ -104,7 +104,7 @@ struct NewMissionView: View {
                                     .foregroundStyle(model.urgency == u ? .white : .primary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
-                                    .background(model.urgency == u ? u.tint : Color(.secondarySystemGroupedBackground),
+                                    .background(model.urgency == u ? u.tint : Color.zjGroupedElevated,
                                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .stroke(model.urgency == u ? u.tint : Color.primary.opacity(0.08), lineWidth: 1))

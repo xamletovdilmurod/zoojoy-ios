@@ -467,7 +467,7 @@ struct ConversationView: View {
                 set: { if !$0 { model.actionError = nil } })) {
                 Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.actionError ?? "") }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.zjGroupedBackground)
             .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searchOpen { searchBar } }
             .overlay(alignment: .bottomTrailing) { scrollToBottomButton(proxy) }
@@ -888,6 +888,7 @@ struct ConversationView: View {
                         .foregroundStyle(.primary)
                         .frame(width: 46, height: 46)
                         .liquidGlass(Circle())
+                        .contentShape(Circle())
                         .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
                     if let unread = model.conversation?.unreadCount, unread > 0 {
                         Text("\(unread)")
@@ -957,7 +958,7 @@ struct ConversationView: View {
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(model.requestBusy)

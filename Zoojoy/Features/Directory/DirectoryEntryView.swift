@@ -101,7 +101,7 @@ struct DirectoryEntryView: View {
                     SkeletonBar(width: 180, height: 13)
                 }
                 .padding(18)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .padding(.horizontal, 16)
                 .padding(.top, -36)
 
@@ -118,7 +118,7 @@ struct DirectoryEntryView: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 14).padding(.vertical, 12)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                 }
                 .padding(.horizontal, 16).padding(.top, 20)
@@ -200,7 +200,7 @@ struct DirectoryEntryView: View {
             }
         }
         .padding(18)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
         .shadow(color: .black.opacity(0.06), radius: 18, y: 8)
     }
@@ -253,7 +253,7 @@ struct DirectoryEntryView: View {
                 Image(systemName: "phone.arrow.up.right").font(.system(size: 15)).foregroundStyle(Color.dirWarm)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
         }
         .buttonStyle(.plain)
@@ -267,7 +267,7 @@ struct DirectoryEntryView: View {
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
         }
         .padding(.horizontal, 16).padding(.top, 20)

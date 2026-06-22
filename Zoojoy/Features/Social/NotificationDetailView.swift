@@ -105,7 +105,7 @@ struct NotificationDetailView: View {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
-                        Color(.secondarySystemBackground)
+                        Color.zjElevated
                     }
                     .frame(maxWidth: .infinity)
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)

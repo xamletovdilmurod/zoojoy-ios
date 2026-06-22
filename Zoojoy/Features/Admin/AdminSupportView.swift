@@ -283,7 +283,7 @@ private struct AdmSupportBubble: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(
-                mine ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color(.secondarySystemBackground)),
+                mine ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.zjElevated),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             if !mine { Spacer(minLength: 40) }

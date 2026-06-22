@@ -62,7 +62,7 @@ struct PawsView: View {
                 .padding()
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationTitle(t("paws.title", "Мои лапки"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
@@ -132,7 +132,7 @@ struct PawsView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 4)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
@@ -151,7 +151,7 @@ struct PawsView: View {
                     }
                 }
                 .padding(.horizontal, 4)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 if model.history.count < model.total {
                     Text("\(t("paws.shown", "Показано")) \(model.history.count) \(t("common.outOf", "из")) \(model.total)")
@@ -184,7 +184,7 @@ private struct PawsSkeleton: View {
                     }
                 }
                 .padding(16)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -193,7 +193,7 @@ private struct PawsSkeleton: View {
                     ForEach(0..<3, id: \.self) { _ in SkeletonRow(avatar: true, lines: 2) }
                 }
                 .padding(.horizontal, 12)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }

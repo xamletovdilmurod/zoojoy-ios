@@ -89,7 +89,7 @@ struct DirectoryCategoryView: View {
                 }
             }
             .padding(.horizontal, 12).frame(height: 40)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
 
             TextField(t("directory.cityOptional", "Город (необязательно)"), text: $model.city)
@@ -97,7 +97,7 @@ struct DirectoryCategoryView: View {
                 .autocorrectionDisabled()
                 .onChange(of: model.city) { _, _ in model.reloadDebounced() }
                 .padding(.horizontal, 12).frame(height: 40)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -186,7 +186,7 @@ struct DirectoryCardRow: View {
             Image(systemName: "chevron.right").font(.system(size: 14)).foregroundStyle(Color.dirWarm)
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
     }
 }

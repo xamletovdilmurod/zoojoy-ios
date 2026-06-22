@@ -148,7 +148,7 @@ struct ShelterView: View {
                 .frame(height: 160)
                 .frame(maxWidth: .infinity)
                 .clipped()
-                .background(Color(.secondarySystemBackground))
+                .background(Color.zjElevated)
 
             HStack(alignment: .top, spacing: 12) {
                 ShelterAvatar(url: shelter.logoURL, name: shelter.name, size: 64)

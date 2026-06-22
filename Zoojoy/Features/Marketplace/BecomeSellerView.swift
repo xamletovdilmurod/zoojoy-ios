@@ -267,7 +267,7 @@ struct BecomeSellerView: View {
             .padding(20)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationTitle(heroTitle)
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -357,7 +357,7 @@ struct BecomeSellerView: View {
                     Spacer()
                 }
                 .padding(12)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             primaryButton(t("become.next", "Дальше →")) { model.step = 2 }
@@ -411,7 +411,7 @@ struct BecomeSellerView: View {
             labeled(reasonLabel) {
                 TextEditor(text: $model.reason)
                     .frame(minHeight: 110).padding(4)
-                    .background(Color(.secondarySystemBackground),
+                    .background(Color.zjElevated,
                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
@@ -427,7 +427,7 @@ struct BecomeSellerView: View {
                     Spacer()
                 }
                 .padding(12)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -473,12 +473,12 @@ struct BecomeSellerView: View {
                 if model.volunteeredBefore {
                     TextEditor(text: $model.previousExp)
                         .frame(minHeight: 80).padding(4)
-                        .background(Color(.tertiarySystemBackground),
+                        .background(Color.zjTertiary,
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             }
             .padding(12)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             labeled(t("become.resume.label", "Резюме (PDF / DOC / DOCX, ≤5 МБ) *")) {
@@ -540,7 +540,7 @@ struct BecomeSellerView: View {
                             set: { model.quizSingle[q.key] = $0 }
                         ))
                         .frame(minHeight: 70).padding(4)
-                        .background(Color(.tertiarySystemBackground),
+                        .background(Color.zjTertiary,
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
@@ -577,7 +577,7 @@ struct BecomeSellerView: View {
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .foregroundStyle(active ? .white : .primary)
-                        .background(active ? Color.green : Color(.secondarySystemBackground),
+                        .background(active ? Color.green : Color.zjElevated,
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)

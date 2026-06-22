@@ -203,7 +203,7 @@ struct RegisterView: View {
                             .font(.system(size: 20, weight: .black))
                             .frame(width: 72)
                             .padding(.vertical, 10)
-                            .background(Color(.tertiarySystemBackground))
+                            .background(Color.zjTertiary)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(AuthPalette.coral.opacity(0.3), lineWidth: 2))
@@ -219,7 +219,7 @@ struct RegisterView: View {
                     }
                 }
                 .padding(16)
-                .background(Color(.secondarySystemBackground))
+                .background(Color.zjElevated)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(AuthPalette.coral.opacity(0.2), lineWidth: 2))
@@ -242,7 +242,7 @@ struct RegisterView: View {
                     .shimmering()
                 }
                 .padding(16)
-                .background(Color(.secondarySystemBackground))
+                .background(Color.zjElevated)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(AuthPalette.coral.opacity(0.2), lineWidth: 2))
@@ -272,7 +272,7 @@ struct RegisterView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground))
+            .background(Color.zjElevated)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(AuthPalette.coral.opacity(0.18), lineWidth: 1))

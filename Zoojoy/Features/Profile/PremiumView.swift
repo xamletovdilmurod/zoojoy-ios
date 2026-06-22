@@ -89,7 +89,7 @@ struct PremiumView: View {
                 .padding()
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationTitle(t("premium.navTitle", "Premium-доступ"))
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
@@ -163,7 +163,7 @@ struct PremiumView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
@@ -175,7 +175,7 @@ struct PremiumView: View {
             TextEditor(text: $model.reason)
                 .frame(minHeight: 140)
                 .padding(8)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             Text("\(model.reason.count) / 2000")
                 .font(.caption2).foregroundStyle(.secondary)
@@ -220,7 +220,7 @@ private struct PremiumSkeleton: View {
                     ForEach(0..<4, id: \.self) { _ in SkeletonRow(avatar: true, lines: 2) }
                 }
                 .padding(.horizontal, 12)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 

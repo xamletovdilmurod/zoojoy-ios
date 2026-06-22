@@ -249,7 +249,7 @@ struct ShelterAnimalEditView: View {
                             }
                             .frame(width: 80, height: 80)
                             .foregroundStyle(.tint)
-                            .background(Color(.secondarySystemBackground),
+                            .background(Color.zjElevated,
                                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }

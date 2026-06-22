@@ -94,7 +94,7 @@ struct ShelterMessagesView: View {
                             Text("\(filterLabel(f)) · \(model.count(f))")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(model.filter == f ? Color.accentColor : Color(.secondarySystemBackground),
+                                .background(model.filter == f ? Color.accentColor : Color.zjElevated,
                                             in: Capsule())
                                 .foregroundStyle(model.filter == f ? .white : .primary)
                         }

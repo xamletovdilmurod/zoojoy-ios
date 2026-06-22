@@ -179,7 +179,7 @@ private struct AdmStatChip: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 

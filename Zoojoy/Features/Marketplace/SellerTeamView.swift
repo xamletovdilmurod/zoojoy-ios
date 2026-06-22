@@ -176,7 +176,7 @@ struct SellerTeamView: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .refreshable { await model.load() }
     }
 
@@ -210,7 +210,7 @@ struct SellerTeamView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -268,7 +268,7 @@ struct SellerTeamView: View {
             }
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)

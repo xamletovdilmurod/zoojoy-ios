@@ -281,7 +281,7 @@ struct MissionCard: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(hot ? Color(red: 1.0, green: 0.72, blue: 0.60) : Color.primary.opacity(0.05), lineWidth: 1)

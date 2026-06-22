@@ -296,7 +296,7 @@ struct MissionView: View {
             Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
@@ -375,7 +375,7 @@ struct MissionView: View {
                     .foregroundStyle(volCoral)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.3), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
@@ -417,7 +417,7 @@ struct MissionView: View {
                     Button(t("volunteer.withdraw", "Отозвать")) { Task { await model.withdraw() } }
                         .font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
                         .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .disabled(model.busy)
                 }
             } else {
@@ -454,7 +454,7 @@ struct MissionView: View {
                 TextField(t("volunteer.applySheetGreetPlaceholder", "Здравствуйте! Готов(а) помочь…"), text: $applyMsg, axis: .vertical)
                     .lineLimit(4...8)
                     .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Button {
                     Task {
                         await model.apply(message: applyMsg)

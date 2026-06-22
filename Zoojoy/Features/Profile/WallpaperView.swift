@@ -98,7 +98,7 @@ struct WallpaperView: View {
             }
             .padding()
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationTitle(t("chatDetail.chatWallpaper", "Обои чата"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -149,7 +149,7 @@ struct WallpaperView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .background(Color(.secondarySystemGroupedBackground))
+            .background(Color.zjGroupedElevated)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -181,7 +181,7 @@ struct WallpaperView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
@@ -207,7 +207,7 @@ struct WallpaperView: View {
             Label(t("wallpaper.clearGlobal", "Снять общие обои"), systemImage: "trash")
                 .frame(maxWidth: .infinity).padding(.vertical, 14)
                 .foregroundStyle(profileCoral)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }

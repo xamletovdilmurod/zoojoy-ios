@@ -140,6 +140,7 @@ struct AnimalDetailView: View {
         }
         .navigationTitle(model.detail?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .tabBar)
         .task { if model.detail == nil { await model.load() } }
         .navigationDestination(item: $openConversationId) { id in
             ConversationView(conversationId: id)
@@ -298,7 +299,7 @@ struct AnimalDetailView: View {
             Spacer()
         }
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
     }
 
     @ViewBuilder
@@ -332,7 +333,7 @@ struct AnimalDetailView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity).padding()
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
             } else if currentUserId != nil, currentUserId != d.owner.id {
                 Button {
                     Task { if let id = await model.startConversation() { openConversationId = id } }
@@ -407,7 +408,7 @@ private struct GalleryView: View {
         ZStack {
             if urls.isEmpty {
                 ZStack {
-                    Color(.secondarySystemBackground)
+                    Color.zjElevated
                     Text("🐾").font(.system(size: 72))
                 }
                 .frame(height: 320)
@@ -539,6 +540,6 @@ private struct ActionRow: View {
         .foregroundStyle(tint)
         .padding()
         .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 14))
     }
 }

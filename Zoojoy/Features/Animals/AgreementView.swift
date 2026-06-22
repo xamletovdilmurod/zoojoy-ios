@@ -187,7 +187,7 @@ struct AgreementView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @MainActor

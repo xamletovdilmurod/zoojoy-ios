@@ -147,7 +147,7 @@ struct AdminStickersView: View {
                     Image(systemName: "plus")
                         .font(.title3)
                         .frame(width: 56, height: 56)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+                        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 ForEach(model.packs) { pack in
@@ -165,7 +165,7 @@ struct AdminStickersView: View {
         let active = model.activeSlug == pack.slug
         return ZStack {
             RoundedRectangle(cornerRadius: 14)
-                .fill(active ? Color.accentColor.opacity(0.18) : Color(.secondarySystemBackground))
+                .fill(active ? Color.accentColor.opacity(0.18) : Color.zjElevated)
             if let url = pack.coverURL {
                 AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: {
                     Text(pack.coverEmoji ?? "✨").font(.title2)

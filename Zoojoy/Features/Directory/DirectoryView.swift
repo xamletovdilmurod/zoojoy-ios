@@ -88,7 +88,7 @@ struct DirectoryView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: 120, alignment: .top)
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.dirCoral.opacity(0.12), lineWidth: 1))
     }
 
@@ -109,7 +109,7 @@ struct DirectoryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(minHeight: 120, alignment: .top)
                         .padding(12)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                 }
             }

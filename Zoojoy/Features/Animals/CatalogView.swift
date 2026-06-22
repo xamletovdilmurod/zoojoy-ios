@@ -147,7 +147,7 @@ struct CatalogView: View {
                             .font(.caption.bold())
                             .padding(.horizontal, 14).padding(.vertical, 8)
                             .background(selected ? AnyShapeStyle(.tint)
-                                        : AnyShapeStyle(Color(.secondarySystemBackground)),
+                                        : AnyShapeStyle(Color.zjElevated),
                                         in: Capsule())
                             .foregroundStyle(selected ? .white : .primary)
                     }

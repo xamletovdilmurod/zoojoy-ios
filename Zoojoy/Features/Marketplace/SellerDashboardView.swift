@@ -128,7 +128,7 @@ struct SellerDashboardView: View {
             }
             .padding(.bottom, 24)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .refreshable { await model.load() }
     }
 
@@ -156,7 +156,7 @@ struct SellerDashboardView: View {
             }
             .padding(.bottom, 24)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .shimmering()
         .disabled(true)
     }
@@ -178,7 +178,7 @@ struct SellerDashboardView: View {
                 MktStoreLogo(url: seller.logoURL, initial: seller.initial, size: 64, corner: 16)
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Color(.systemBackground), lineWidth: 4)
+                            .strokeBorder(Color.zjBackground, lineWidth: 4)
                     )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(seller.storeName).font(.headline).lineLimit(1)
@@ -187,7 +187,7 @@ struct SellerDashboardView: View {
                 Spacer()
             }
             .padding(12)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -261,7 +261,7 @@ struct SellerDashboardView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -278,7 +278,7 @@ struct SellerDashboardView: View {
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity).padding(24)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         } else {
             VStack(spacing: 8) {
@@ -304,7 +304,7 @@ struct SellerDashboardView: View {
                             }
                         }
                         .padding(10)
-                        .background(Color(.secondarySystemGroupedBackground),
+                        .background(Color.zjGroupedElevated,
                                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -336,7 +336,7 @@ private struct StatTile: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -363,7 +363,7 @@ private struct ActionCard: View {
         }
         .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -388,7 +388,7 @@ struct MktBarChart: View {
                     GeometryReader { geo in
                         let fraction = CGFloat(item.value) / CGFloat(maxValue)
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color(.tertiarySystemBackground))
+                            Capsule().fill(Color.zjTertiary)
                             Capsule().fill(Color.mktCoral)
                                 .frame(width: max(4, geo.size.width * fraction))
                         }

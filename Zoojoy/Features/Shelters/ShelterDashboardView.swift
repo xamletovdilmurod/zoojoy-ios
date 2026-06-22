@@ -231,7 +231,7 @@ struct ShelterDashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

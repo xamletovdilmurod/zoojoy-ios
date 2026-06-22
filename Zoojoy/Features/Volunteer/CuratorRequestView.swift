@@ -210,7 +210,7 @@ struct CuratorRequestView: View {
                             Text(t("volunteer.markResolved", "Отметить как решено")).font(.system(size: 15, weight: .heavy))
                                 .foregroundStyle(Color(red: 0.06, green: 0.73, blue: 0.51))
                                 .frame(maxWidth: .infinity).padding(.vertical, 15)
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .stroke(Color(red: 0.06, green: 0.73, blue: 0.51).opacity(0.3), lineWidth: 1))
                         }
@@ -249,7 +249,7 @@ struct CuratorRequestView: View {
             }
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
@@ -281,7 +281,7 @@ struct CuratorRequestView: View {
             }
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
@@ -297,7 +297,7 @@ struct CuratorRequestView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(volCoral.opacity(0.12), lineWidth: 1))
     }
 
@@ -316,7 +316,7 @@ struct CuratorRequestView: View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(stroke == Color.primary.opacity(0.0) ? volCoral.opacity(0.12) : stroke, lineWidth: 1))
     }
@@ -345,7 +345,7 @@ private struct CuratorRequestSkeleton: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     SkeletonBar(width: 86, height: 11)
                     VStack(alignment: .leading, spacing: 8) {
@@ -355,7 +355,7 @@ private struct CuratorRequestSkeleton: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     SkeletonBar(width: 56, height: 11)
                     HStack(spacing: 12) {
@@ -367,7 +367,7 @@ private struct CuratorRequestSkeleton: View {
                         Spacer(minLength: 0)
                     }
                     .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .padding(16)
                 .shimmering()
@@ -395,7 +395,7 @@ private struct ResolveSheet: View {
                           text: $note, axis: .vertical)
                     .lineLimit(5...10)
                     .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Button { onSubmit(note.trimmingCharacters(in: .whitespaces)) } label: {
                     Group {
                         if busy { ProgressView().tint(.white) }

@@ -132,7 +132,7 @@ struct HomeFeedView: View {
                         .padding(.top, 2)
                         .padding(.bottom, 8)
                         .background(alignment: .bottom) {
-                            Color(.systemBackground)
+                            Color.zjBackground
                                 .overlay(alignment: .bottom) {
                                     Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 0.5)
                                 }
@@ -344,7 +344,7 @@ private struct HomeHeader: View {
                                 .padding(.horizontal, 5)
                                 .frame(minWidth: 18, minHeight: 18)
                                 .background(Color.red, in: Capsule())
-                                .overlay(Capsule().stroke(Color(.systemBackground), lineWidth: 1.5))
+                                .overlay(Capsule().stroke(Color.zjBackground, lineWidth: 1.5))
                                 .offset(x: 5, y: -5)
                         }
                     }

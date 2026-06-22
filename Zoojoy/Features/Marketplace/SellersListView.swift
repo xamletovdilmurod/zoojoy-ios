@@ -29,7 +29,7 @@ struct SellersListView: View {
 
     var body: some View {
         content
-            .background(Color(.systemGroupedBackground))
+            .background(Color.zjGroupedBackground)
             .navigationTitle(t("marketplace.sellers.title", "Продавцы"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -106,7 +106,7 @@ struct SellerRow: View {
             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)

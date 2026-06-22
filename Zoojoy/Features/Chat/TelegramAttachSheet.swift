@@ -43,10 +43,10 @@ struct TelegramAttachSheet: View {
                 captionBar
             }
         }
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .background(Color.zjBackground.ignoresSafeArea())
         .presentationDetents([.fraction(0.62), .large])
         .presentationDragIndicator(.hidden)
-        .presentationBackground(Color(.systemBackground))
+        .presentationBackground(Color.zjBackground)
         .task { library.load(filter: filter) }
     }
 
@@ -58,7 +58,7 @@ struct TelegramAttachSheet: View {
                 .textFieldStyle(.plain)
                 .lineLimit(1...4)
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Color(.secondarySystemBackground),
+                .background(Color.zjElevated,
                             in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             Button {
                 let chosen = selectedIDs.compactMap { id in
@@ -84,7 +84,7 @@ struct TelegramAttachSheet: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color(.systemBackground))
+        .background(Color.zjBackground)
         .overlay(alignment: .top) { Divider().opacity(0.5) }
     }
 
@@ -168,7 +168,7 @@ struct TelegramAttachSheet: View {
             onSelect(.camera)
         } label: {
             ZStack {
-                Color(.secondarySystemBackground)
+                Color.zjElevated
                 VStack(spacing: 6) {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 26, weight: .semibold))
@@ -226,7 +226,7 @@ struct TelegramAttachSheet: View {
             .padding(.horizontal, 22)
             .padding(.vertical, 12)
         }
-        .background(Color(.systemBackground))
+        .background(Color.zjBackground)
         .overlay(alignment: .top) { Divider().opacity(0.5) }
     }
 

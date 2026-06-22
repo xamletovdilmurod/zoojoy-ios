@@ -65,7 +65,7 @@ struct SavedView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 32)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationTitle(t("tabs.saved", "Избранное"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
@@ -114,7 +114,7 @@ struct SavedView: View {
                     }
                     .foregroundStyle(active ? .white : .primary)
                     .padding(.horizontal, 13).padding(.vertical, 8)
-                    .background(active ? profileCoral : Color(.secondarySystemGroupedBackground), in: Capsule())
+                    .background(active ? profileCoral : Color.zjGroupedElevated, in: Capsule())
                     .onTapGesture {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { model.species = f }
                     }
@@ -166,7 +166,7 @@ struct SavedView: View {
                     SkeletonBar(width: 60, height: 9)
                 }
                 .padding(8)
-                .background(Color(.secondarySystemGroupedBackground),
+                .background(Color.zjGroupedElevated,
                             in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
@@ -236,7 +236,7 @@ private struct SavedTile: View {
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
         .padding(8)
-        .background(Color(.secondarySystemGroupedBackground),
+        .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }

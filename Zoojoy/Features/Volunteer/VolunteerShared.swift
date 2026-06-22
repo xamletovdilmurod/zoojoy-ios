@@ -160,7 +160,7 @@ struct VolField: View {
             .textInputAutocapitalization(autocapitalization)
             .autocorrectionDisabled(disableAutocorrection)
             .padding(13)
-            .background(Color(.secondarySystemGroupedBackground),
+            .background(Color.zjGroupedElevated,
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -189,7 +189,7 @@ struct VolChip: View {
             .foregroundStyle(active ? .white : tint)
             .padding(.horizontal, 13)
             .padding(.vertical, 9)
-            .background(active ? tint : Color(.secondarySystemGroupedBackground), in: Capsule())
+            .background(active ? tint : Color.zjGroupedElevated, in: Capsule())
             .overlay(Capsule().stroke(active ? tint : Color.primary.opacity(0.08), lineWidth: 1))
         }
         .buttonStyle(.plain)

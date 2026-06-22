@@ -156,7 +156,7 @@ struct ProductEditView: View {
                                 .font(.subheadline.weight(.bold))
                                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                                 .foregroundStyle(model.inStock ? Color.mktCoral : .secondary)
-                                .background(model.inStock ? Color.mktCoral.opacity(0.12) : Color(.secondarySystemBackground),
+                                .background(model.inStock ? Color.mktCoral.opacity(0.12) : Color.zjElevated,
                                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -172,7 +172,7 @@ struct ProductEditView: View {
                     TextEditor(text: $model.description)
                         .frame(minHeight: 110)
                         .padding(4)
-                        .background(Color(.secondarySystemBackground),
+                        .background(Color.zjElevated,
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
@@ -234,7 +234,7 @@ struct ProductEditView: View {
             .padding(20)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color(.systemGroupedBackground))
+        .background(Color.zjGroupedBackground)
         .navigationTitle(model.navTitle)
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -324,7 +324,7 @@ struct MktFlowChips: View {
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .foregroundStyle(active ? .white : .primary)
-                    .background(active ? Color.mktCoral : Color(.secondarySystemBackground),
+                    .background(active ? Color.mktCoral : Color.zjElevated,
                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)

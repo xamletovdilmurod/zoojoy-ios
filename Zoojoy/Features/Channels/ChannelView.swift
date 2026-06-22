@@ -396,7 +396,7 @@ struct ChannelPostCard: View {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
-                        Color(.tertiarySystemBackground)
+                        Color.zjTertiary
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 280)
@@ -432,7 +432,7 @@ struct ChannelPostCard: View {
             }
             .padding(12)
         }
-        .background(Color(.secondarySystemBackground))
+        .background(Color.zjElevated)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu {
             if canManage {
@@ -458,7 +458,7 @@ struct ChannelPostCard: View {
             .foregroundStyle(.tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Color(.tertiarySystemBackground), in: Capsule())
+            .background(Color.zjTertiary, in: Capsule())
     }
 
     private var footerDate: String {
@@ -511,7 +511,7 @@ struct ChannelPollView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(10)
-        .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.zjTertiary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     @ViewBuilder
@@ -649,7 +649,7 @@ struct ChannelPostSkeleton: View {
             }
             .padding(12)
         }
-        .background(Color(.secondarySystemBackground))
+        .background(Color.zjElevated)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
