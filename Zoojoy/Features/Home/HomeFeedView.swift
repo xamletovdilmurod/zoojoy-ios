@@ -170,11 +170,12 @@ struct HomeFeedView: View {
                 let q = (p * 100).rounded() / 100
                 if q != headerCollapse { headerCollapse = q }
             }
-            // FIXED top bar on ONE glass pane (covers the status bar). On scroll
-            // it COMPACTS to just the name + the search pill (with the location):
-            // the avatar, the greeting prefix, the bell and the scope chips fade
-            // and fold away. The search pill stays put. Driven render-side by the
-            // quantized headerCollapse so it tracks the finger smoothly.
+            // FIXED top bar on ONE glass pane (covers the status bar). The bar's
+            // OUTER height is CONSTANT — driving the safeAreaInset height off the
+            // scroll value relayouts the whole feed every frame and FREEZES the
+            // scroll. The compaction is render-side INSIDE the greeting (avatar +
+            // prefix + bell collapse, the name stays) so it never re-measures the
+            // inset. The search pill + scope chips stay put.
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     HomeGreetingLockup(user: currentUser,
@@ -183,9 +184,9 @@ struct HomeFeedView: View {
                                        reduceMotion: reduceMotion) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
-                        .frame(height: 46 - 20 * headerCollapse, alignment: .top)
+                        .frame(height: 46, alignment: .top)
                         .clipped()
-                        .padding(.bottom, 10 - 2 * headerCollapse)
+                        .padding(.bottom, 10)
 
                     HomeSearchBar(city: model.dominantCity, collapse: 0) {
                         route = .catalog
@@ -194,10 +195,7 @@ struct HomeFeedView: View {
                     .padding(.bottom, 10)
 
                     HomeScopeRail(selected: $scope)
-                        .frame(height: 44 - 44 * headerCollapse, alignment: .top)
-                        .clipped()
-                        .opacity(1 - headerCollapse)
-                        .padding(.bottom, 10 - 10 * headerCollapse)
+                        .padding(.bottom, 10)
                 }
                 .background {
                     Rectangle().fill(.ultraThinMaterial)
