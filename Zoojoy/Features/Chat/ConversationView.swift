@@ -453,6 +453,15 @@ struct ConversationView: View {
             // jump. This drives the same land/up-detection off the real scroll
             // geometry.
             .scrollBottomDistance { handleScrollDistance($0, proxy) }
+            .onUserScrollBegan {
+                // A user-initiated drag is explicit intent and must win over the
+                // initial auto-pin — otherwise the per-frame yank in
+                // handleScrollDistance / onPreferenceChange snaps the user back to
+                // the newest message every frame. The pin has already kicked the
+                // open onto the newest row by the time a finger lands, so releasing
+                // it here keeps the landing while freeing the scroll.
+                if pinning { pinning = false }
+            }
             .background(
                 GeometryReader { geo in
                     Color.clear

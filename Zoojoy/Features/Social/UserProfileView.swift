@@ -135,9 +135,11 @@ struct UserProfileView: View {
     @Namespace private var avatarNS
     @State private var showContactPrompt = false
     @State private var contactName = ""
-    /// 0 at rest, grows positive as the profile scrolls up — drives the
-    /// collapsing photo header + the nav-bar avatar/name fade-in.
-    @State private var scrollY: CGFloat = 0
+    /// True once the photo header has scrolled away — glides the compact
+    /// avatar+name into the nav-bar title. Stored as a guarded Bool (not a
+    /// live offset) so the body only recomputes when it flips, never per frame.
+    @State private var headerCollapsed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Brief "Скопировано" toast after a copy-on-tap info row.
     @State private var copiedToast = false
 
@@ -223,7 +225,10 @@ struct UserProfileView: View {
             }
             .padding(.bottom, 48)
         }
-        .scrollOffset(space: "userprofile") { scrollY = $0 }
+        .scrollOffset(space: "userprofile") { y in
+            let collapsed = y > 240
+            if collapsed != headerCollapsed { headerCollapsed = collapsed }
+        }
         .background(SocPalette.pageBG.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if copiedToast {
@@ -316,8 +321,7 @@ struct UserProfileView: View {
     /// bottom gradient, Telegram-style — stretches on pull-down and scrolls
     /// away as you scroll up (the nav bar then shows a compact avatar + name).
     private func photoHeader(_ p: PublicProfile) -> some View {
-        let pull = scrollY < 0 ? -scrollY : 0          // rubber-band pull-down
-        let height: CGFloat = 360 + pull
+        let height: CGFloat = 360
         return ZStack(alignment: .bottomLeading) {
             Group {
                 if let url = p.avatarURL {
@@ -371,7 +375,7 @@ struct UserProfileView: View {
         .frame(maxWidth: .infinity)
         .frame(height: height)
         .clipped()
-        .offset(y: -pull)                              // anchor the stretch to the top
+        .scrollHeaderStretch(reduceMotion: reduceMotion)   // rubber-band pull-down, render-side (no @State)
         .contentShape(Rectangle())
         .onTapGesture { openAvatar(p) }
         .zoomSource(id: "avatar", in: avatarNS)
@@ -381,14 +385,18 @@ struct UserProfileView: View {
     /// Compact avatar + name docked in the nav bar; fades in as the photo
     /// header scrolls away (Telegram's nav title hand-off).
     private func navTitle(_ p: PublicProfile) -> some View {
-        let frac = min(1, max(0, (scrollY - 240) / 60))
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             SocRingedAvatar(url: p.avatarURL, initials: p.initials, size: 30, ring: p.profileRing)
             Text(p.displayName.isEmpty ? p.username : p.displayName)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
         }
-        .opacity(frac)
+        .opacity(headerCollapsed ? 1 : 0)
+        .offset(y: headerCollapsed ? 0 : 8)
+        .scaleEffect(headerCollapsed ? 1 : 0.85, anchor: .center)
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: headerCollapsed)
+        .allowsHitTesting(false)
+        .accessibilityHidden(!headerCollapsed)
     }
 
     private func lastSeenText(_ p: PublicProfile) -> String {

@@ -76,6 +76,26 @@ extension View {
         }
     }
 
+    /// Telegram-style stretchy photo HEADER driven 1:1 by scroll geometry (no
+    /// @State, render-side): on pull-down the full-bleed header grows from its
+    /// top edge so the image rubber-bands, staying pinned to the top; scrolling
+    /// up it just lifts away with the content. Apply to a top-anchored header
+    /// that is the FIRST child of the scrolling content (its `.scrollView` minY
+    /// then equals the scroll offset: positive on pull-down). Reduce Motion
+    /// disables the stretch. Uses `scaleEffect` (not `.frame`) so it never
+    /// re-lays-out the body.
+    func scrollHeaderStretch(reduceMotion: Bool) -> some View {
+        visualEffect { content, proxy in
+            let minY = proxy.frame(in: .scrollView).minY
+            let pull = (!reduceMotion && minY > 0) ? minY : 0
+            let height = proxy.size.height
+            let scale = (pull > 0 && height > 0) ? (height + pull) / height : 1
+            return content
+                .scaleEffect(scale, anchor: .top)
+                .offset(y: -pull)
+        }
+    }
+
     /// Reports how far the scroll is from the BOTTOM (0 at the bottom, growing
     /// positive as the user scrolls up). iOS 18+ only — uses the reliable
     /// `onScrollGeometryChange` (the GeometryReader+coordinateSpace+preference
@@ -88,6 +108,20 @@ extension View {
                 geo.contentSize.height - geo.contentOffset.y - geo.containerSize.height
             } action: { _, newValue in
                 action(newValue)
+            }
+        } else {
+            self
+        }
+    }
+
+    /// Fires once when the user begins an interactive drag of the enclosing
+    /// ScrollView. iOS 18+ only via `onScrollPhaseChange`; a no-op on iOS 17
+    /// (where the per-frame geometry callbacks that need cancelling don't fire).
+    @ViewBuilder
+    func onUserScrollBegan(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollPhaseChange { _, newPhase in
+                if newPhase == .interacting { action() }
             }
         } else {
             self

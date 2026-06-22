@@ -4,7 +4,19 @@ import SwiftUI
 
 @MainActor
 final class HomeFeedViewModel: ObservableObject {
-    @Published var feed: [Animal] = []
+    @Published var feed: [Animal] = [] { didSet { recomputeDominantCity() } }
+    /// Cached so the search bar's location chip never runs Dictionary(grouping:)
+    /// over the whole feed on a body evaluation. Recomputed only when the feed
+    /// actually changes.
+    @Published private(set) var dominantCity: String = t("home.locationAll", "Везде")
+
+    private func recomputeDominantCity() {
+        let counts = Dictionary(grouping: feed.map(\.city).filter { !$0.isEmpty },
+                                by: { $0 }).mapValues(\.count)
+        dominantCity = counts.max { $0.value < $1.value }?.key
+            ?? t("home.locationAll", "Везде")
+    }
+
     @Published var adoptionRequests: [AdoptionRequest] = []
     @Published var unreadCount = 0
     @Published var loading = false
@@ -128,15 +140,6 @@ struct HomeFeedView: View {
     private var scopedHero: [Animal] { Array(scopedFeed.prefix(5)) }
     private var scopedFresh: [Animal] { Array(scopedFeed.prefix(8)) }
 
-    /// Most common city in the live feed seeds the search bar's location chip;
-    /// falls back to a neutral label so it never lies for non-Tashkent users.
-    private var dominantCity: String {
-        let counts = Dictionary(grouping: model.feed.map(\.city).filter { !$0.isEmpty },
-                                by: { $0 }).mapValues(\.count)
-        return counts.max { $0.value < $1.value }?.key
-            ?? t("home.locationAll", "Везде")
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -169,10 +172,10 @@ struct HomeFeedView: View {
                 if q != headerCollapse { headerCollapse = q }
             }
             // FIXED top bar on ONE glass pane (covers the status bar so nothing
-            // bleeds above). Three zones: the warm greeting LEAVES as you scroll
-            // (fades + collapses its height to zero), so the search pill rises
-            // and docks — the search + scope chips are the bar's lasting
-            // identity. The feed scrolls UNDER the glass.
+            // bleeds above). The bar's height is CONSTANT — the warm greeting
+            // fades in place as you scroll (render-only, never resizing the
+            // inset), above the search pill + scope chips that are the bar's
+            // lasting identity. The feed scrolls UNDER the glass.
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     HomeGreetingLockup(user: currentUser,
@@ -181,11 +184,11 @@ struct HomeFeedView: View {
                                        reduceMotion: reduceMotion) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
-                        .frame(height: 46 * (1 - headerCollapse), alignment: .top)
+                        .frame(height: 46, alignment: .top)
                         .clipped()
-                        .padding(.bottom, 10 * (1 - headerCollapse))
+                        .padding(.bottom, 10)
 
-                    HomeSearchBar(city: dominantCity, collapse: headerCollapse) {
+                    HomeSearchBar(city: model.dominantCity, collapse: 0) {
                         route = .catalog
                     }
                     .padding(.horizontal, 16)
@@ -960,4 +963,5 @@ private struct HomeSkeleton: View {
         .accessibilityHidden(true)
     }
 }
+
 
