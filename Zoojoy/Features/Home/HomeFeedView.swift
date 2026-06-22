@@ -141,14 +141,17 @@ struct HomeFeedView: View {
                             .padding(.horizontal, 16)
                             .padding(.bottom, 8)
                     }
-                    .background(
-                        Color.zjBackground
-                            .opacity(headerCollapse)
+                    // Visible translucent header bar — shown at rest AND while
+                    // docked, blurring the feed as it slides under (iOS nav-bar
+                    // style). Glass is applied ONCE here (the search field below
+                    // is a plain fill, not glass) to avoid an adjacent-pane seam.
+                    .background {
+                        Rectangle().fill(.ultraThinMaterial)
                             .overlay(alignment: .bottom) {
-                                Rectangle().fill(Color.primary.opacity(0.06 * headerCollapse)).frame(height: 0.5)
+                                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
                             }
                             .ignoresSafeArea(edges: .top)
-                    )
+                    }
                     .stickyScrollTop()
 
                     StoriesBarView()
@@ -759,8 +762,9 @@ private struct HomeSearchBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        // Liquid glass (iOS 26) / translucent material fallback — no border.
-        .liquidGlass(Capsule())
+        // A recessed field ON the glass header bar (the bar carries the glass;
+        // a second glass here would seam against it).
+        .background(Color.primary.opacity(0.07), in: Capsule())
         // The catalog is the real search surface — opening it on tap keeps
         // a single source of truth for queries.
         .contentShape(Capsule())

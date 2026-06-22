@@ -5,7 +5,11 @@ final class CatalogViewModel: ObservableObject {
     @Published var animals: [Animal] = []
     @Published var count = 0
     @Published var loading = false
+    @Published var loadingMore = false
     @Published var error: String?
+    /// Next page to request; reset on every fresh load/filter change.
+    private var currentPage = 1
+    private var reachedEnd = false
 
     @Published var query = ""
     @Published var species: String?
@@ -26,26 +30,54 @@ final class CatalogViewModel: ObservableObject {
             + (status != "active" ? 1 : 0) + (city.isEmpty ? 0 : 1)
     }
 
+    private func filters(page: Int) -> AnimalsAPI.AnimalFilters {
+        .init(species: species,
+              city: city.isEmpty ? nil : city,
+              listingType: listingType,
+              status: status,
+              q: query.isEmpty ? nil : query,
+              page: page)
+    }
+
+    /// Fresh load (cold open / filter change / pull-to-refresh): resets to
+    /// page 1.
     func load() async {
         loading = true; error = nil
+        currentPage = 1; reachedEnd = false
         if animals.isEmpty, isDefaultView, let cached: [Animal] = ResponseCache.shared.list(for: cacheKey) {
             animals = cached
         }
         do {
-            let page = try await AnimalsAPI.fetchAnimals(.init(
-                species: species,
-                city: city.isEmpty ? nil : city,
-                listingType: listingType,
-                status: status,
-                q: query.isEmpty ? nil : query
-            ))
+            let page = try await AnimalsAPI.fetchAnimals(filters(page: 1))
             animals = page.results
             count = page.count
+            reachedEnd = page.results.isEmpty || animals.count >= count
             if isDefaultView, let bytes = try? Self.cacheEncoder.encode(page.results) {
                 ResponseCache.shared.store(bytes, for: cacheKey)
             }
         } catch { if animals.isEmpty { self.error = zjErrorMessage(error) } }
         loading = false
+    }
+
+    /// Infinite scroll — pulls the NEXT page and appends, until every listing
+    /// (`count`) is loaded. Without this the catalog only ever showed page 1,
+    /// so older listings never appeared.
+    func loadMore() async {
+        guard !loading, !loadingMore, !reachedEnd, animals.count < count else { return }
+        loadingMore = true
+        let next = currentPage + 1
+        do {
+            let page = try await AnimalsAPI.fetchAnimals(filters(page: next))
+            if page.results.isEmpty {
+                reachedEnd = true
+            } else {
+                let seen = Set(animals.map(\.id))
+                animals += page.results.filter { !seen.contains($0.id) }
+                currentPage = next
+                if animals.count >= count { reachedEnd = true }
+            }
+        } catch { /* keep what we have; scrolling again retries */ }
+        loadingMore = false
     }
 
     func clearAll() {
@@ -90,15 +122,28 @@ struct CatalogView: View {
                             }
                         }
                     } else {
-                        List(model.animals) { animal in
-                            NavigationLink {
-                                AnimalDetailView(slug: animal.slug)
-                                    .zoomTarget(id: animal.id, in: heroNS)
-                            } label: {
-                                AnimalRow(animal: animal)
+                        List {
+                            ForEach(model.animals) { animal in
+                                NavigationLink {
+                                    AnimalDetailView(slug: animal.slug)
+                                        .zoomTarget(id: animal.id, in: heroNS)
+                                } label: {
+                                    AnimalRow(animal: animal)
+                                }
+                                .zoomSource(id: animal.id, in: heroNS)
+                                .zjRow()
+                                .onAppear {
+                                    // Reached the last loaded row → pull the next page.
+                                    if animal.id == model.animals.last?.id {
+                                        Task { await model.loadMore() }
+                                    }
+                                }
                             }
-                            .zoomSource(id: animal.id, in: heroNS)
-                            .zjRow()
+                            if model.loadingMore {
+                                HStack { Spacer(); ProgressView(); Spacer() }
+                                    .padding(.vertical, 12)
+                                    .zjRow()
+                            }
                         }
                         .listStyle(.plain)
                         .refreshable { await model.load() }
