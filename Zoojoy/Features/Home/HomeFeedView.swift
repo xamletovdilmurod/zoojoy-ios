@@ -104,9 +104,11 @@ struct HomeFeedView: View {
     @Namespace private var carouselNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 0→1 header-collapse progress. Never animated — it equals the live scroll
-    /// so the search band + inline title track the finger exactly (no lag).
+    /// so the greeting fades + the search pill docks tracking the finger exactly.
     @State private var headerCollapse: CGFloat = 0
     private let collapseDistance: CGFloat = 56
+    /// Selected scope chip — narrows the hero + "Новые" rail to one species.
+    @State private var scope: HomeScope = .all
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -117,6 +119,23 @@ struct HomeFeedView: View {
     /// COLD load = nothing to show yet (no cache, still fetching). Only then
     /// do we paint the skeleton; a warm/cached feed renders straight away.
     private var isColdLoad: Bool { model.feed.isEmpty && model.loading }
+
+    /// Feed narrowed to the selected scope chip; `.all` shows everything.
+    private var scopedFeed: [Animal] {
+        guard let sp = scope.species else { return model.feed }
+        return model.feed.filter { $0.species == sp }
+    }
+    private var scopedHero: [Animal] { Array(scopedFeed.prefix(5)) }
+    private var scopedFresh: [Animal] { Array(scopedFeed.prefix(8)) }
+
+    /// Most common city in the live feed seeds the search bar's location chip;
+    /// falls back to a neutral label so it never lies for non-Tashkent users.
+    private var dominantCity: String {
+        let counts = Dictionary(grouping: model.feed.map(\.city).filter { !$0.isEmpty },
+                                by: { $0 }).mapValues(\.count)
+        return counts.max { $0.value < $1.value }?.key
+            ?? t("home.locationAll", "Везде")
+    }
 
     var body: some View {
         NavigationStack {
@@ -149,28 +168,38 @@ struct HomeFeedView: View {
                 let q = (p * 100).rounded() / 100
                 if q != headerCollapse { headerCollapse = q }
             }
-            // FIXED top header — stays in place while the feed scrolls UNDER its
-            // translucent glass (iOS toolbar style). It covers the status bar
-            // (ignoresSafeArea), so nothing bleeds above it and there's no gap
-            // over the name. The greeting compacts (avatar/name/bell shrink) as
-            // you scroll, driven by headerCollapse.
+            // FIXED top bar on ONE glass pane (covers the status bar so nothing
+            // bleeds above). Three zones: the warm greeting LEAVES as you scroll
+            // (fades + collapses its height to zero), so the search pill rises
+            // and docks — the search + scope chips are the bar's lasting
+            // identity. The feed scrolls UNDER the glass.
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    HomeHeader(user: currentUser,
-                               unread: realtime.unreadNotifications,
-                               collapse: headerCollapse) { route = $0 }
+                    HomeGreetingLockup(user: currentUser,
+                                       unread: realtime.unreadNotifications,
+                                       collapse: headerCollapse,
+                                       reduceMotion: reduceMotion) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
-                        .padding(.bottom, 8 - 4 * headerCollapse)
+                        .frame(height: 46 * (1 - headerCollapse), alignment: .top)
+                        .clipped()
+                        .padding(.bottom, 10 * (1 - headerCollapse))
 
-                    HomeSearchBar { route = .catalog }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                    HomeSearchBar(city: dominantCity, collapse: headerCollapse) {
+                        route = .catalog
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+
+                    HomeScopeRail(selected: $scope)
+                        .padding(.bottom, 10)
                 }
                 .background {
                     Rectangle().fill(.ultraThinMaterial)
                         .overlay(alignment: .bottom) {
-                            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
+                            Rectangle().fill(Color.primary.opacity(0.08))
+                                .frame(height: 0.5)
+                                .opacity(headerCollapse)
                         }
                         .ignoresSafeArea(edges: .top)
                 }
@@ -234,14 +263,17 @@ struct HomeFeedView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !model.heroAnimals.isEmpty {
-            HomeHeroCarousel(animals: model.heroAnimals, heroNS: carouselNS)
-                .padding(.top, 8)
+        let hero = scopedHero
+        let fresh = scopedFresh
 
-            HomeShortcutRow { route = HomeRoute($0) }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
+        if !hero.isEmpty {
+            HomeHeroCarousel(animals: hero, heroNS: carouselNS)
+                .padding(.top, 8)
         }
+
+        HomeShortcutRow { route = HomeRoute($0) }
+            .padding(.horizontal, 16)
+            .padding(.top, hero.isEmpty ? 16 : 14)
 
         if model.adoptionBadge(myId: myId) > 0 {
             HomeAdoptionBanner(
@@ -252,17 +284,20 @@ struct HomeFeedView: View {
             .padding(.top, 16)
         }
 
-        if !model.freshAnimals.isEmpty {
+        if fresh.isEmpty {
+            HomeScopeEmpty { withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { scope = .all } }
+                .padding(.top, 28)
+        } else {
             HomeSection(
                 symbol: "chart.line.uptrend.xyaxis",
                 tint: homeCoral,
-                title: t("home.freshAll", "Новые питомцы"),
+                title: scope == .all ? t("home.freshAll", "Новые питомцы") : scope.label,
                 ctaLabel: t("catalog.all", "Все"),
                 onCta: { route = .catalog }
             ) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(model.freshAnimals) { animal in
+                        ForEach(fresh) { animal in
                             NavigationLink {
                                 AnimalDetailView(slug: animal.slug)
                                     .zoomTarget(id: animal.id, in: heroNS)
@@ -326,70 +361,61 @@ private struct SoftTopEdge: ViewModifier {
     }
 }
 
-private struct HomeHeader: View {
+/// Row A of the top bar: a warm, time-aware greeting (avatar + eyebrow + name +
+/// bell). It is DECORATION, so it leaves on scroll — fading and (driven by the
+/// caller's height interpolation) collapsing to zero so the search pill rises.
+/// `collapse` 0 = at rest, 1 = gone. Per-element shrinking is gone on purpose:
+/// one lockup that cleanly departs reads more professional than three pieces
+/// independently resizing.
+private struct HomeGreetingLockup: View {
     let user: User?
     let unread: Int
-    /// 0 = full size (at rest), 1 = compact (scrolled). Shrinks the avatar,
-    /// name and bell smoothly so they stay visible but compress.
     var collapse: CGFloat = 0
+    var reduceMotion: Bool = false
     let onRoute: (HomeRoute) -> Void
 
-    private var greeting: String {
-        if let name = user?.displayName, !name.isEmpty { return name }
-        return t("home.helloFallback", "Привет")
+    private var name: String {
+        if let n = user?.displayName, !n.isEmpty { return n }
+        return t("home.friend", "друг")
+    }
+    /// Time-aware eyebrow — the warmth that makes it feel like a pet's home.
+    private var eyebrow: String {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12:  return t("home.morning",   "Доброе утро,")
+        case 12..<18: return t("home.afternoon", "Добрый день,")
+        case 18..<23: return t("home.evening",   "Добрый вечер,")
+        default:      return t("home.night",     "Доброй ночи,")
+        }
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            Button {
-                onRoute(.profile)
-            } label: {
-                avatar
-            }
-            .buttonStyle(.plain)
+            Button { onRoute(.profile) } label: { avatar }
+                .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(greeting)
-                    .font(.system(size: 17 - 2 * collapse, weight: .heavy))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(eyebrow)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(name)
+                    .font(.system(size: 20, weight: .heavy))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
             }
+            .lineLimit(1)
 
-            Spacer()
+            Spacer(minLength: 8)
 
-            Button {
-                onRoute(.notifications)
-            } label: {
-                Image(systemName: "bell")
-                    .font(.system(size: 16 - 2 * collapse, weight: .semibold))
-                    .foregroundStyle(homeCoral)
-                    .frame(width: 40 - 8 * collapse, height: 40 - 8 * collapse)
-                    .background(homeCoral.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(homeCoral.opacity(0.18), lineWidth: 1)
-                    )
-                    .overlay(alignment: .topTrailing) {
-                        if unread > 0 {
-                            Text(unread > 99 ? "99+" : "\(unread)")
-                                .font(.system(size: 10, weight: .heavy))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5)
-                                .frame(minWidth: 18, minHeight: 18)
-                                .background(Color.red, in: Capsule())
-                                .overlay(Capsule().stroke(Color.zjBackground, lineWidth: 1.5))
-                                .offset(x: 5, y: -5)
-                        }
-                    }
-            }
-            .buttonStyle(.plain)
+            Button { onRoute(.notifications) } label: { bell }
+                .buttonStyle(.plain)
         }
+        .opacity(1 - collapse)
+        .scaleEffect(reduceMotion ? 1 : 1 - 0.06 * collapse, anchor: .topLeading)
+        .offset(y: reduceMotion ? 0 : -6 * collapse)
     }
 
     private var avatar: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .fill(homeCoral.opacity(0.12))
             if let url = user?.avatarUrl.flatMap(URL.init(string:)) {
                 AsyncImage(url: url) { image in
@@ -401,14 +427,32 @@ private struct HomeHeader: View {
                 initialLabel
             }
         }
-        .frame(width: 48 - 16 * collapse, height: 48 - 16 * collapse)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(width: 40, height: 40)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 
     private var initialLabel: some View {
         Text((user?.displayName?.first).map { String($0).uppercased() } ?? "?")
-            .font(.system(size: 18, weight: .black))
+            .font(.system(size: 16, weight: .black))
             .foregroundStyle(homeCoral)
+    }
+
+    /// Quiet bell with a single coral unread dot — coral is rationed to three
+    /// spots in the header (this dot, the search glyph, the selected chip).
+    private var bell: some View {
+        Image(systemName: "bell")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(.primary)
+            .frame(width: 44, height: 44)
+            .overlay(alignment: .topTrailing) {
+                if unread > 0 {
+                    Circle()
+                        .fill(homeCoral)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color.zjBackground, lineWidth: 1.5))
+                        .offset(x: -6, y: 8)
+                }
+            }
     }
 }
 
@@ -728,43 +772,137 @@ private struct HomeAnimalChip: View {
 
 // MARK: - Search bar
 
-/// Home search bar. RN focuses-and-submits to the catalog with the typed
-/// query; the Swift `CatalogView` owns its own search field, so a tap here
-/// opens the catalog where the search continues. Local text only — typing
-/// never spams the network.
+/// Row B — the hero search pill: the bar's PERMANENT identity. Tapping it
+/// opens the catalog (the real search surface, so there's one source of truth
+/// for queries). A leading location chip is seeded from the live feed; the
+/// coral magnifier is the only saturated accent. On scroll it docks (52→48pt)
+/// as the greeting above it leaves. Recessed neutral fill ON the bar's single
+/// glass — never a second pane (that would seam).
 private struct HomeSearchBar: View {
+    let city: String
+    var collapse: CGFloat = 0
     let onSubmit: () -> Void
-    @State private var text = ""
+
+    private var placeholder: String {
+        t("home.searchPlaceholder", "Поиск по породе, городу…")
+    }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.secondary)
-            TextField(t("home.searchPlaceholder", "Поиск питомцев…"), text: $text)
-                .font(.system(size: 14))
-                .submitLabel(.search)
-                .onSubmit { onSubmit() }
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(city)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
             }
+            .layoutPriority(1)
+
+            Rectangle().fill(Color.primary.opacity(0.12))
+                .frame(width: 0.5, height: 18)
+
+            Text(placeholder)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 4)
+
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(homeCoral)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        // A recessed field ON the glass header bar (the bar carries the glass;
-        // a second glass here would seam against it).
-        .background(Color.primary.opacity(0.07), in: Capsule())
-        // The catalog is the real search surface — opening it on tap keeps
-        // a single source of truth for queries.
+        .padding(.horizontal, 16)
+        .frame(height: 52 - 4 * collapse)
+        .background(Color.zjTertiary, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
         .contentShape(Capsule())
         .onTapGesture { onSubmit() }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(placeholder))
+        .accessibilityAddTraits(.isSearchField)
+    }
+}
+
+// MARK: - Scope rail + scope-empty
+
+/// Home feed scope, mapped to the `Species` taxonomy. `.all` = no filter.
+enum HomeScope: CaseIterable, Hashable {
+    case all, cats, dogs, other
+
+    var label: String {
+        switch self {
+        case .all:   return t("catalog.all",   "Все")
+        case .cats:  return t("catalog.cats",  "Кошки")
+        case .dogs:  return t("catalog.dogs",  "Собаки")
+        case .other: return t("catalog.other", "Другие")
+        }
+    }
+    var species: Species? {
+        switch self {
+        case .all:   return nil
+        case .cats:  return .cat
+        case .dogs:  return .dog
+        case .other: return .other
+        }
+    }
+}
+
+/// Row C — the ONLY pinned element. Stays reachable while the greeting
+/// collapses above it. Selected chip = coral FILL + white label (AA-safe);
+/// unselected = neutral capsule.
+private struct HomeScopeRail: View {
+    @Binding var selected: HomeScope
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(HomeScope.allCases, id: \.self) { scope in
+                    let isOn = scope == selected
+                    Button {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) {
+                            selected = scope
+                        }
+                    } label: {
+                        Text(scope.label)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(isOn ? .white : .primary)
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(isOn ? AnyShapeStyle(homeCoral)
+                                        : AnyShapeStyle(Color.zjTertiary), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+/// Shown when a scope chip filters the feed down to nothing.
+private struct HomeScopeEmpty: View {
+    let onReset: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "pawprint")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(t("home.scopeEmpty", "Здесь пока пусто"))
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundStyle(.primary)
+            Button(t("catalog.all", "Все")) { onReset() }
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(homeCoral)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
     }
 }
 
@@ -822,3 +960,4 @@ private struct HomeSkeleton: View {
         .accessibilityHidden(true)
     }
 }
+
