@@ -123,7 +123,6 @@ struct SupportView: View {
         }
         .navigationTitle(t("support.title", "Поддержка Zoojoy"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Image("iconsupport")

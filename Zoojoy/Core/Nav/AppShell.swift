@@ -15,8 +15,9 @@ struct AppTab {
 
 /// The app shell: a real UIKit `UITabBarController` (so `hidesBottomBarWhenPushed`
 /// works — SwiftUI's `TabView` is not a `UITabBarController` on iOS 26) hosting
-/// one `UINavigationController` per tab. On iOS 26 the bar renders as Liquid
-/// Glass automatically; we don't override its appearance.
+/// one `UINavigationController` per tab. The tab bar uses a classic opaque
+/// `UITabBarAppearance` (not the iOS 26 floating Liquid Glass pill) so UIKit
+/// slides it in lockstep with `hidesBottomBarWhenPushed` on the interactive pop.
 struct AppShell: UIViewControllerRepresentable {
     @Binding var selection: Int
     let env: AppEnvironment
@@ -28,6 +29,22 @@ struct AppShell: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UITabBarController {
         let tabBarController = UITabBarController()
         tabBarController.delegate = context.coordinator
+
+        // Classic opaque, edge-pinned bar — NOT the iOS 26 floating Liquid Glass
+        // pill. The floating bar is composited outside the nav controller's
+        // transition hierarchy, so UIKit can't slide it in lockstep with an
+        // interactive swipe-back (confirmed iOS 26 regression). An opaque
+        // appearance reverts to a bottom-edge bar that slides with the list
+        // exactly like Telegram. (Telegram-night #232E3C dark / secondary light.)
+        let tabAppearance = UITabBarAppearance()
+        tabAppearance.configureWithOpaqueBackground()
+        tabAppearance.backgroundColor = UIColor { trait in
+            trait.userInterfaceStyle == .dark
+                ? UIColor(red: 0.137, green: 0.180, blue: 0.235, alpha: 1)
+                : .secondarySystemBackground
+        }
+        tabBarController.tabBar.standardAppearance = tabAppearance
+        tabBarController.tabBar.scrollEdgeAppearance = tabAppearance
 
         var controllers: [UIViewController] = []
         for tab in tabs {

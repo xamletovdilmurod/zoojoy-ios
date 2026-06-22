@@ -108,13 +108,9 @@ struct ConversationView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            // Hide the floating tab bar while the chat is on screen. A CONSTANT
-            // on the pushed detail (never on the list root — that would hide the
-            // bar on the list too / override this), so it resolves only while
-            // this view is top of whichever stack pushed it. Each tab owns its
-            // own NavigationStack, so the hide stays scoped to the active tab and
-            // the system restores the bar on back / interactive edge-swipe.
-            .toolbar(.hidden, for: .tabBar)
+            // Tab bar is hidden by the UIKit shell (Router sets
+            // hidesBottomBarWhenPushed); a SwiftUI .toolbar(.hidden, for:.tabBar)
+            // is a no-op under the UITabBarController and only desyncs the slide.
             .background(ChatNavBarStyler())
         // Pushed onto its parent stack: the system supplies the leading back
         // chevron + interactive edge-swipe-back for free (Telegram-exact
