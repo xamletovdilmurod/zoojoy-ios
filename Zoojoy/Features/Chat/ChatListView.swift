@@ -198,12 +198,13 @@ struct ChatListView: View {
     @State private var showNewGroup = false
 
     /// Telegram-exact navigation: the conversation is PUSHED onto this path
-    /// so it slides in from the RIGHT (free interactive edge-swipe back), and
-    /// the tab bar is controlled at the LIST level by path depth — see the
-    /// `.toolbar(... for: .tabBar)` below. When `path` becomes non-empty the
-    /// bar hides; when a chat is popped (path empty) it DETERMINISTICALLY
-    /// restores, which is the reliable fix for the recurring
-    /// "tab bar doesn't come back" bug — without resorting to a cover.
+    /// so it slides in from the RIGHT (free interactive edge-swipe back).
+    /// The list root asserts the tab bar VISIBLE and the pushed
+    /// ConversationView asserts it HIDDEN; tab-bar visibility resolves to the
+    /// top-most pushed view of this stack, so the list keeps the bar while it
+    /// is on top and the detail hides it once pushed. On pop or a cancelled
+    /// edge-swipe the stack returns to the root's explicit visible value, so
+    /// the bar restores deterministically instead of stranding mid-transition.
     @State private var path: [ChatRoute] = []
 
     /// The signed-in user's id — used to render a read-receipt mark on a
@@ -225,6 +226,14 @@ struct ChatListView: View {
                         }
                     }
                 }
+                // Explicit VISIBLE baseline for the chat stack: the pushed
+                // ConversationView asserts .hidden, so tab-bar visibility
+                // resolves to this root while the list is on top and to the
+                // detail once pushed. On pop / cancelled edge-swipe it returns
+                // to this authoritative .visible instead of stranding the
+                // floating bar mid-transition or bleeding the hide onto the
+                // list during the push.
+                .toolbar(.visible, for: .tabBar)
                 .navigationDestination(for: ChatRoute.self) { route in
                     switch route {
                     case let .conversation(convo):
@@ -233,10 +242,10 @@ struct ChatListView: View {
                         ConversationView(conversationId: id)
                     }
                 }
-                // The tab bar is hidden by the pushed ConversationView itself
-                // (.toolbar(.hidden, for:.tabBar) on the detail), NOT here:
-                // hiding it at the list root leaked the hidden state across
-                // tabs (open a chat, switch to Home → the bar stayed gone).
+                // The list root asserts .toolbar(.visible, for:.tabBar) above;
+                // the pushed ConversationView asserts .hidden. Never assert
+                // .hidden at the root — that hides the bar for the list itself,
+                // the previously-reverted regression.
                 .sheet(isPresented: $showNewGroup) {
                     NewGroupView { newId in
                         showNewGroup = false

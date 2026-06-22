@@ -41,6 +41,10 @@ struct ConversationView: View {
     /// user scroll — so a tall thread can't strand the open mid-history. The
     /// pin lands when the bottom anchor reaches the fold.
     @State private var pinning = true
+    /// True for the short window of a tap-to-bottom jump, so the scroll-up
+    /// detector is suppressed and a single clean animation runs (no per-frame
+    /// pin re-assert fighting it).
+    @State private var jumpingDown = false
     @State private var showLocationPicker = false
     /// When true the location picker opens primed for a LIVE share.
     @State private var locationPickerLive = false
@@ -94,15 +98,18 @@ struct ConversationView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            // Hide the tab bar while the chat is on screen; scoping it to the
-            // detail view (not the list) avoids the hidden state leaking to
-            // other tabs.
+            // Hide the floating tab bar while the chat is on screen. A CONSTANT
+            // on the pushed detail, so tab-bar visibility resolves to it only
+            // while this view is top of whichever stack pushed it. Each tab
+            // owns its own NavigationStack, so the hide stays scoped to the
+            // active tab, and the stack root's visible value restores it on the
+            // system back / interactive edge-swipe.
             .toolbar(.hidden, for: .tabBar)
             .background(ChatNavBarStyler())
-        // Pushed onto the chat-list stack: the system supplies the leading
-        // back chevron + interactive edge-swipe-back for free (Telegram-
-        // exact right-slide nav). The tab bar is hidden by the LIST via
-        // path depth, so this view sets nothing about the tab bar.
+        // Pushed onto its parent stack: the system supplies the leading back
+        // chevron + interactive edge-swipe-back for free (Telegram-exact
+        // right-slide nav). Keep the SYSTEM back button — a custom dismiss()
+        // is a documented cause of "tab bar gone after back".
         .toolbar {
             ToolbarItem(placement: .principal) { headerCapsule }
             ToolbarItem(placement: .topBarTrailing) { avatarButton }
@@ -426,7 +433,7 @@ struct ConversationView: View {
                 // bottom; once the user scrolls UP it slides far below the
                 // visible area (large positive Y). +200pt past the fold is
                 // the RN ~300px "scrolled up" threshold scaled to points.
-                guard scrollViewportHeight > 0 else { return }
+                guard scrollViewportHeight > 0, !jumpingDown else { return }
                 let atBottom = bottomY <= scrollViewportHeight + 200
                 if pinning {
                     // During the initial pin, an above-the-fold offset is the
@@ -455,12 +462,13 @@ struct ConversationView: View {
             .scrollBottomDistance { handleScrollDistance($0, proxy) }
             .onUserScrollBegan {
                 // A user-initiated drag is explicit intent and must win over the
-                // initial auto-pin — otherwise the per-frame yank in
-                // handleScrollDistance / onPreferenceChange snaps the user back to
-                // the newest message every frame. The pin has already kicked the
-                // open onto the newest row by the time a finger lands, so releasing
-                // it here keeps the landing while freeing the scroll.
+                // initial auto-pin or a tap-to-bottom jump — otherwise the
+                // per-frame yank in handleScrollDistance / onPreferenceChange
+                // snaps the user back every frame. The pin/jump has already
+                // kicked us toward the newest row by the time a finger lands, so
+                // releasing both here keeps the landing while freeing the scroll.
                 if pinning { pinning = false }
+                if jumpingDown { jumpingDown = false }
             }
             .background(
                 GeometryReader { geo in
@@ -543,7 +551,34 @@ struct ConversationView: View {
     /// Land the initial pin + drive the scroll-to-bottom button from the real
     /// scroll geometry (iOS 18+, reliable on iOS 26). `dist` is points from the
     /// bottom: ~0 at the newest message, large as the user scrolls up.
+    /// The view-id of the LAST rendered row (a real, sized bubble), so a
+    /// tap-to-bottom jump targets something scrollTo lands on reliably — unlike
+    /// the zero-height bottom anchor, which iOS 26 often refuses to scroll to.
+    private var lastRowID: String? {
+        guard let section = model.daySections.last else { return nil }
+        return albumRows(section.messages).last?.id
+    }
+
+    /// Smoothly ride to the newest message in ONE animation. Suppresses the
+    /// scroll-up detector for the duration (jumpingDown) so nothing re-asserts
+    /// scrollTo per frame and fights the animation; a guarded re-scroll backstops
+    /// a missed landing. A user drag cancels it via onUserScrollBegan.
+    private func jumpToBottom(_ proxy: ScrollViewProxy) {
+        let target = lastRowID ?? bottomAnchor
+        pinning = false
+        jumpingDown = true
+        model.scrolledUp = false
+        withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(target, anchor: .bottom) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+            if jumpingDown {
+                proxy.scrollTo(target, anchor: .bottom)
+                jumpingDown = false
+            }
+        }
+    }
+
     private func handleScrollDistance(_ dist: CGFloat, _ proxy: ScrollViewProxy) {
+        if jumpingDown { return }
         let atBottom = dist < 250
         if pinning {
             guard !model.daySections.isEmpty, !model.jumpedAway else { return }
@@ -883,22 +918,10 @@ struct ConversationView: View {
                     // live present, then settle at the bottom.
                     Task {
                         await model.reloadLatest()
-                        model.scrolledUp = false
-                        // Re-engage the pin so the per-frame landing loop drives
-                        // us all the way to the bottom — a lone scrollTo to the
-                        // zero-height anchor is flaky on iOS 26. onUserScrollBegan
-                        // releases it the instant the user drags.
-                        pinning = true
-                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                        jumpToBottom(proxy)
                     }
                 } else {
-                    model.scrolledUp = false
-                    // Re-engage the pin so the per-frame landing loop reliably
-                    // reaches the bottom (a single scrollTo to the zero-height
-                    // anchor is flaky on iOS 26); onUserScrollBegan releases it
-                    // the moment the user drags away.
-                    pinning = true
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                    jumpToBottom(proxy)
                 }
             } label: {
                 ZStack(alignment: .top) {
