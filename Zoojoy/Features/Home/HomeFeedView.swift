@@ -124,41 +124,32 @@ struct HomeFeedView: View {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
 
-                    HomeHeader(user: currentUser, unread: realtime.unreadNotifications) { route = $0 }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
-                        .collapsingGreeting(distance: collapseDistance, reduceMotion: reduceMotion)
-                        // Once it has faded out, the invisible avatar/bell must
-                        // not steal taps meant for the pinned search beneath.
-                        .allowsHitTesting(headerCollapse < 0.6)
+                    // The whole top header — greeting (avatar + name + bell) and
+                    // the search — sticks to the top as ONE block. As you scroll,
+                    // the greeting COMPACTS (avatar/name/bell shrink smoothly via
+                    // `collapse`) rather than vanishing, the row tightens, and the
+                    // opaque band fades in only once the feed slides under it.
+                    VStack(spacing: 0) {
+                        HomeHeader(user: currentUser,
+                                   unread: realtime.unreadNotifications,
+                                   collapse: headerCollapse) { route = $0 }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                            .padding(.bottom, 8 - 4 * headerCollapse)
 
-                    // ONE search bar that lifts with the scroll and sticks to
-                    // the top. Its opaque band + hairline start CLEAR at rest
-                    // and fade IN with the collapse, so the depth cue appears
-                    // only once the feed is actually behind it (no abrupt pop).
-                    HomeSearchBar { route = .catalog }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 2)
-                        .padding(.bottom, 8)
-                        .background(alignment: .bottom) {
-                            Color.zjBackground
-                                .opacity(headerCollapse)
-                                .overlay(alignment: .bottom) {
-                                    Rectangle().fill(Color.primary.opacity(0.06 * headerCollapse)).frame(height: 0.5)
-                                }
-                        }
-                        .overlay(alignment: .top) {
-                            // Compact inline title hands off in the last 40% of
-                            // the collapse, mirroring Apple's large→inline title.
-                            Text(t("tabs.home", "Главная"))
-                                .font(.system(size: 13, weight: .heavy))
-                                .foregroundStyle(.primary)
-                                .opacity(max(0, (headerCollapse - 0.6) / 0.4))
-                                .offset(y: -22)
-                                .allowsHitTesting(false)
-                        }
-                        .stickyScrollTop()
+                        HomeSearchBar { route = .catalog }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
+                    .background(
+                        Color.zjBackground
+                            .opacity(headerCollapse)
+                            .overlay(alignment: .bottom) {
+                                Rectangle().fill(Color.primary.opacity(0.06 * headerCollapse)).frame(height: 0.5)
+                            }
+                            .ignoresSafeArea(edges: .top)
+                    )
+                    .stickyScrollTop()
 
                     StoriesBarView()
 
@@ -339,6 +330,9 @@ private struct SoftTopEdge: ViewModifier {
 private struct HomeHeader: View {
     let user: User?
     let unread: Int
+    /// 0 = full size (at rest), 1 = compact (scrolled). Shrinks the avatar,
+    /// name and bell smoothly so they stay visible but compress.
+    var collapse: CGFloat = 0
     let onRoute: (HomeRoute) -> Void
 
     private var greeting: String {
@@ -357,7 +351,7 @@ private struct HomeHeader: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(greeting)
-                    .font(.system(size: 17, weight: .heavy))
+                    .font(.system(size: 17 - 2 * collapse, weight: .heavy))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
             }
@@ -368,9 +362,9 @@ private struct HomeHeader: View {
                 onRoute(.notifications)
             } label: {
                 Image(systemName: "bell")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 16 - 2 * collapse, weight: .semibold))
                     .foregroundStyle(homeCoral)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 40 - 8 * collapse, height: 40 - 8 * collapse)
                     .background(homeCoral.opacity(0.08),
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
@@ -408,7 +402,7 @@ private struct HomeHeader: View {
                 initialLabel
             }
         }
-        .frame(width: 48, height: 48)
+        .frame(width: 48 - 16 * collapse, height: 48 - 16 * collapse)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
