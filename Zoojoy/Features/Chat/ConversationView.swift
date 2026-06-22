@@ -884,10 +884,20 @@ struct ConversationView: View {
                     Task {
                         await model.reloadLatest()
                         model.scrolledUp = false
+                        // Re-engage the pin so the per-frame landing loop drives
+                        // us all the way to the bottom — a lone scrollTo to the
+                        // zero-height anchor is flaky on iOS 26. onUserScrollBegan
+                        // releases it the instant the user drags.
+                        pinning = true
                         withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
                     }
                 } else {
                     model.scrolledUp = false
+                    // Re-engage the pin so the per-frame landing loop reliably
+                    // reaches the bottom (a single scrollTo to the zero-height
+                    // anchor is flaky on iOS 26); onUserScrollBegan releases it
+                    // the moment the user drags away.
+                    pinning = true
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
                 }
             } label: {

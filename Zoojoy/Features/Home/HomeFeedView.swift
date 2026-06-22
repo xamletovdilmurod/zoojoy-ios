@@ -172,15 +172,15 @@ struct HomeFeedView: View {
                 if q != headerCollapse { headerCollapse = q }
             }
             // FIXED top bar on ONE glass pane (covers the status bar so nothing
-            // bleeds above). The bar's height is CONSTANT — the warm greeting
-            // fades in place as you scroll (render-only, never resizing the
-            // inset), above the search pill + scope chips that are the bar's
-            // lasting identity. The feed scrolls UNDER the glass.
+            // bleeds above). The bar's height is CONSTANT and everything stays
+            // put while you scroll — the greeting (avatar, name, bell), the
+            // search pill, and the scope chips all remain visible; only a
+            // hairline fades in as the feed slides UNDER the glass.
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     HomeGreetingLockup(user: currentUser,
                                        unread: realtime.unreadNotifications,
-                                       collapse: headerCollapse,
+                                       collapse: 0,
                                        reduceMotion: reduceMotion) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
