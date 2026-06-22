@@ -1,7 +1,23 @@
 import SwiftUI
+import UIKit
 
 @main
 struct ZoojoyApp: App {
+    /// Telegram-night list backing. iOS dark renders List/Form (UICollectionView-
+    /// backed on iOS 16+) and UITableView backgrounds as pure black, which the
+    /// per-screen `.zjScreen()` can't recolour for `.plain` lists or empty/loading
+    /// states shown instead of the list. Set the UIKit backing colour globally so
+    /// every list surface matches. Light keeps the system grouped colour.
+    init() {
+        let bg = UIColor { tc in
+            tc.userInterfaceStyle == .dark
+                ? UIColor(red: 0.090, green: 0.129, blue: 0.169, alpha: 1)   // #17212B
+                : UIColor.systemGroupedBackground
+        }
+        UICollectionView.appearance().backgroundColor = bg
+        UITableView.appearance().backgroundColor = bg
+    }
+
     @StateObject private var auth = AuthStore()
     /// App language (RU/UZ). Keying the root on `loc.lang` rebuilds the tree
     /// when the language changes so every `t(...)` re-resolves live.
