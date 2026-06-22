@@ -29,7 +29,7 @@ struct SellersListView: View {
 
     var body: some View {
         content
-            .background(Color.zjGroupedBackground)
+            .zjScreen()
             .navigationTitle(t("marketplace.sellers.title", "Продавцы"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -84,7 +84,6 @@ struct SellersListView: View {
                 .padding(16)
             }
             .refreshable { await model.load() }
-            .zjScreen()
         }
     }
 }

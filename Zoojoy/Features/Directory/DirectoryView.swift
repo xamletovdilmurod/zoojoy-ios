@@ -41,12 +41,13 @@ struct DirectoryView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.loading && model.categories.isEmpty {
-            skeleton
-        } else if let error = model.error, model.categories.isEmpty {
-            LoadFailureView(message: error) { Task { await model.load() } }
-        } else {
-            ScrollView {
+        Group {
+            if model.loading && model.categories.isEmpty {
+                skeleton
+            } else if let error = model.error, model.categories.isEmpty {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(t("directory.subtitle", "Ветеринары, передержки, груминг, сообщества"))
                         .font(.subheadline)
@@ -65,10 +66,11 @@ struct DirectoryView: View {
                 }
                 .padding(16)
                 .padding(.bottom, 24)
+                }
+                .refreshable { await model.load() }
             }
-            .refreshable { await model.load() }
-            .zjScreen()
         }
+        .zjScreen()
     }
 
     private func tile(_ c: DirectoryCategory) -> some View {

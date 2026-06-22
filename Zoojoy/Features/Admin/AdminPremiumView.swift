@@ -64,12 +64,13 @@ struct AdminPremiumView: View {
                                     onReject: { rejectFor = r })
                             .listRowSeparator(.hidden)
                             .disabled(model.busy)
+                            .zjRow()
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
-                    .zjScreen()
                 }
             }
+            .zjScreen()
         }
         .navigationTitle(t("admin.premium.title", "Premium"))
         .navigationBarTitleDisplayMode(.inline)

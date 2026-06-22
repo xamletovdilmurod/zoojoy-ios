@@ -52,6 +52,7 @@ struct ShelterStoriesView: View {
                 content
             }
         }
+        .zjScreen()
         .navigationTitle(t("shelters.stories.title", "Истории"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -114,7 +115,6 @@ struct ShelterStoriesView: View {
             }
         }
         .refreshable { await model.load() }
-        .zjScreen()
     }
 
     private func storyTile(_ story: ShelterStory) -> some View {

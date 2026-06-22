@@ -75,6 +75,7 @@ struct CuratorsView: View {
             .padding(.trailing, 20)
             .padding(.bottom, 20)
         }
+        .zjScreen()
         .navigationTitle(t("curators.title", "Куратор"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -148,7 +149,6 @@ struct CuratorsView: View {
                 .padding(.bottom, 90)
             }
             .refreshable { await model.load() }
-            .zjScreen()
         }
     }
 

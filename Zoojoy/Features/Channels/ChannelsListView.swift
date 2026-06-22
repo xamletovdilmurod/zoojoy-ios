@@ -127,9 +127,9 @@ struct ChannelsListView: View {
                     }
                     .listStyle(.insetGrouped)
                     .refreshable { await model.load() }
-                    .zjScreen()
                 }
             }
+            .zjScreen()
             .navigationTitle(t("home.channelsTitle", "Каналы"))
             .task { if model.channels.isEmpty { await model.load() } }
             .sectionNavStack()

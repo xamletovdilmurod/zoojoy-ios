@@ -62,6 +62,7 @@ struct DirectoryCategoryView: View {
             Divider()
             content
         }
+        .zjScreen()
         .navigationTitle(dirCategoryListTitle(model.category))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -144,7 +145,6 @@ struct DirectoryCategoryView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.load() }
-            .zjScreen()
         }
     }
 }

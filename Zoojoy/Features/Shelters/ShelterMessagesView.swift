@@ -77,6 +77,7 @@ struct ShelterMessagesView: View {
                 listContent
             }
         }
+        .zjScreen()
         .navigationTitle(t("chatList.title", "Сообщения"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.query, prompt: t("shelters.messages.searchPrompt", "Поиск по имени или сообщению"))
@@ -103,6 +104,7 @@ struct ShelterMessagesView: View {
             }
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             .listRowSeparator(.hidden)
+            .zjRow()
 
             if model.filtered.isEmpty {
                 ContentUnavailableView(
@@ -112,6 +114,7 @@ struct ShelterMessagesView: View {
                         ? t("shelters.messages.emptyDesc", "Когда усыновитель напишет, чат появится здесь.")
                         : t("shelters.messages.noMatchDesc", "Попробуйте другой фильтр или очистите поиск.")))
                 .listRowSeparator(.hidden)
+                .zjRow()
             } else {
                 ForEach(model.filtered) { convo in
                     NavigationLink {
@@ -120,12 +123,12 @@ struct ShelterMessagesView: View {
                         ShelterConversationRow(convo: convo)
                     }
                     .buttonStyle(.plain)
+                    .zjRow()
                 }
             }
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
-        .zjScreen()
     }
 
     private func filterLabel(_ f: ShelterMessagesViewModel.Filter) -> String {

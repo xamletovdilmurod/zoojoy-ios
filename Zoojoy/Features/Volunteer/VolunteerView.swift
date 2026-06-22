@@ -65,7 +65,6 @@ struct VolunteerView: View {
                 .padding(.bottom, 100)
             }
             .refreshable { await model.load() }
-            .zjScreen()
 
             if canPost {
                 NavigationLink {
@@ -82,6 +81,7 @@ struct VolunteerView: View {
                 .padding(.bottom, 24)
             }
         }
+        .zjScreen()
         .navigationTitle(t("tabs.volunteer", "Помочь"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.missions.isEmpty { await model.load() } }

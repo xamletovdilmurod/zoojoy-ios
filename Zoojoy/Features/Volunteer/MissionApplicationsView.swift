@@ -90,9 +90,9 @@ struct MissionApplicationsView: View {
                     .padding(16)
                 }
                 .refreshable { await model.load() }
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("volunteer.applicationsNavTitle", "Отклики"))
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(t("volunteer.acceptAskTitle", "Принять волонтёра?"),

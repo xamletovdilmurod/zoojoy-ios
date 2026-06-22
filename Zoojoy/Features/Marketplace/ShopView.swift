@@ -56,6 +56,7 @@ struct ShopView: View {
             chips
             content
         }
+        .zjScreen()
         .background(Color.zjGroupedBackground)
         .navigationTitle(t("shop.title", "Магазин"))
         .navigationBarTitleDisplayMode(.inline)
@@ -132,7 +133,6 @@ struct ShopView: View {
                 .padding(12)
             }
             .refreshable { await model.load() }
-            .zjScreen()
         }
     }
 }

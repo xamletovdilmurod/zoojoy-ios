@@ -87,6 +87,7 @@ struct ShelterSettingsView: View {
                 ScrollView { SkeletonList(count: 5, style: .row).padding(.top, 8) }
             }
         }
+        .zjScreen()
         .navigationTitle(t("shelterSettings.title", "Настройки приюта"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.profile == nil { await model.load() } }
@@ -163,7 +164,6 @@ struct ShelterSettingsView: View {
                 } label: { Label(t("profile.logout", "Выйти"), systemImage: "rectangle.portrait.and.arrow.right") }
             }
         }
-        .zjScreen()
     }
 
     private func memberRow(_ member: ShelterMember) -> some View {

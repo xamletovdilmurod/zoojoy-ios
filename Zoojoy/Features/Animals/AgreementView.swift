@@ -78,6 +78,7 @@ struct AgreementView: View {
                 Color.clear
             }
         }
+        .zjScreen()
         .navigationTitle(t("agreement.title", "Регламент платформы"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.request == nil { await model.load() } }
@@ -161,7 +162,6 @@ struct AgreementView: View {
             }
             .padding()
         }
-        .zjScreen()
     }
 
     @MainActor

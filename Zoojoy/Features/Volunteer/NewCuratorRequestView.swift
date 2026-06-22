@@ -218,10 +218,12 @@ private struct CuratorAnimalPicker: View {
                                 Spacer()
                             }
                         }
+                        .zjRow()
                     }
                     .listStyle(.plain)
                 }
             }
+            .zjScreen()
             .navigationTitle(t("volunteer.curatorPickPet", "Выбрать питомца"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(t("common.close", "Закрыть")) { dismiss() } } }
@@ -273,10 +275,12 @@ private struct CuratorShelterPicker: View {
                                 Spacer()
                             }
                         }
+                        .zjRow()
                     }
                     .listStyle(.plain)
                 }
             }
+            .zjScreen()
             .navigationTitle(t("volunteer.curatorPickShelter", "Выбрать приют"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(t("common.close", "Закрыть")) { dismiss() } } }

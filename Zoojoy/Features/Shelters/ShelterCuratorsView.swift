@@ -88,6 +88,7 @@ struct ShelterCuratorsView: View {
                 listContent
             }
         }
+        .zjScreen()
         .navigationTitle(t("curators.title", "Кураторы"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.requests.isEmpty { await model.load(meId: meId) } }
@@ -117,20 +118,22 @@ struct ShelterCuratorsView: View {
             }
             .pickerStyle(.segmented)
             .listRowSeparator(.hidden)
+            .zjRow()
 
             if model.requests.isEmpty {
                 ContentUnavailableView(t("curators.empty.title", "Обращений нет"), systemImage: "person.2",
                     description: Text(t("curators.empty.subtitle", "Здесь появятся обращения к кураторам.")))
                 .listRowSeparator(.hidden)
+                .zjRow()
             } else {
                 ForEach(model.requests) { request in
                     curatorRow(request)
+                        .zjRow()
                 }
             }
         }
         .listStyle(.plain)
         .refreshable { await model.load(meId: meId) }
-        .zjScreen()
     }
 
     private func curatorRow(_ request: CuratorRequest) -> some View {

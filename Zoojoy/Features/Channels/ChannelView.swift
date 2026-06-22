@@ -248,6 +248,7 @@ struct ChannelView: View {
                 }
             }
         }
+        .zjScreen()
         .navigationTitle(model.channel?.title ?? t("channels.fallbackTitle", "Канал"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -332,7 +333,6 @@ struct ChannelView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refreshPosts() }
-            .zjScreen()
 
             Divider()
 

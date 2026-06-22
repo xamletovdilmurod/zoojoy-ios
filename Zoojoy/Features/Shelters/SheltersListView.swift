@@ -45,6 +45,7 @@ struct SheltersListView: View {
                 listContent
             }
         }
+        .zjScreen()
         .navigationTitle(t("shelters.title", "Приюты"))
         .searchable(text: $model.query, prompt: t("shelters.search", "Поиск приюта"))
         .toolbar {
@@ -71,6 +72,7 @@ struct SheltersListView: View {
                         : t("shelters.searchNoResultHint", "Попробуйте другой запрос."))
                 )
                 .listRowSeparator(.hidden)
+                .zjRow()
             } else {
                 ForEach(model.filtered) { shelter in
                     NavigationLink {
@@ -78,12 +80,12 @@ struct SheltersListView: View {
                     } label: {
                         SheltersListRow(shelter: shelter)
                     }
+                    .zjRow()
                 }
             }
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
-        .zjScreen()
     }
 }
 

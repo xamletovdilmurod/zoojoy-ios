@@ -61,6 +61,7 @@ struct ArticleView: View {
     }
 
     @ViewBuilder private var content: some View {
+        Group {
         if let article = model.article {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -99,12 +100,13 @@ struct ArticleView: View {
                 .padding(.horizontal, 20).padding(.vertical, 12)
                 .padding(.bottom, 28)
             }
-            .zjScreen()
         } else if let error = model.error {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else {
             skeleton
         }
+        }
+        .zjScreen()
     }
 
     /// Cold-load placeholder — eyebrow → title → summary → author/meta →

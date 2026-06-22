@@ -66,6 +66,7 @@ struct ArticlesView: View {
             chips
             content
         }
+        .zjScreen()
         .navigationTitle(t("articles.title", "Гайды"))
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(for: String.self) { slug in
@@ -138,7 +139,6 @@ struct ArticlesView: View {
             }
             .refreshable { await model.load() }
             .transition(.opacity)
-            .zjScreen()
         }
     }
 }

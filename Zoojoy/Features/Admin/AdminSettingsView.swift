@@ -119,9 +119,9 @@ struct AdminSettingsView: View {
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .zjScreen()
             }
         }
+        .zjScreen()
         .dismissKeyboardOnTap()
         .navigationTitle(t("admin.settings.title", "Настройки сайта"))
         .navigationBarTitleDisplayMode(.inline)

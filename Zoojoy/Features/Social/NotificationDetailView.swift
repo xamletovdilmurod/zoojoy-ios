@@ -63,6 +63,7 @@ struct NotificationDetailView: View {
                 }
             }
         }
+        .zjScreen()
         .navigationTitle(t("notifications.detail.title", "Уведомление"))
         .navigationBarTitleDisplayMode(.inline)
         .inAppBrowser(url: $webLink)
@@ -136,7 +137,6 @@ struct NotificationDetailView: View {
             }
             .padding(.bottom, 32)
         }
-        .zjScreen()
     }
 
     @ViewBuilder

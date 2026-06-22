@@ -163,6 +163,7 @@ struct UserProfileView: View {
                 .background(SocPalette.pageBG)
             }
         }
+        .zjScreen()
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -224,7 +225,6 @@ struct UserProfileView: View {
         }
         .scrollOffset(space: "userprofile") { scrollY = $0 }
         .background(SocPalette.pageBG.ignoresSafeArea())
-        .zjScreen()
         .overlay(alignment: .bottom) {
             if copiedToast {
                 Text(t("common.copied", "Скопировано"))

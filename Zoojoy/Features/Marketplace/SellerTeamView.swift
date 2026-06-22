@@ -96,6 +96,7 @@ struct SellerTeamView: View {
                 listContent
             }
         }
+        .zjScreen()
         .navigationTitle(t("marketplace.team.title", "Команда магазина"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -178,7 +179,6 @@ struct SellerTeamView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color.zjGroupedBackground)
         .refreshable { await model.load() }
-        .zjScreen()
     }
 
     private var inviteForm: some View {

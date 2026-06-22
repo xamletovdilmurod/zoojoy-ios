@@ -55,6 +55,7 @@ struct MyProductsView: View {
                 listContent
             }
         }
+        .zjScreen()
         .navigationTitle(t("myProducts.title", "Мои товары"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -141,7 +142,6 @@ struct MyProductsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.zjGroupedBackground)
-            .zjScreen()
 
             NavigationLink {
                 ProductEditView(mode: .create) { Task { await model.load() } }

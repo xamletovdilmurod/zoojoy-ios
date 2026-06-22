@@ -43,12 +43,13 @@ struct AnimalsListView: View {
                         } label: {
                             AnimalRow(animal: animal)
                         }
+                        .zjRow()
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
-                    .zjScreen()
                 }
             }
+            .zjScreen()
             .navigationTitle(t("animals.title", "Питомцы"))
         }
         .task { if model.animals.isEmpty { await model.load() } }

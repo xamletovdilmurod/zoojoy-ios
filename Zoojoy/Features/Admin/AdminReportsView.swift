@@ -82,12 +82,13 @@ struct AdminReportsView: View {
                     List(model.reports) { report in
                         Button { selected = report } label: { ReportRow(report: report) }
                             .buttonStyle(.plain)
+                            .zjRow()
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
-                    .zjScreen()
                 }
             }
+            .zjScreen()
         }
         .navigationTitle(t("admin.reports.title", "Жалобы"))
         .navigationBarTitleDisplayMode(.inline)

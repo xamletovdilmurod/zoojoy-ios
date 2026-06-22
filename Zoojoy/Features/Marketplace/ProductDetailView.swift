@@ -70,6 +70,7 @@ struct ProductDetailView: View {
                 Color.clear
             }
         }
+        .zjScreen()
         .animation(.easeInOut(duration: 0.25), value: model.detail == nil)
         .animation(.easeInOut(duration: 0.25), value: model.loading)
         .navigationTitle(t("marketplace.product.title", "Товар"))
@@ -139,7 +140,6 @@ struct ProductDetailView: View {
             }
         }
         .background(Color.zjGroupedBackground)
-        .zjScreen()
         .navigationDestination(item: Binding(
             get: { model.openedConversationId },
             set: { model.openedConversationId = $0 }

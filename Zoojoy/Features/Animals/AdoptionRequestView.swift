@@ -90,6 +90,7 @@ struct AdoptionRequestView: View {
                 Color.clear
             }
         }
+        .zjScreen()
         .navigationTitle(t("adoption.request.title", "Заявка на усыновление"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.request == nil { await model.load() } }
@@ -138,7 +139,6 @@ struct AdoptionRequestView: View {
             }
             Button(t("common.no", "Нет"), role: .cancel) {}
         } message: { Text(t("adoption.request.cancelBody", "Можно подать снова позже.")) }
-        .zjScreen()
     }
 
     @ViewBuilder

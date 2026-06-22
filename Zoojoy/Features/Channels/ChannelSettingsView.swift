@@ -83,6 +83,7 @@ struct ChannelSettingsView: View {
                 .shimmering()
             }
         }
+        .zjScreen()
         .navigationTitle(t("channelSettings.title", "Настройки канала"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.channel == nil { await model.load() } }
@@ -157,6 +158,5 @@ struct ChannelSettingsView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .zjScreen()
     }
 }

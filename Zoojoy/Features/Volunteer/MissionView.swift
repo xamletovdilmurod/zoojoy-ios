@@ -129,6 +129,7 @@ struct MissionView: View {
                 detail(mission)
             }
         }
+        .zjScreen()
         .navigationTitle(t("volunteer.detailTitle", "Миссия"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showApply) { applySheet }
@@ -180,7 +181,6 @@ struct MissionView: View {
                 .padding(16)
                 .padding(.bottom, 90)
             }
-            .zjScreen()
             ctaBar(mission)
         }
     }

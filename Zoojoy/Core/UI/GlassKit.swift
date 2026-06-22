@@ -176,6 +176,16 @@ extension View {
     func zjScreen() -> some View {
         self
             .scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.zjGroupedBackground.ignoresSafeArea())
+    }
+
+    /// Per-row background for `.plain` List rows — clears the opaque system row
+    /// fill so the navy page shows through. THE reason `.plain` lists stayed
+    /// pure-black: scrollContentBackground only clears the List's own backdrop,
+    /// not the per-row cell fills, and on `.plain` those rows are full-bleed.
+    /// (Grouped/Form rows are left alone so their elevated cards keep contrast.)
+    func zjRow() -> some View {
+        listRowBackground(Color.clear)
     }
 }

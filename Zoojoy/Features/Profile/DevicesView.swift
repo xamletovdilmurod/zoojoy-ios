@@ -61,9 +61,9 @@ struct DevicesView: View {
                     }
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.devices)
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("profile.devices", "Мои устройства"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }

@@ -51,6 +51,7 @@ struct AdminChatMonitorView: View {
                 List(model.convos) { convo in
                     ConvoCard(convo: convo)
                         .listRowSeparator(.hidden)
+                        .zjRow()
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { confirmDelete = convo } label: {
                                 Label(t("common.delete", "Удалить"), systemImage: "trash")
@@ -65,9 +66,9 @@ struct AdminChatMonitorView: View {
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("admin.chat.title", "Монитор чатов"))
         .navigationBarTitleDisplayMode(.inline)
         .task {

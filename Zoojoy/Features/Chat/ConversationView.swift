@@ -467,7 +467,7 @@ struct ConversationView: View {
                 set: { if !$0 { model.actionError = nil } })) {
                 Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.actionError ?? "") }
-            .background(Color.zjGroupedBackground)
+            .background(Color.zjGroupedBackground.ignoresSafeArea())
             .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searchOpen { searchBar } }
             .overlay(alignment: .bottomTrailing) { scrollToBottomButton(proxy) }

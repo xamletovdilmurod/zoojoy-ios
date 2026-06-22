@@ -132,6 +132,7 @@ struct AdoptionDealView: View {
                 Color.clear
             }
         }
+        .zjScreen()
         .navigationTitle(model.detail?.deal.animal.title ?? t("adoption.deal.title", "Сделка"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.detail == nil { await model.load() } }
@@ -183,7 +184,6 @@ struct AdoptionDealView: View {
             }
             .padding()
         }
-        .zjScreen()
     }
 
     @ViewBuilder

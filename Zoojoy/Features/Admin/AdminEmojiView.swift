@@ -75,9 +75,9 @@ struct AdminEmojiView: View {
                     .buttonStyle(.bordered)
                     .padding(.bottom)
                 }
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("admin.emoji.title", "Эмодзи"))
         .navigationBarTitleDisplayMode(.inline)
         .inAppBrowser(url: $adminLink)

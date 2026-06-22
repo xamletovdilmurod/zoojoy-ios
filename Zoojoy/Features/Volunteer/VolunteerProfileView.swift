@@ -83,6 +83,7 @@ struct VolunteerProfileView: View {
                 form(profile)
             }
         }
+        .zjScreen()
         .navigationTitle(t("volunteer.ctaIWant", "Я хочу помогать"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -160,7 +161,6 @@ struct VolunteerProfileView: View {
             }
             .padding(16)
         }
-        .zjScreen()
     }
 
     private func tierCard(_ profile: VolunteerProfile) -> some View {

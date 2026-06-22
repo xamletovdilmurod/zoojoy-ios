@@ -63,6 +63,7 @@ struct ShelterView: View {
                 detailSkeleton
             }
         }
+        .zjScreen()
         .navigationTitle(model.shelter?.name ?? t("volunteer.shelterFallback", "Приют"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.shelter == nil { await model.load() } }
@@ -140,7 +141,6 @@ struct ShelterView: View {
             .padding(.vertical)
         }
         .refreshable { await model.load() }
-        .zjScreen()
     }
 
     private func header(_ shelter: Shelter) -> some View {

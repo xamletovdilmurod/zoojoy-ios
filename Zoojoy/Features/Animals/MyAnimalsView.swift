@@ -61,13 +61,14 @@ struct MyAnimalsView: View {
                         AnimalRow(animal: animal)
                     }
                     .zoomSource(id: animal.id, in: heroNS)
+                    .zjRow()
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
-                .zjScreen()
                 .transition(.opacity)
             }
         }
+        .zjScreen()
         .navigationTitle(t("profileOwner.rowMyListings", "Мои объявления"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

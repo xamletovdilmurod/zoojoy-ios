@@ -45,6 +45,7 @@ struct ClinicsView: View {
     }
 
     @ViewBuilder private var content: some View {
+        Group {
         if model.loading && model.clinics.isEmpty {
             ScrollView {
                 VStack(spacing: 12) {
@@ -94,8 +95,9 @@ struct ClinicsView: View {
                 .padding(.bottom, 24)
             }
             .refreshable { await model.load() }
-            .zjScreen()
         }
+        }
+        .zjScreen()
     }
 }
 

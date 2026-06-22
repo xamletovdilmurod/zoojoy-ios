@@ -66,6 +66,7 @@ struct ShelterDashboardView: View {
                     dashboardSkeleton
                 }
             }
+            .zjScreen()
             .navigationTitle(t("shelter.dashboard.title", "Кабинет"))
         }
         .task { if model.dashboard == nil { await model.load() } }
@@ -180,7 +181,6 @@ struct ShelterDashboardView: View {
             }
         }
         .refreshable { await model.load() }
-        .zjScreen()
     }
 
     private func heroCard(_ dashboard: ShelterDashboard) -> some View {

@@ -55,12 +55,13 @@ struct ChannelSubscribersView: View {
                     } label: {
                         SubscriberRow(subscriber: sub, heroNS: heroNS)
                     }
+                    .zjRow()
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("channels.subscribers.title", "Подписчики"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

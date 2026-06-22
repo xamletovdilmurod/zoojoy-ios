@@ -56,6 +56,7 @@ struct GuardianView: View {
                 Color.clear
             }
         }
+        .zjScreen()
         .navigationTitle(t("guardian.title", "Стать куратором"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -108,6 +109,5 @@ struct GuardianView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .zjScreen()
     }
 }

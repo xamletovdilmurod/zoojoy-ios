@@ -123,6 +123,7 @@ struct EditAnimalView: View {
                 Color.clear
             }
         }
+        .zjScreen()
         .overlay(alignment: .top) { savedToast }
         .navigationTitle(t("common.edit", "Редактировать"))
         .navigationBarTitleDisplayMode(.inline)
@@ -255,6 +256,5 @@ struct EditAnimalView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .zjScreen()
     }
 }

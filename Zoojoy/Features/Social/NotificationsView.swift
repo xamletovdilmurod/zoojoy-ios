@@ -73,12 +73,13 @@ struct NotificationsView: View {
                 List(model.page.results) { item in
                     rowLink(for: item)
                         .listRowInsets(.init(top: 6, leading: 12, bottom: 6, trailing: 12))
+                        .zjRow()
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("notifications.title", "Уведомления"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

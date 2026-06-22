@@ -52,12 +52,13 @@ struct LostAnimalsView: View {
                         LostRow(report: report)
                     }
                     .zoomSource(id: report.animal.id, in: heroNS)
+                    .zjRow()
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("home.shortLostPets", "Потеряшки"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

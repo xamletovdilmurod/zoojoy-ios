@@ -56,6 +56,7 @@ struct SellerView: View {
                 Color.clear
             }
         }
+        .zjScreen()
         .navigationTitle(model.seller?.storeName ?? t("marketplace.seller.title", "Магазин"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.seller == nil { await model.load() } }
@@ -115,7 +116,6 @@ struct SellerView: View {
             }
         }
         .background(Color.zjGroupedBackground)
-        .zjScreen()
     }
 
     private var skeleton: some View {

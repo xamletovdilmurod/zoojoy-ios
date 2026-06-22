@@ -81,12 +81,13 @@ struct AdminUsersView: View {
                     List(model.users) { user in
                         Button { selected = user } label: { UserRow(user: user) }
                             .buttonStyle(.plain)
+                            .zjRow()
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
-                    .zjScreen()
                 }
             }
+            .zjScreen()
         }
         .navigationTitle(t("admin.users.title", "Пользователи"))
         .navigationBarTitleDisplayMode(.inline)

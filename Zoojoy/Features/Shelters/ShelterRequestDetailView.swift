@@ -139,6 +139,7 @@ struct ShelterRequestDetailView: View {
                 }
             }
         }
+        .zjScreen()
         .navigationTitle(model.request?.requester.name ?? t("shelterRequest.title", "Заявка"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.request == nil { await model.load() } }
@@ -271,7 +272,6 @@ struct ShelterRequestDetailView: View {
             }
             Button(t("common.cancel", "Отмена"), role: .cancel) {}
         }
-        .zjScreen()
     }
 
     private func hero(_ request: ShelterRequest) -> some View {

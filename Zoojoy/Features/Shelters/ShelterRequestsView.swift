@@ -86,6 +86,7 @@ struct ShelterRequestsView: View {
                 listContent
             }
         }
+        .zjScreen()
         .navigationTitle(t("profileOwner.statRequests", "Заявки"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.requests.isEmpty { await model.load() } }
@@ -111,11 +112,13 @@ struct ShelterRequestsView: View {
             }
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             .listRowSeparator(.hidden)
+            .zjRow()
 
             if model.filtered.isEmpty {
                 ContentUnavailableView(t("shelterRequests.empty.title", "Заявок пока нет"), systemImage: "tray",
                     description: Text(t("shelterRequests.empty.description", "Когда усыновители заинтересуются вашими питомцами, их заявки появятся здесь.")))
                 .listRowSeparator(.hidden)
+                .zjRow()
             } else {
                 ForEach(model.filtered) { request in
                     NavigationLink {
@@ -123,12 +126,12 @@ struct ShelterRequestsView: View {
                     } label: {
                         ShelterRequestRow(request: request)
                     }
+                    .zjRow()
                 }
             }
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
-        .zjScreen()
     }
 }
 

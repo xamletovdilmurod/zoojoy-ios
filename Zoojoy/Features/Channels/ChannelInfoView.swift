@@ -50,6 +50,7 @@ struct ChannelInfoView: View {
                 infoSkeleton
             }
         }
+        .zjScreen()
         .navigationTitle(t("channels.info.title", "Информация"))
         .navigationBarTitleDisplayMode(.inline)
         .inAppBrowser(browser)
@@ -146,7 +147,6 @@ struct ChannelInfoView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .zjScreen()
     }
 
     private var infoSkeleton: some View {

@@ -132,9 +132,9 @@ struct PetDiaryView: View {
                     }
                 }
                 .refreshable { await model.load() }
-                .zjScreen()
             }
         }
+        .zjScreen()
         .navigationTitle(t("diary.title", "Дневник питомца"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

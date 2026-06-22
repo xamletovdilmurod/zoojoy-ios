@@ -117,6 +117,7 @@ struct ShelterAnimalsView: View {
                 listContent
             }
         }
+        .zjScreen()
         .navigationTitle(t("shelters.animals.title", "Питомцы"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $model.query, prompt: t("shelters.animals.searchPrompt", "Поиск по имени, породе…"))
@@ -153,6 +154,7 @@ struct ShelterAnimalsView: View {
             filterStrip
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 .listRowSeparator(.hidden)
+                .zjRow()
 
             if model.filtered.isEmpty {
                 ContentUnavailableView(
@@ -164,15 +166,16 @@ struct ShelterAnimalsView: View {
                         ? t("shelters.animals.empty.message", "Опубликуйте первого, и он появится в каталоге Zoojoy.")
                         : t("shelters.animals.noMatch", "Попробуйте другой запрос или фильтр.")))
                 .listRowSeparator(.hidden)
+                .zjRow()
             } else {
                 ForEach(model.filtered) { animal in
                     row(animal)
+                        .zjRow()
                 }
             }
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
-        .zjScreen()
     }
 
     private var filterStrip: some View {

@@ -164,6 +164,7 @@ struct UserSearchView: View {
                 tabBar
                 content
             }
+            .zjScreen()
             .navigationTitle(t("userSearch.title", "Поиск"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
@@ -221,13 +222,16 @@ struct UserSearchView: View {
                 if model.fetching && model.people.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .zjRow()
                 } else if let error = model.error, model.people.isEmpty {
                     LoadFailureView(message: error) { model.queryChanged() }
+                        .zjRow()
                 } else if model.people.isEmpty {
                     Text(trimmed.isEmpty
                          ? t("userSearch.emptyPrompt", "Введите запрос, чтобы найти пользователей.")
                          : t("userSearch.peopleNotFound", "Никого не нашли. Попробуйте другой запрос."))
                         .font(.footnote).foregroundStyle(.secondary)
+                        .zjRow()
                 } else {
                     ForEach(model.people) { user in
                         NavigationLink {
@@ -236,12 +240,12 @@ struct UserSearchView: View {
                         } label: {
                             UserSearchRow(user: user, heroID: user.id, heroNS: heroNS)
                         }
+                        .zjRow()
                     }
                 }
             }
         }
         .listStyle(.plain)
-        .zjScreen()
     }
 
     private var channelsResults: some View {
@@ -251,11 +255,14 @@ struct UserSearchView: View {
                 if model.channelsLoading && model.channels.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .zjRow()
                 } else if let error = model.channelsError, model.channels.isEmpty {
                     LoadFailureView(message: error) { Task { await model.loadChannels() } }
+                        .zjRow()
                 } else if list.isEmpty {
                     Text(trimmed.isEmpty ? t("userSearch.noChannelsYet", "Каналов пока нет.") : t("userSearch.channelsNotFound", "Каналов не найдено."))
                         .font(.footnote).foregroundStyle(.secondary)
+                        .zjRow()
                 } else {
                     ForEach(list) { channel in
                         NavigationLink {
@@ -267,12 +274,12 @@ struct UserSearchView: View {
                             ChannelSearchRow(channel: channel, heroID: channel.id, heroNS: heroNS)
                         }
                         .buttonStyle(.plain)
+                        .zjRow()
                     }
                 }
             }
         }
         .listStyle(.plain)
-        .zjScreen()
     }
 
     private var groupsResults: some View {
@@ -282,11 +289,14 @@ struct UserSearchView: View {
                 if model.groupsLoading && model.groups.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .zjRow()
                 } else if let error = model.groupsError, model.groups.isEmpty {
                     LoadFailureView(message: error) { Task { await model.loadGroups() } }
+                        .zjRow()
                 } else if list.isEmpty {
                     Text(trimmed.isEmpty ? t("userSearch.notInGroups", "Вы пока не в группах.") : t("userSearch.groupsNotFound", "Групп не найдено."))
                         .font(.footnote).foregroundStyle(.secondary)
+                        .zjRow()
                 } else {
                     ForEach(list) { group in
                         NavigationLink {
@@ -295,12 +305,12 @@ struct UserSearchView: View {
                             GroupSearchRow(group: group)
                         }
                         .buttonStyle(.plain)
+                        .zjRow()
                     }
                 }
             }
         }
         .listStyle(.plain)
-        .zjScreen()
     }
 }
 

@@ -57,29 +57,31 @@ struct DirectoryEntryView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let entry = model.entry {
-            ScrollView {
-                VStack(spacing: 0) {
-                    cover(entry)
-                    identityCard(entry)
-                        .padding(.horizontal, 16)
-                        .padding(.top, -36)
+        Group {
+            if let entry = model.entry {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        cover(entry)
+                        identityCard(entry)
+                            .padding(.horizontal, 16)
+                            .padding(.top, -36)
 
-                    let phones = entry.resolvedPhones
-                    if !phones.isEmpty { phonesSection(phones) }
-                    if !entry.description.isEmpty { descriptionSection(entry) }
-                    socialSection(entry)
-                    if let first = phones.first { callCTA(first) }
+                        let phones = entry.resolvedPhones
+                        if !phones.isEmpty { phonesSection(phones) }
+                        if !entry.description.isEmpty { descriptionSection(entry) }
+                        socialSection(entry)
+                        if let first = phones.first { callCTA(first) }
+                    }
+                    .padding(.bottom, 40)
                 }
-                .padding(.bottom, 40)
+                .ignoresSafeArea(edges: .top)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                skeleton
             }
-            .ignoresSafeArea(edges: .top)
-            .zjScreen()
-        } else if let error = model.error {
-            LoadFailureView(message: error) { Task { await model.load() } }
-        } else {
-            skeleton
         }
+        .zjScreen()
     }
 
     /// Cold-load placeholder — cover band → overlapping identity card →

@@ -113,6 +113,7 @@ struct CuratorRequestView: View {
                 detail(req)
             }
         }
+        .zjScreen()
         .navigationTitle(model.request.map { "\(t("volunteer.curatorRequestTitle", "Запрос")) #\($0.id)" } ?? t("volunteer.curatorRequestTitle", "Запрос"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showResolve) { resolveSheet }
@@ -191,7 +192,6 @@ struct CuratorRequestView: View {
                 .padding(16)
                 .padding(.bottom, canAssign || canResolve ? 140 : 16)
             }
-            .zjScreen()
 
             if canAssign || canResolve {
                 VStack(spacing: 8) {

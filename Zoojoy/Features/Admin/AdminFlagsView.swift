@@ -69,13 +69,14 @@ struct AdminFlagsView: View {
                                  onReview: { Task { await model.review(flag) } },
                                  onVerdict: { v in Task { await model.verdict(flag, v) } })
                             .listRowSeparator(.hidden)
+                            .zjRow()
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
-                    .zjScreen()
                 }
             }
         }
+        .zjScreen()
         .navigationTitle(t("admin.flags.title", "AI-флаги"))
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.flags.isEmpty { await model.load() } }

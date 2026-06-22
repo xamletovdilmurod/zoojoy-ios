@@ -98,13 +98,14 @@ struct CatalogView: View {
                                 AnimalRow(animal: animal)
                             }
                             .zoomSource(id: animal.id, in: heroNS)
+                            .zjRow()
                         }
                         .listStyle(.plain)
                         .refreshable { await model.load() }
-                        .zjScreen()
                     }
                 }
             }
+            .zjScreen()
             .navigationTitle(t("tabs.catalog", "Каталог"))
             .searchable(text: $model.query, prompt: t("catalog.searchPrompt", "Поиск по породе, городу…"))
             .onSubmit(of: .search) { Task { await model.load() } }

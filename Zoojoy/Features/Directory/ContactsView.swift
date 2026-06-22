@@ -100,6 +100,7 @@ struct ContactsView: View {
             searchAndAdd
             content
         }
+        .zjScreen()
         .navigationTitle(t("contacts.title", "Контакты"))
         .navigationBarTitleDisplayMode(.large)
         .dismissKeyboardOnTap()
@@ -190,12 +191,12 @@ struct ContactsView: View {
                             Label(t("common.delete", "Удалить"), systemImage: "trash")
                         }
                     }
+                    .zjRow()
                 }
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.load() }
-            .zjScreen()
         }
     }
 

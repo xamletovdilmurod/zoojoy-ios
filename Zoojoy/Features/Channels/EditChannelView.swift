@@ -96,6 +96,7 @@ struct EditChannelView: View {
                 form
             }
         }
+        .zjScreen()
         .navigationTitle(t("chat.editing", "Редактирование"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -155,6 +156,5 @@ struct EditChannelView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .zjScreen()
     }
 }

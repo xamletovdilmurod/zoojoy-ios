@@ -68,6 +68,7 @@ struct ShelterDonationsView: View {
                 donationsSkeleton
             }
         }
+        .zjScreen()
         .navigationTitle(t("shelter.donations.title", "Донаты"))
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()
@@ -120,7 +121,6 @@ struct ShelterDonationsView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
-        .zjScreen()
     }
 
     private var heroCard: some View {

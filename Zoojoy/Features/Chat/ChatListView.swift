@@ -256,6 +256,7 @@ struct ChatListView: View {
 
     @ViewBuilder
     private var content: some View {
+        Group {
         if model.loading && model.conversations.isEmpty {
             ScrollView {
                 tabPicker
@@ -277,6 +278,7 @@ struct ChatListView: View {
                 tabPicker
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .zjRow()
 
                 if model.tab == .all {
                     Button {
@@ -285,6 +287,7 @@ struct ChatListView: View {
                         SavedMessagesRow()
                     }
                     .buttonStyle(.plain)
+                    .zjRow()
                 }
 
                 ForEach(model.filtered) { convo in
@@ -320,6 +323,7 @@ struct ChatListView: View {
                             .tint(.indigo)
                         }
                     }
+                    .zjRow()
                 }
 
                 if model.filtered.isEmpty && !model.loading {
@@ -337,12 +341,14 @@ struct ChatListView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 40)
                     .listRowSeparator(.hidden)
+                    .zjRow()
                 }
             }
             .listStyle(.plain)
             .refreshable { await model.load() }
-            .zjScreen()
         }
+        }
+        .zjScreen()
     }
 
     /// Animate the tab change through a proxy binding so the segment swap
