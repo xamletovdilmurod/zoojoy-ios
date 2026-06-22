@@ -13,11 +13,11 @@ struct AppTab {
     let makeRoot: (Router) -> AnyView
 }
 
-/// The app shell: a real UIKit `UITabBarController` (so `hidesBottomBarWhenPushed`
-/// works — SwiftUI's `TabView` is not a `UITabBarController` on iOS 26) hosting
-/// one `UINavigationController` per tab. The tab bar uses a classic opaque
-/// `UITabBarAppearance` (not the iOS 26 floating Liquid Glass pill) so UIKit
-/// slides it in lockstep with `hidesBottomBarWhenPushed` on the interactive pop.
+/// The app shell: a real UIKit `UITabBarController` hosting one
+/// `UINavigationController` per tab. The iOS 26 floating Liquid Glass tab bar is
+/// kept as a PERSISTENT layer — pushed pages do not hide it (the floating bar
+/// can't be slid in lockstep with an interactive pop, so instead of fighting it
+/// the bar simply stays and pages render with it in place).
 struct AppShell: UIViewControllerRepresentable {
     @Binding var selection: Int
     let env: AppEnvironment
@@ -29,22 +29,9 @@ struct AppShell: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UITabBarController {
         let tabBarController = UITabBarController()
         tabBarController.delegate = context.coordinator
-
-        // Classic opaque, edge-pinned bar — NOT the iOS 26 floating Liquid Glass
-        // pill. The floating bar is composited outside the nav controller's
-        // transition hierarchy, so UIKit can't slide it in lockstep with an
-        // interactive swipe-back (confirmed iOS 26 regression). An opaque
-        // appearance reverts to a bottom-edge bar that slides with the list
-        // exactly like Telegram. (Telegram-night #232E3C dark / secondary light.)
-        let tabAppearance = UITabBarAppearance()
-        tabAppearance.configureWithOpaqueBackground()
-        tabAppearance.backgroundColor = UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.137, green: 0.180, blue: 0.235, alpha: 1)
-                : .secondarySystemBackground
-        }
-        tabBarController.tabBar.standardAppearance = tabAppearance
-        tabBarController.tabBar.scrollEdgeAppearance = tabAppearance
+        // Keep the iOS 26 floating Liquid Glass bar (no appearance override). It
+        // stays visible as a persistent layer; pushed pages render with it in
+        // place rather than hiding it.
 
         var controllers: [UIViewController] = []
         for tab in tabs {
@@ -94,9 +81,9 @@ struct AppShell: UIViewControllerRepresentable {
 }
 
 /// Per-tab navigation controller. Hardens the interactive edge-swipe-back so it
-/// never sticks (the documented frozen-gesture bug) and so the tab bar slides
-/// back in smoothly with the list on pop / cancelled swipe — keeping the
-/// system back chevron and the native hidesBottomBarWhenPushed coordination.
+/// never sticks (the documented frozen-gesture bug), keeping the system back
+/// chevron + free right-slide. The tab bar is persistent (not hidden on push),
+/// so the pushed page just slides off on back, revealing the list under the bar.
 final class AppNavController: UINavigationController, UIGestureRecognizerDelegate, UINavigationControllerDelegate {
     private var duringPush = false
 

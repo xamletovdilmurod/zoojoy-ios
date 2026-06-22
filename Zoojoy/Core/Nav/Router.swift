@@ -15,25 +15,15 @@ final class Router: ObservableObject {
     init(env: AppEnvironment) { self.env = env }
 
     func push<V: View>(_ destination: V, animated: Bool = true) {
-        push(destination, hidesBar: Self.hidesBar(for: V.self), animated: animated)
-    }
-
-    func push<V: View>(_ destination: V, hidesBar: Bool, animated: Bool = true) {
         let injected = env.inject(destination).environment(\.router, self)
         let host = UIHostingController(rootView: injected)
-        host.hidesBottomBarWhenPushed = hidesBar
+        // Persistent tab bar: pushed pages do NOT hide it. The iOS 26 floating
+        // Liquid Glass bar stays put as a layer; the page renders with it in
+        // place (content flows above it). This embraces the iOS 26 behavior
+        // instead of fighting the un-slideable hide/restore.
         nav?.pushViewController(host, animated: animated)
     }
 
     func pop(animated: Bool = true) { nav?.popViewController(animated: animated) }
     func popToRoot(animated: Bool = true) { nav?.popToRootViewController(animated: animated) }
-
-    /// Screens that must hide the tab bar when pushed. A SwiftUI
-    /// `.toolbar(.hidden, for: .tabBar)` does NOTHING under the UIKit shell, so
-    /// any new full-screen pushed screen that needs the bar gone must be listed
-    /// here. ChannelView is intentionally absent — it is only ever presented as
-    /// a fullScreenCover (modal), never pushed through this router.
-    static func hidesBar<V>(for type: V.Type) -> Bool {
-        type == ConversationView.self || type == SupportView.self
-    }
 }
