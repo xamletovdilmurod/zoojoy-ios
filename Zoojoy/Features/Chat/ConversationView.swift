@@ -17,6 +17,11 @@ struct ConversationView: View {
     @StateObject private var model: ConversationViewModel
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
+    /// Non-nil when hosted in the UIKit shell (Chats tab): the header-tap profile
+    /// push goes through it so the bar stays hidden on the profile too. In a
+    /// plain SwiftUI stack (the other tabs) it is nil and `$profileLink` drives
+    /// the push instead.
+    @Environment(\.router) private var router
 
     @State private var showCircleRecorder = false
     @State private var deleteCandidate: Message?
@@ -379,7 +384,10 @@ struct ConversationView: View {
         let username = model.presence?.username
             ?? model.conversation?.otherUser?.username
             ?? peer?.username
-        if let username, !username.isEmpty { profileLink = ProfileLink(username: username) }
+        if let username, !username.isEmpty {
+            if let router { router.push(UserProfileView(username: username)) }
+            else { profileLink = ProfileLink(username: username) }
+        }
     }
 
     // MARK: - Message list

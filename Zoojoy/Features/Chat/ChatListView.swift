@@ -202,7 +202,10 @@ struct ChatListView: View {
     /// pushed ConversationView hides the tab bar itself (.toolbar(.hidden,
     /// for:.tabBar)); the list root sets NO tab-bar visibility so the list
     /// keeps its bar and the system restores it on back.
-    @State private var path: [ChatRoute] = []
+    /// The Chats tab is hosted in the UIKit shell, so navigation is driven
+    /// through the router (a pushed ConversationView then hides the tab bar with
+    /// the native slide). No SwiftUI NavigationStack here.
+    @Environment(\.router) private var router
 
     /// The signed-in user's id — used to render a read-receipt mark on a
     /// row whose last message is mine (matching the RN list).
@@ -212,44 +215,30 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            content
-                .navigationTitle(t("chatList.title", "Сообщения"))
-                .navigationBarTitleDisplayMode(.large)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showNewGroup = true } label: {
-                            Image(systemName: "person.2.badge.plus")
-                        }
+        content
+            .navigationTitle(t("chatList.title", "Сообщения"))
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNewGroup = true } label: {
+                        Image(systemName: "person.2.badge.plus")
                     }
                 }
-                .navigationDestination(for: ChatRoute.self) { route in
-                    switch route {
-                    case let .conversation(convo):
-                        ConversationView(conversationId: convo.id, seed: convo)
-                    case let .conversationId(id):
-                        ConversationView(conversationId: id)
-                    }
+            }
+            .sheet(isPresented: $showNewGroup) {
+                NewGroupView { newId in
+                    showNewGroup = false
+                    router?.push(ConversationView(conversationId: newId))
                 }
-                // The tab bar is hidden by the pushed ConversationView itself
-                // (.toolbar(.hidden, for:.tabBar) on the detail), NOT here:
-                // asserting any tab-bar visibility on this root either hides the
-                // bar on the list too or overrides the detail's hide.
-                .sheet(isPresented: $showNewGroup) {
-                    NewGroupView { newId in
-                        showNewGroup = false
-                        path.append(.conversationId(newId))
-                    }
-                }
-        }
-        .task {
-            await model.load()
-            model.startPolling()
-        }
-        // Live: any conversation that gets a new message refreshes the list
-        // (bump + unread) instantly over the user socket — no waiting on poll.
-        .onChange(of: realtime.conversationTick) { _, _ in Task { await model.load() } }
-        .onDisappear { model.stopPolling() }
+            }
+            .task {
+                await model.load()
+                model.startPolling()
+            }
+            // Live: any conversation that gets a new message refreshes the list
+            // (bump + unread) instantly over the user socket — no waiting on poll.
+            .onChange(of: realtime.conversationTick) { _, _ in Task { await model.load() } }
+            .onDisappear { model.stopPolling() }
     }
 
     @ViewBuilder
@@ -280,7 +269,7 @@ struct ChatListView: View {
 
                 if model.tab == .all {
                     Button {
-                        Task { if let id = await model.openSavedMessages() { path.append(.conversationId(id)) } }
+                        Task { if let id = await model.openSavedMessages() { router?.push(ConversationView(conversationId: id)) } }
                     } label: {
                         SavedMessagesRow()
                     }
@@ -290,7 +279,7 @@ struct ChatListView: View {
 
                 ForEach(model.filtered) { convo in
                     Button {
-                        path.append(.conversation(convo))
+                        router?.push(ConversationView(conversationId: convo.id, seed: convo))
                     } label: {
                         ConversationRow(conversation: convo,
                                         pinned: model.isPinned(convo),

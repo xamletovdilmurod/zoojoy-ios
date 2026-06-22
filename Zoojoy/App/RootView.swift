@@ -118,40 +118,58 @@ struct SignedInView: View {
     /// the «Ещё» menu's pushed sections — has ProfileStore in its environment.
     /// Without this, opening Settings/Support from the menu crashed with
     /// "No ObservableObject of type ProfileStore found".
+    @EnvironmentObject private var auth: AuthStore
+    @EnvironmentObject private var realtime: RealtimeStore
+    @EnvironmentObject private var loc: LocStore
+    @AppStorage("pref.theme") private var theme = "system"
     @StateObject private var profileStore = ProfileStore()
-    /// Bound tab selection so we can give a subtle, gentle confirmation when
-    /// the user switches tabs. The binding does not change the per-tab
-    /// NavigationStacks — each tab still owns its own stack as before.
+    /// Bound tab selection; the shell fires a selection haptic on change.
     @State private var tab = 0
 
-    var body: some View {
-        TabView(selection: $tab) {
-            HomeFeedView()
-                .tag(0)
-                .tabItem { Label(t("tabs.home", "Главная"), systemImage: "house.fill") }
-
-            CatalogView()
-                .tag(1)
-                .tabItem { Label(t("tabs.catalog", "Каталог"), systemImage: "pawprint.fill") }
-
-            ChatListView()
-                .tag(2)
-                .tabItem { Label(t("tabs.chats", "Чаты"), systemImage: "bubble.left.and.bubble.right.fill") }
-
-            MoreMenuView(isStaff: user.isStaff == true)
-                .tag(3)
-                .tabItem { Label(t("publicProfile.more", "Ещё"), systemImage: "square.grid.2x2.fill") }
-
-            ProfileView()
-                .tag(4)
-                .tabItem { Label(t("tabs.profile", "Профиль"), systemImage: "person.crop.circle.fill") }
+    private var scheme: ColorScheme? {
+        switch theme {
+        case "light": return .light
+        case "dark": return .dark
+        default: return nil
         }
-        .glassTabBar()
-        .zjScreen()
-        // A light tap each time the active tab changes — gentle tactile
-        // confirmation, no visual motion that could fight the NavigationStacks.
-        .sensoryFeedback(.selection, trigger: tab)
-        .environmentObject(profileStore)
+    }
+
+    var body: some View {
+        let env = AppEnvironment(auth: auth, realtime: realtime,
+                                 profile: profileStore, loc: loc, colorScheme: scheme)
+        // UIKit UITabBarController shell (not SwiftUI TabView) so a pushed chat
+        // can hide the tab bar with the native slide. Stage 1: only the Chats
+        // tab is router-driven; the other four host their existing SwiftUI nav
+        // with the UIKit bar hidden, so they look and behave exactly as before.
+        return AppShell(
+            selection: $tab,
+            env: env,
+            tabs: [
+                AppTab(tag: 0, title: t("tabs.home", "Главная"),
+                       systemImage: "house.fill", hidesNavBar: true) { _ in
+                    AnyView(env.inject(HomeFeedView()))
+                },
+                AppTab(tag: 1, title: t("tabs.catalog", "Каталог"),
+                       systemImage: "pawprint.fill", hidesNavBar: true) { _ in
+                    AnyView(env.inject(CatalogView()))
+                },
+                AppTab(tag: 2, title: t("tabs.chats", "Чаты"),
+                       systemImage: "bubble.left.and.bubble.right.fill", hidesNavBar: false) { router in
+                    AnyView(env.inject(ChatListView()).environment(\.router, router))
+                },
+                AppTab(tag: 3, title: t("publicProfile.more", "Ещё"),
+                       systemImage: "square.grid.2x2.fill", hidesNavBar: true) { _ in
+                    AnyView(env.inject(MoreMenuView(isStaff: user.isStaff == true)))
+                },
+                AppTab(tag: 4, title: t("tabs.profile", "Профиль"),
+                       systemImage: "person.crop.circle.fill", hidesNavBar: true) { _ in
+                    AnyView(env.inject(ProfileView()))
+                },
+            ],
+            badge: { _ in nil }
+        )
+        .ignoresSafeArea()
+        .id(theme)
         .dismissKeyboardOnTap()
     }
 }

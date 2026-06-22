@@ -127,6 +127,11 @@ final class UserProfileViewModel: ObservableObject {
 struct UserProfileView: View {
     @StateObject private var model: UserProfileViewModel
     @Environment(\.dismiss) private var dismiss
+    /// Non-nil when hosted in the UIKit shell (reached from a chat): onward
+    /// conversation opens push through it so the tab bar stays hidden. Nil in
+    /// plain SwiftUI stacks (the other tabs), where `$openedConversation` drives
+    /// the push.
+    @Environment(\.router) private var router
     @State private var showMore = false
     @State private var openedConversation: Conversation?
     @State private var reportURL: URL?
@@ -187,7 +192,12 @@ struct UserProfileView: View {
     }
 
     private func openDirect() {
-        Task { if let convo = await model.startDirect() { openedConversation = convo } }
+        Task {
+            if let convo = await model.startDirect() {
+                if let router { router.push(ConversationView(conversationId: convo.id, seed: convo)) }
+                else { openedConversation = convo }
+            }
+        }
     }
 
     private func reportProfile(_ p: PublicProfile) {
@@ -650,7 +660,8 @@ struct UserProfileView: View {
     /// a link opens the in-app browser.
     private func sharedHistorySection(_ p: PublicProfile) -> some View {
         SharedHistorySection(userId: p.id) { convoId in
-            openedConversation = Conversation(id: convoId)
+            if let router { router.push(ConversationView(conversationId: convoId)) }
+            else { openedConversation = Conversation(id: convoId) }
         }
     }
 
