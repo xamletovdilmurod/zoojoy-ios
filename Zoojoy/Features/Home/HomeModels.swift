@@ -104,9 +104,11 @@ enum HomeRoute: Identifiable, Hashable {
         case .clinics247:   ClinicsView()
         case .lostPets:     LostAnimalsView()
         case .notifications: NotificationsView()
-        case .profile:      ProfileView()
-        case .adoption:     AdoptionListView()
-        case .catalog:      CatalogView()
+        // These three are tab roots that lost their own NavigationStack for the
+        // UIKit shell; as a Home modal they need a stack of their own.
+        case .profile:      NavigationStack { ProfileView() }
+        case .adoption:     NavigationStack { AdoptionListView() }
+        case .catalog:      NavigationStack { CatalogView() }
         }
     }
 }

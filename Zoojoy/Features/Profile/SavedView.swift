@@ -141,7 +141,7 @@ struct SavedView: View {
         } else {
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(model.filtered) { animal in
-                    NavigationLink {
+                    RouterLink {
                         AnimalDetailView(slug: animal.slug)
                             .zoomTarget(id: animal.id, in: heroNS)
                     } label: {

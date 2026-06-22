@@ -57,7 +57,6 @@ struct AdoptionListView: View {
     }
 
     var body: some View {
-        NavigationStack {
             Group {
                 if model.deals.isEmpty && model.requests.isEmpty && model.loading {
                     ScrollView { SkeletonList(count: 6, style: .card) }
@@ -73,7 +72,7 @@ struct AdoptionListView: View {
                         if !model.openRequests.isEmpty {
                             Section(t("adoption.list.section.requests", "Заявки на усыновление")) {
                                 ForEach(model.openRequests) { req in
-                                    NavigationLink {
+                                    RouterLink {
                                         AdoptionRequestView(requestId: req.id)
                                     } label: {
                                         RequestRow(req: req, mine: myId == req.requester.id)
@@ -84,7 +83,7 @@ struct AdoptionListView: View {
                         if !model.deals.isEmpty {
                             Section(t("adoption.list.section.deals", "Активные сделки")) {
                                 ForEach(model.deals) { deal in
-                                    NavigationLink {
+                                    RouterLink {
                                         AdoptionDealView(dealId: deal.id)
                                     } label: {
                                         DealRow(deal: deal, mine: myId == deal.receiver.id)
@@ -95,7 +94,7 @@ struct AdoptionListView: View {
                         if !model.closedRequests.isEmpty {
                             Section(t("adoption.list.section.history", "История заявок")) {
                                 ForEach(model.closedRequests) { req in
-                                    NavigationLink {
+                                    RouterLink {
                                         AdoptionRequestView(requestId: req.id)
                                     } label: {
                                         RequestRow(req: req, mine: myId == req.requester.id)
@@ -109,8 +108,7 @@ struct AdoptionListView: View {
             }
             .zjScreen()
             .navigationTitle(t("adoption.list.title", "Передачи питомцев"))
-        }
-        .task { await model.load() }
+            .task { await model.load() }
     }
 }
 

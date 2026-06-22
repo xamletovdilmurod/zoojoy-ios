@@ -101,7 +101,6 @@ struct CatalogView: View {
     @Namespace private var heroNS
 
     var body: some View {
-        NavigationStack {
             VStack(spacing: 0) {
                 speciesChips
                 Group {
@@ -124,9 +123,8 @@ struct CatalogView: View {
                     } else {
                         List {
                             ForEach(model.animals) { animal in
-                                NavigationLink {
+                                RouterLink {
                                     AnimalDetailView(slug: animal.slug)
-                                        .zoomTarget(id: animal.id, in: heroNS)
                                 } label: {
                                     AnimalRow(animal: animal)
                                 }
@@ -166,8 +164,7 @@ struct CatalogView: View {
             .sheet(isPresented: $filterSheet) {
                 CatalogFilterSheet(model: model)
             }
-        }
-        .task { if model.animals.isEmpty { await model.load() } }
+            .task { if model.animals.isEmpty { await model.load() } }
     }
 
     private var speciesOptions: [(key: String?, label: String, symbol: String)] {

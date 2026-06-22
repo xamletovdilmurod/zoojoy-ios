@@ -141,7 +141,6 @@ struct HomeFeedView: View {
     private var scopedFresh: [Animal] { Array(scopedFeed.prefix(8)) }
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
@@ -215,13 +214,16 @@ struct HomeFeedView: View {
             .overlay(alignment: .bottomTrailing) { newListingFAB }
             .overlay(alignment: .top) { thanksToast }
             .zjScreen()
-        }
-        .task { if model.feed.isEmpty { await model.load() } }
+            .task { if model.feed.isEmpty { await model.load() } }
         .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {
             NewAnimalView(onCreated: { handleCreated($0) })
         }
         .sheet(item: $route) { r in
+            // A modal is its own world: clear the router so any router-aware
+            // view inside navigates within the sheet's own NavigationStack
+            // instead of pushing behind the sheet onto the tab's UIKit stack.
             r.destination
+                .environment(\.router, nil)
                 .presentationDragIndicator(.visible)
         }
     }
@@ -301,14 +303,12 @@ struct HomeFeedView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(fresh) { animal in
-                            NavigationLink {
+                            RouterLink {
                                 AnimalDetailView(slug: animal.slug)
-                                    .zoomTarget(id: animal.id, in: heroNS)
                             } label: {
                                 HomeAnimalChip(animal: animal)
                             }
                             .buttonStyle(.plain)
-                            .zoomSource(id: animal.id, in: heroNS)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -472,14 +472,12 @@ private struct HomeHeroCarousel: View {
         VStack(spacing: 8) {
             TabView(selection: $index) {
                 ForEach(Array(animals.enumerated()), id: \.element.id) { i, animal in
-                    NavigationLink {
+                    RouterLink {
                         AnimalDetailView(slug: animal.slug)
-                            .zoomTarget(id: animal.id, in: heroNS)
                     } label: {
                         HomeHeroCard(animal: animal)
                     }
                     .buttonStyle(.plain)
-                    .zoomSource(id: animal.id, in: heroNS)
                     .tag(i)
                     .padding(.horizontal, 16)
                 }

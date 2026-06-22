@@ -100,6 +100,9 @@ struct AnimalDetailView: View {
     @State private var deleted = false
     @State private var openConversationId: Int?
     @Environment(\.dismiss) private var dismiss
+    /// Non-nil inside the UIKit shell: pushes the owner chat through the router
+    /// so the tab bar slides away. Nil in a plain SwiftUI stack → `$openConversationId`.
+    @Environment(\.router) private var router
 
     init(slug: String) {
         self.slug = slug
@@ -308,7 +311,7 @@ struct AnimalDetailView: View {
         VStack(spacing: 10) {
             if isOwner {
                 VStack(spacing: 8) {
-                    NavigationLink {
+                    RouterLink {
                         EditAnimalView(slug: slug) { Task { await model.load() } }
                     } label: { ActionRow(systemImage: "pencil", title: t("common.edit", "Редактировать")) }
 
@@ -337,7 +340,12 @@ struct AnimalDetailView: View {
                 .background(Color.zjElevated, in: RoundedRectangle(cornerRadius: 16))
             } else if currentUserId != nil, currentUserId != d.owner.id {
                 Button {
-                    Task { if let id = await model.startConversation() { openConversationId = id } }
+                    Task {
+                        if let id = await model.startConversation() {
+                            if let router { router.push(ConversationView(conversationId: id)) }
+                            else { openConversationId = id }
+                        }
+                    }
                 } label: {
                     HStack {
                         if model.actionBusy { ProgressView().tint(.white) }
@@ -359,7 +367,7 @@ struct AnimalDetailView: View {
             }
 
             if d.shelter != nil, currentUserId != nil, currentUserId != d.owner.id {
-                NavigationLink {
+                RouterLink {
                     GuardianView(slug: slug)
                 } label: {
                     Label(t("animalDetail.becomeGuardian", "💜 Стать куратором"), systemImage: "heart")
@@ -369,7 +377,7 @@ struct AnimalDetailView: View {
                 }
             }
 
-            NavigationLink {
+            RouterLink {
                 PetDiaryView(slug: slug, animalTitle: d.title, primaryImage: d.primaryImage,
                              ownerId: d.owner.id)
             } label: {
@@ -380,7 +388,7 @@ struct AnimalDetailView: View {
             }
 
             if isOwner {
-                NavigationLink {
+                RouterLink {
                     LostPetReportView(slug: slug, animalTitle: d.title,
                                       city: d.city, primaryImage: d.primaryImage)
                 } label: {

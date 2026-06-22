@@ -54,7 +54,7 @@ struct MyAnimalsView: View {
                 .transition(.opacity)
             } else {
                 List(model.animals) { animal in
-                    NavigationLink {
+                    RouterLink {
                         AnimalDetailView(slug: animal.slug)
                             .zoomTarget(id: animal.id, in: heroNS)
                     } label: {

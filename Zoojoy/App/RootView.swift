@@ -146,12 +146,12 @@ struct SignedInView: View {
             env: env,
             tabs: [
                 AppTab(tag: 0, title: t("tabs.home", "Главная"),
-                       systemImage: "house.fill", hidesNavBar: true) { _ in
-                    AnyView(env.inject(HomeFeedView()))
+                       systemImage: "house.fill", hidesNavBar: false) { router in
+                    AnyView(env.inject(HomeFeedView()).environment(\.router, router))
                 },
                 AppTab(tag: 1, title: t("tabs.catalog", "Каталог"),
-                       systemImage: "pawprint.fill", hidesNavBar: true) { _ in
-                    AnyView(env.inject(CatalogView()))
+                       systemImage: "pawprint.fill", hidesNavBar: false) { router in
+                    AnyView(env.inject(CatalogView()).environment(\.router, router))
                 },
                 AppTab(tag: 2, title: t("tabs.chats", "Чаты"),
                        systemImage: "bubble.left.and.bubble.right.fill", hidesNavBar: false) { router in
@@ -162,8 +162,8 @@ struct SignedInView: View {
                     AnyView(env.inject(MoreMenuView(isStaff: user.isStaff == true)))
                 },
                 AppTab(tag: 4, title: t("tabs.profile", "Профиль"),
-                       systemImage: "person.crop.circle.fill", hidesNavBar: true) { _ in
-                    AnyView(env.inject(ProfileView()))
+                       systemImage: "person.crop.circle.fill", hidesNavBar: false) { router in
+                    AnyView(env.inject(ProfileView()).environment(\.router, router))
                 },
             ],
             badge: { _ in nil }

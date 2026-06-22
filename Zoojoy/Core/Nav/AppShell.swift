@@ -33,7 +33,7 @@ struct AppShell: UIViewControllerRepresentable {
         for tab in tabs {
             let router = Router(env: env)
             let host = UIHostingController(rootView: tab.makeRoot(router))
-            let nav = UINavigationController(rootViewController: host)
+            let nav = AppNavController(rootViewController: host)
             router.nav = nav
             context.coordinator.routers.append(router)
             nav.setNavigationBarHidden(tab.hidesNavBar, animated: false)
@@ -59,6 +59,7 @@ struct AppShell: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UITabBarControllerDelegate {
+
         @Binding var selection: Int
         weak var tabBarController: UITabBarController?
         var routers: [Router] = []
@@ -72,5 +73,34 @@ struct AppShell: UIViewControllerRepresentable {
             let idx = tabBarController.selectedIndex
             if selection != idx { selection = idx }
         }
+    }
+}
+
+/// Per-tab navigation controller. Hardens the interactive edge-swipe-back so it
+/// never sticks (the documented frozen-gesture bug) and so the tab bar slides
+/// back in smoothly with the list on pop / cancelled swipe — keeping the
+/// system back chevron and the native hidesBottomBarWhenPushed coordination.
+final class AppNavController: UINavigationController, UIGestureRecognizerDelegate, UINavigationControllerDelegate {
+    private var duringPush = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        delegate = self
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    override func pushViewController(_ viewController: UIViewController, animated: Bool) {
+        duringPush = true
+        super.pushViewController(viewController, animated: animated)
+    }
+
+    func navigationController(_ navigationController: UINavigationController,
+                              didShow viewController: UIViewController, animated: Bool) {
+        duringPush = false
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer == interactivePopGestureRecognizer else { return true }
+        return viewControllers.count > 1 && !duringPush
     }
 }

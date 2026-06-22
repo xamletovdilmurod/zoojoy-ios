@@ -74,7 +74,6 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 ScrollOffsetReporter(space: "profileScroll")
                 if store.loading && me == nil {
@@ -99,21 +98,20 @@ struct ProfileView: View {
                 // Share lives in the referral card at the bottom — keeping the
                 // toolbar minimal (Settings · Edit) for the Telegram-clean look.
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
+                    RouterLink {
                         EditProfileView().environmentObject(store)
                     } label: {
                         Image(systemName: "square.and.pencil")
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
+                    RouterLink {
                         SettingsView().environmentObject(store)
                     } label: {
                         Image(systemName: "gearshape")
                     }
                 }
             }
-        }
         .environmentObject(store)
         .task { await store.load(); await store.loadCounts() }
         // Re-fetch /users/me/ each time the profile appears so the listings /
@@ -217,19 +215,19 @@ struct ProfileView: View {
 
     private var statTiles: some View {
         HStack(spacing: 10) {
-            NavigationLink {
+            RouterLink {
                 MyAnimalsView()
             } label: {
                 StatTile(icon: "square.stack.3d.up.fill",
                          value: String(me?.listingsCount ?? store.listingsCountLive ?? 0), label: t("profileOwner.statListings", "Объявления"), tint: profileCoral)
             }
-            NavigationLink {
+            RouterLink {
                 AdoptionListView()
             } label: {
                 StatTile(icon: "doc.text.fill",
                          value: String(me?.requestsCount ?? store.requestsCountLive ?? 0), label: t("profileOwner.statRequests", "Заявки"), tint: profileViolet)
             }
-            NavigationLink {
+            RouterLink {
                 PawsView().environmentObject(store)
             } label: {
                 StatTile(icon: "pawprint.fill",
@@ -260,7 +258,7 @@ struct ProfileView: View {
     }
 
     private var premiumRow: some View {
-        NavigationLink {
+        RouterLink {
             PremiumView().environmentObject(store)
         } label: {
             HStack(spacing: 12) {
@@ -285,7 +283,7 @@ struct ProfileView: View {
     /// hides the acquisition prompt from regular users). Mirrors the RN
     /// premium CTA card.
     private var premiumCTA: some View {
-        NavigationLink {
+        RouterLink {
             PremiumView().environmentObject(store)
         } label: {
             HStack(spacing: 14) {
@@ -320,15 +318,15 @@ struct ProfileView: View {
 
     private var accountSection: some View {
         ProfileSection(title: t("profileOwner.sectionAccountTitle", "Аккаунт")) {
-            NavigationLink { SecurityView().environmentObject(store) } label: {
+            RouterLink { SecurityView().environmentObject(store) } label: {
                 ProfileNavRow(icon: "shield.fill", tint: .green,
                               title: t("profile.security", "Безопасность"), subtitle: t("profileOwner.securitySub", "Пароль · 2FA · резервный email"))
             }
-            NavigationLink { BlockedUsersView() } label: {
+            RouterLink { BlockedUsersView() } label: {
                 ProfileNavRow(icon: "person.crop.circle.badge.xmark", tint: profileViolet,
                               title: t("profileOwner.rowPrivacy", "Конфиденциальность"), subtitle: t("profileOwner.privacySub", "Заблокированные пользователи"))
             }
-            NavigationLink { DevicesView() } label: {
+            RouterLink { DevicesView() } label: {
                 ProfileNavRow(icon: "iphone", tint: .blue,
                               title: t("profileOwner.devices", "Устройства"), subtitle: t("profile.devicesSub", "Активные сессии"))
             }
@@ -337,13 +335,13 @@ struct ProfileView: View {
 
     private var activitySection: some View {
         ProfileSection(title: t("profileOwner.sectionActivityTitle", "Активность")) {
-            NavigationLink { AdoptionListView() } label: {
+            RouterLink { AdoptionListView() } label: {
                 ProfileNavRow(icon: "doc.text.fill", tint: profileCoral, title: t("profileOwner.rowMyRequests", "Мои заявки"))
             }
-            NavigationLink { MyAnimalsView() } label: {
+            RouterLink { MyAnimalsView() } label: {
                 ProfileNavRow(icon: "list.bullet", tint: profileCoralLight, title: t("profileOwner.rowMyListings", "Мои объявления"))
             }
-            NavigationLink { SavedView() } label: {
+            RouterLink { SavedView() } label: {
                 ProfileNavRow(icon: "heart.fill", tint: profileCoral, title: t("tabs.saved", "Избранное"))
             }
         }
@@ -351,15 +349,15 @@ struct ProfileView: View {
 
     private var settingsSection: some View {
         ProfileSection(title: t("profileOwner.sectionSupport", "Оформление и поддержка")) {
-            NavigationLink { SettingsView().environmentObject(store) } label: {
+            RouterLink { SettingsView().environmentObject(store) } label: {
                 ProfileNavRow(icon: "slider.horizontal.3", tint: profileCoral,
                               title: t("profile.settings", "Настройки"), subtitle: t("profileOwner.settingsSub", "Язык · тема · приватность"))
             }
-            NavigationLink { DataStorageView() } label: {
+            RouterLink { DataStorageView() } label: {
                 ProfileNavRow(icon: "arrow.down.circle.fill", tint: .cyan,
                               title: t("profileOwner.rowData", "Данные и память"), subtitle: t("profileOwner.dataSub", "Авто-загрузка · кэш"))
             }
-            NavigationLink { SupportView().environmentObject(store) } label: {
+            RouterLink { SupportView().environmentObject(store) } label: {
                 ProfileNavRow(icon: "questionmark.circle.fill", tint: .green,
                               title: t("profile.supportLabel", "Поддержка"), subtitle: t("profileOwner.supportSub", "Напишите команде Zoojoy"))
             }
