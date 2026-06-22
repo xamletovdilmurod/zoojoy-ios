@@ -170,22 +170,22 @@ struct HomeFeedView: View {
                 let q = (p * 100).rounded() / 100
                 if q != headerCollapse { headerCollapse = q }
             }
-            // FIXED top bar on ONE glass pane (covers the status bar so nothing
-            // bleeds above). The bar's height is CONSTANT and everything stays
-            // put while you scroll — the greeting (avatar, name, bell), the
-            // search pill, and the scope chips all remain visible; only a
-            // hairline fades in as the feed slides UNDER the glass.
+            // FIXED top bar on ONE glass pane (covers the status bar). On scroll
+            // it COMPACTS to just the name + the search pill (with the location):
+            // the avatar, the greeting prefix, the bell and the scope chips fade
+            // and fold away. The search pill stays put. Driven render-side by the
+            // quantized headerCollapse so it tracks the finger smoothly.
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     HomeGreetingLockup(user: currentUser,
                                        unread: realtime.unreadNotifications,
-                                       collapse: 0,
+                                       collapse: headerCollapse,
                                        reduceMotion: reduceMotion) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
-                        .frame(height: 46, alignment: .top)
+                        .frame(height: 46 - 20 * headerCollapse, alignment: .top)
                         .clipped()
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 10 - 2 * headerCollapse)
 
                     HomeSearchBar(city: model.dominantCity, collapse: 0) {
                         route = .catalog
@@ -194,7 +194,10 @@ struct HomeFeedView: View {
                     .padding(.bottom, 10)
 
                     HomeScopeRail(selected: $scope)
-                        .padding(.bottom, 10)
+                        .frame(height: 44 - 44 * headerCollapse, alignment: .top)
+                        .clipped()
+                        .opacity(1 - headerCollapse)
+                        .padding(.bottom, 10 - 10 * headerCollapse)
                 }
                 .background {
                     Rectangle().fill(.ultraThinMaterial)
@@ -392,28 +395,36 @@ private struct HomeGreetingLockup: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 12 * (1 - collapse)) {
             Button { onRoute(.profile) } label: { avatar }
                 .buttonStyle(.plain)
+                .frame(width: 40 * (1 - collapse))
+                .opacity(1 - collapse)
+                .clipped()
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(eyebrow)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .frame(height: 17 * (1 - collapse), alignment: .leading)
+                    .opacity(1 - collapse)
+                    .clipped()
+                // The NAME stays through the whole collapse — it and the search
+                // pill below are what's left of the compacted header.
                 Text(name)
                     .font(.system(size: 20, weight: .heavy))
                     .foregroundStyle(.primary)
             }
             .lineLimit(1)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
             Button { onRoute(.notifications) } label: { bell }
                 .buttonStyle(.plain)
+                .frame(width: 44 * (1 - collapse))
+                .opacity(1 - collapse)
+                .clipped()
         }
-        .opacity(1 - collapse)
-        .scaleEffect(reduceMotion ? 1 : 1 - 0.06 * collapse, anchor: .topLeading)
-        .offset(y: reduceMotion ? 0 : -6 * collapse)
     }
 
     private var avatar: some View {
