@@ -36,10 +36,16 @@ enum AuthExtraAPI {
         let captchaAnswer: String
     }
 
-    /// `POST /auth/register/mobile/`. The backend returns `{access,
-    /// refresh, user}` on success, which the caller funnels into
-    /// `AuthStore.completeSignIn`.
-    static func register(_ payload: RegisterPayload) async throws -> AuthTokenResponse {
+    struct RegisterResponse: Decodable { let detail: String? }
+
+    /// `POST /auth/register/mobile/`. The backend CREATES the account
+    /// (inactive), sends a verification email, and returns 201
+    /// `{detail: "Письмо для подтверждения отправлено…"}` — NOT tokens. The
+    /// user verifies via the emailed link, then signs in. (Decoding this as
+    /// `{access,refresh,user}` was the "Не удалось обработать ответ сервера"
+    /// bug: the account was made but the client couldn't parse the response.)
+    @discardableResult
+    static func register(_ payload: RegisterPayload) async throws -> RegisterResponse {
         try await api.request("auth/register/mobile/", method: .post, body: payload, authed: false)
     }
 

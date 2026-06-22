@@ -40,6 +40,8 @@
 "auth.usernamePlaceholder": "ivan_pets",
 "auth.fullNamePlaceholder": "Ivan Ivanov",
 "auth.fillAllFields": "Barcha maydonlarni to'ldiring",
+"auth.checkEmailTitle": "Emailni tasdiqlang",
+"auth.checkEmailBody": "Tasdiqlash xati pochtangizga yuborildi. Xatdagi havolani oching, so'ng tizimga kiring.",
 "auth.passwordsDontMatch": "Parollar mos emas",
 "auth.loginError": "Kirishda xatolik",
 "auth.invalidCredentials": "Email yoki parol noto'g'ri",

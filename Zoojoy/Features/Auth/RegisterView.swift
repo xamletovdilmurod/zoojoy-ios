@@ -136,8 +136,11 @@ struct RegisterView: View {
             withAnimation { appeared = true }
         }
         .task { await model.loadCaptcha() }
-        .onChange(of: model.signedIn) { _, done in
-            if let r = done { auth.completeSignIn(access: r.access, refresh: r.refresh, user: r.user) }
+        .alert(t("auth.checkEmailTitle", "Подтвердите email"),
+               isPresented: $model.verificationSent) {
+            Button(t("common.ok", "OK")) { dismiss() }
+        } message: {
+            Text(t("auth.checkEmailBody", "Мы отправили письмо для подтверждения на вашу почту. Откройте ссылку из письма, затем войдите."))
         }
         .sheet(isPresented: $showGoogle) { GoogleAuthView() }
     }
@@ -311,8 +314,10 @@ final class RegisterModel: ObservableObject {
     @Published var captcha: AuthExtraAPI.Captcha?
     @Published var busy = false
     @Published var error: String?
-    /// Set on success so the View can call `AuthStore.completeSignIn`.
-    @Published var signedIn: AuthTokenResponse?
+    /// Set on success: the account is created and a verification email was
+    /// sent. The View shows "check your email" and routes back to login (the
+    /// backend requires email verification before sign-in).
+    @Published var verificationSent = false
 
     func loadCaptcha() async {
         do {
@@ -345,7 +350,8 @@ final class RegisterModel: ObservableObject {
                 captchaChallenge: captcha.challenge,
                 captchaAnswer: captchaAnswer.trimmingCharacters(in: .whitespaces)
             ))
-            signedIn = res
+            _ = res
+            verificationSent = true
         } catch {
             self.error = zjErrorMessage(error)
             // A bad captcha answer is the common failure — refresh it.

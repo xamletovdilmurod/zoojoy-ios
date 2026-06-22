@@ -40,6 +40,8 @@
 "auth.usernamePlaceholder": "ivan_pets",
 "auth.fullNamePlaceholder": "Иван Иванов",
 "auth.fillAllFields": "Заполни все поля",
+"auth.checkEmailTitle": "Подтвердите email",
+"auth.checkEmailBody": "Мы отправили письмо для подтверждения на вашу почту. Откройте ссылку из письма, затем войдите.",
 "auth.passwordsDontMatch": "Пароли не совпадают",
 "auth.loginError": "Ошибка входа",
 "auth.invalidCredentials": "Неверный email или пароль",
