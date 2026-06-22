@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import PhotosUI
 import Photos
 import AVFoundation
@@ -45,6 +46,10 @@ struct ConversationView: View {
     /// detector is suppressed and a single clean animation runs (no per-frame
     /// pin re-assert fighting it).
     @State private var jumpingDown = false
+    /// The underlying UIScrollView, captured so the scroll-to-bottom button can
+    /// do a smooth, reliable native scroll — SwiftUI's ScrollViewReader.scrollTo
+    /// is flaky to the bottom on iOS 26 (smooth = doesn't land, landing = janky).
+    @State private var uiScrollView: UIScrollView?
     @State private var showLocationPicker = false
     /// When true the location picker opens primed for a LIVE share.
     @State private var locationPickerLive = false
@@ -383,6 +388,10 @@ struct ConversationView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 4) {
+                    ScrollViewAccessor { sv in
+                        if uiScrollView !== sv { uiScrollView = sv }
+                    }
+                    .frame(height: 0)
                     if model.loading && model.messages.isEmpty {
                         MessageSkeletonList()
                     } else if model.messages.isEmpty {
@@ -566,12 +575,21 @@ struct ConversationView: View {
     /// it; the flag clears AFTER the animation settles (no mid-flight re-scroll,
     /// which is what made it janky). A user drag cancels it via onUserScrollBegan.
     private func jumpToBottom(_ proxy: ScrollViewProxy) {
-        let target = lastRowID ?? bottomAnchor
         pinning = false
         jumpingDown = true
         model.scrolledUp = false
-        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(target, anchor: .bottom) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { jumpingDown = false }
+        if let sv = uiScrollView {
+            // Native smooth scroll straight to the content bottom — reliable
+            // where ScrollViewReader.scrollTo is not.
+            let maxY = max(-sv.adjustedContentInset.top,
+                           sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height)
+            sv.setContentOffset(CGPoint(x: 0, y: maxY), animated: true)
+        } else {
+            withAnimation(.easeInOut(duration: 0.35)) {
+                proxy.scrollTo(lastRowID ?? bottomAnchor, anchor: .bottom)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { jumpingDown = false }
     }
 
     private func handleScrollDistance(_ dist: CGFloat, _ proxy: ScrollViewProxy) {
@@ -1336,6 +1354,31 @@ private struct ForwardPickerView: View {
                 conversations = list
             }
             loading = false
+        }
+    }
+}
+
+/// Captures the UIScrollView backing a SwiftUI ScrollView by walking up from a
+/// zero-size probe placed inside the scroll content. Lets the chat do a smooth,
+/// reliable native scroll-to-bottom (setContentOffset) where ScrollViewReader
+/// is flaky on iOS 26.
+private struct ScrollViewAccessor: UIViewRepresentable {
+    let onResolve: (UIScrollView) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(frame: .zero)
+        v.isUserInteractionEnabled = false
+        v.backgroundColor = .clear
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        DispatchQueue.main.async {
+            var ancestor = uiView.superview
+            while let cur = ancestor {
+                if let scroll = cur as? UIScrollView { onResolve(scroll); return }
+                ancestor = cur.superview
+            }
         }
     }
 }
