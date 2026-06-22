@@ -143,9 +143,13 @@ extension Color {
     static let zjBackground = zjDynamic(
         dark: UIColor(red: 0.090, green: 0.129, blue: 0.169, alpha: 1),   // #17212B
         light: .systemBackground)
-    /// grouped page base — replaces .systemGroupedBackground
+    /// grouped page base — replaces .systemGroupedBackground. Same DARK value
+    /// as zjBackground on purpose: iOS resolves systemBackground and
+    /// systemGroupedBackground to the same colour in dark, so a "base" surface
+    /// (e.g. the home search band) and a "grouped" page must match or one
+    /// visibly stands out. (Light keeps the distinct system grouped colour.)
     static let zjGroupedBackground = zjDynamic(
-        dark: UIColor(red: 0.055, green: 0.086, blue: 0.129, alpha: 1),   // #0E1621
+        dark: UIColor(red: 0.090, green: 0.129, blue: 0.169, alpha: 1),   // #17212B (matches zjBackground)
         light: .systemGroupedBackground)
     /// elevated surface (cards, bubbles) — replaces .secondarySystemBackground
     static let zjElevated = zjDynamic(
