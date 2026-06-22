@@ -162,20 +162,16 @@ extension Color {
 }
 
 extension View {
-    /// App-wide Telegram-night page backdrop — DARK MODE ONLY (light untouched).
-    /// `.scrollContentBackground(.hidden)` is an ENVIRONMENT value, so setting it
-    /// once high up (on the TabView) propagates to every descendant List / Form /
-    /// ScrollView in every tab and pushed screen: they go transparent and reveal
-    /// the soft GlassBackdrop instead of the system's pure-black. Pages that
-    /// already paint their own backdrop just get the same one behind them.
-    @ViewBuilder
-    func zjDarkBackdrop(_ scheme: ColorScheme) -> some View {
-        if scheme == .dark {
-            self
-                .scrollContentBackground(.hidden)
-                .background(GlassBackdrop())
-        } else {
-            self
-        }
+    /// Telegram-night page background, applied directly to a screen's root.
+    /// Hides the opaque scroll/List background (so the system pure-black no
+    /// longer shows) and paints the dynamic `zjGroupedBackground` behind —
+    /// which resolves to the soft dark blue-grey in dark mode and the normal
+    /// system grouped colour in light mode, so NO fragile colorScheme read is
+    /// needed and light mode stays correct. This is the proven pattern the
+    /// Profile / More screens already use, generalised.
+    func zjScreen() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(Color.zjGroupedBackground.ignoresSafeArea())
     }
 }
