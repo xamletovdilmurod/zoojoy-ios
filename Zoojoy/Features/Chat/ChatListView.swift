@@ -198,13 +198,10 @@ struct ChatListView: View {
     @State private var showNewGroup = false
 
     /// Telegram-exact navigation: the conversation is PUSHED onto this path
-    /// so it slides in from the RIGHT (free interactive edge-swipe back).
-    /// The list root asserts the tab bar VISIBLE and the pushed
-    /// ConversationView asserts it HIDDEN; tab-bar visibility resolves to the
-    /// top-most pushed view of this stack, so the list keeps the bar while it
-    /// is on top and the detail hides it once pushed. On pop or a cancelled
-    /// edge-swipe the stack returns to the root's explicit visible value, so
-    /// the bar restores deterministically instead of stranding mid-transition.
+    /// so it slides in from the RIGHT (free interactive edge-swipe back). The
+    /// pushed ConversationView hides the tab bar itself (.toolbar(.hidden,
+    /// for:.tabBar)); the list root sets NO tab-bar visibility so the list
+    /// keeps its bar and the system restores it on back.
     @State private var path: [ChatRoute] = []
 
     /// The signed-in user's id — used to render a read-receipt mark on a
@@ -226,14 +223,6 @@ struct ChatListView: View {
                         }
                     }
                 }
-                // Explicit VISIBLE baseline for the chat stack: the pushed
-                // ConversationView asserts .hidden, so tab-bar visibility
-                // resolves to this root while the list is on top and to the
-                // detail once pushed. On pop / cancelled edge-swipe it returns
-                // to this authoritative .visible instead of stranding the
-                // floating bar mid-transition or bleeding the hide onto the
-                // list during the push.
-                .toolbar(.visible, for: .tabBar)
                 .navigationDestination(for: ChatRoute.self) { route in
                     switch route {
                     case let .conversation(convo):
@@ -242,10 +231,10 @@ struct ChatListView: View {
                         ConversationView(conversationId: id)
                     }
                 }
-                // The list root asserts .toolbar(.visible, for:.tabBar) above;
-                // the pushed ConversationView asserts .hidden. Never assert
-                // .hidden at the root — that hides the bar for the list itself,
-                // the previously-reverted regression.
+                // The tab bar is hidden by the pushed ConversationView itself
+                // (.toolbar(.hidden, for:.tabBar) on the detail), NOT here:
+                // asserting any tab-bar visibility on this root either hides the
+                // bar on the list too or overrides the detail's hide.
                 .sheet(isPresented: $showNewGroup) {
                     NewGroupView { newId in
                         showNewGroup = false

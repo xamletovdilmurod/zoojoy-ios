@@ -99,11 +99,11 @@ struct ConversationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             // Hide the floating tab bar while the chat is on screen. A CONSTANT
-            // on the pushed detail, so tab-bar visibility resolves to it only
-            // while this view is top of whichever stack pushed it. Each tab
-            // owns its own NavigationStack, so the hide stays scoped to the
-            // active tab, and the stack root's visible value restores it on the
-            // system back / interactive edge-swipe.
+            // on the pushed detail (never on the list root — that would hide the
+            // bar on the list too / override this), so it resolves only while
+            // this view is top of whichever stack pushed it. Each tab owns its
+            // own NavigationStack, so the hide stays scoped to the active tab and
+            // the system restores the bar on back / interactive edge-swipe.
             .toolbar(.hidden, for: .tabBar)
             .background(ChatNavBarStyler())
         // Pushed onto its parent stack: the system supplies the leading back
@@ -559,22 +559,19 @@ struct ConversationView: View {
         return albumRows(section.messages).last?.id
     }
 
-    /// Smoothly ride to the newest message in ONE animation. Suppresses the
-    /// scroll-up detector for the duration (jumpingDown) so nothing re-asserts
-    /// scrollTo per frame and fights the animation; a guarded re-scroll backstops
-    /// a missed landing. A user drag cancels it via onUserScrollBegan.
+    /// Smoothly ride to the newest message in ONE uninterrupted animation.
+    /// Targets the last real row (a sized bubble) — scrollTo lands on it
+    /// reliably, unlike the zero-height anchor. `jumpingDown` suppresses the
+    /// scroll-up detector for the ride so nothing re-asserts scrollTo and snaps
+    /// it; the flag clears AFTER the animation settles (no mid-flight re-scroll,
+    /// which is what made it janky). A user drag cancels it via onUserScrollBegan.
     private func jumpToBottom(_ proxy: ScrollViewProxy) {
         let target = lastRowID ?? bottomAnchor
         pinning = false
         jumpingDown = true
         model.scrolledUp = false
-        withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(target, anchor: .bottom) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
-            if jumpingDown {
-                proxy.scrollTo(target, anchor: .bottom)
-                jumpingDown = false
-            }
-        }
+        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(target, anchor: .bottom) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { jumpingDown = false }
     }
 
     private func handleScrollDistance(_ dist: CGFloat, _ proxy: ScrollViewProxy) {
