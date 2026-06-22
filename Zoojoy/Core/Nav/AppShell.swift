@@ -99,9 +99,6 @@ struct AppShell: UIViewControllerRepresentable {
 /// system back chevron and the native hidesBottomBarWhenPushed coordination.
 final class AppNavController: UINavigationController, UIGestureRecognizerDelegate, UINavigationControllerDelegate {
     private var duringPush = false
-    /// Tracks the tab bar's intended visibility so we only animate it when it
-    /// actually flips (push into / pop out of a bar-hiding screen).
-    private var barShown = true
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -112,38 +109,6 @@ final class AppNavController: UINavigationController, UIGestureRecognizerDelegat
     override func pushViewController(_ viewController: UIViewController, animated: Bool) {
         duringPush = true
         super.pushViewController(viewController, animated: animated)
-    }
-
-    /// The iOS 26 floating tab bar pops full-width at the start of an interactive
-    /// pop instead of sliding with the list (Apple regression). We override that:
-    /// drive the bar's own horizontal translation through the transition
-    /// coordinator so it slides in from the left LOCKED to the (interactive)
-    /// gesture, in lockstep with the incoming list — Telegram-style.
-    func navigationController(_ navigationController: UINavigationController,
-                              willShow viewController: UIViewController, animated: Bool) {
-        guard let tabBar = tabBarController?.tabBar else { return }
-        // The bar is hidden while ANY screen in the resulting stack hides it.
-        let target = !navigationController.viewControllers.contains { $0.hidesBottomBarWhenPushed }
-        guard target != barShown else { return }
-        barShown = target
-
-        let off = CGAffineTransform(translationX: -(tabBar.frame.maxX + 24), y: 0)
-        guard let coordinator = transitionCoordinator else {
-            tabBar.transform = target ? .identity : off
-            return
-        }
-        // Start at the opposite end, then interpolate alongside the transition.
-        tabBar.transform = target ? off : .identity
-        coordinator.animate(alongsideTransition: { _ in
-            tabBar.transform = target ? .identity : off
-        }, completion: { ctx in
-            if ctx.isCancelled {
-                self.barShown = !target
-                tabBar.transform = target ? off : .identity
-            } else {
-                tabBar.transform = target ? .identity : off
-            }
-        })
     }
 
     func navigationController(_ navigationController: UINavigationController,
