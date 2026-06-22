@@ -127,6 +127,7 @@ struct ChannelsListView: View {
                     }
                     .listStyle(.insetGrouped)
                     .refreshable { await model.load() }
+                    .zjScreen()
                 }
             }
             .navigationTitle(t("home.channelsTitle", "Каналы"))

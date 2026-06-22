@@ -74,6 +74,7 @@ struct DirectoryEntryView: View {
                 .padding(.bottom, 40)
             }
             .ignoresSafeArea(edges: .top)
+            .zjScreen()
         } else if let error = model.error {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else {

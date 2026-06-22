@@ -214,6 +214,7 @@ struct DirectorySubmitView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .zjScreen()
     }
 
     @ViewBuilder private func fieldError(_ key: String) -> some View {

@@ -139,6 +139,7 @@ struct ProductDetailView: View {
             }
         }
         .background(Color.zjGroupedBackground)
+        .zjScreen()
         .navigationDestination(item: Binding(
             get: { model.openedConversationId },
             set: { model.openedConversationId = $0 }

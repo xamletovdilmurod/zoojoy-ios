@@ -108,5 +108,6 @@ struct GuardianView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .zjScreen()
     }
 }

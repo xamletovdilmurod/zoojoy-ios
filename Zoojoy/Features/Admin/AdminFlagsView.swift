@@ -72,6 +72,7 @@ struct AdminFlagsView: View {
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
+                    .zjScreen()
                 }
             }
         }

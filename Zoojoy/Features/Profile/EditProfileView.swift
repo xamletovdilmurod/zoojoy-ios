@@ -104,6 +104,7 @@ struct EditProfileView: View {
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
         .onAppear { model.seed(from: store.me) }
+        .zjScreen()
     }
 
     private var avatarSection: some View {

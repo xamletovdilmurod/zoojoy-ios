@@ -132,6 +132,7 @@ struct PetDiaryView: View {
                     }
                 }
                 .refreshable { await model.load() }
+                .zjScreen()
             }
         }
         .navigationTitle(t("diary.title", "Дневник питомца"))

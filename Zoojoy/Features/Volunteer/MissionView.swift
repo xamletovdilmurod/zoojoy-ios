@@ -180,6 +180,7 @@ struct MissionView: View {
                 .padding(16)
                 .padding(.bottom, 90)
             }
+            .zjScreen()
             ctaBar(mission)
         }
     }

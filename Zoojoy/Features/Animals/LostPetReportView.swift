@@ -141,6 +141,7 @@ struct LostPetReportView: View {
         .alert(t("lostPets.report.sentTitle", "Сообщение отправлено 📣"), isPresented: Binding(
             get: { model.doneMessage != nil }, set: { if !$0 { model.doneMessage = nil } }
         )) { Button(t("common.ok", "OK")) { dismiss() } } message: { Text(model.doneMessage ?? "") }
+        .zjScreen()
     }
 
     @ViewBuilder

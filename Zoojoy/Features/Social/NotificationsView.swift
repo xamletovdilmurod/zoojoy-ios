@@ -76,6 +76,7 @@ struct NotificationsView: View {
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
+                .zjScreen()
             }
         }
         .navigationTitle(t("notifications.title", "Уведомления"))

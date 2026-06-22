@@ -50,6 +50,7 @@ struct AdminSupportListView: View {
                 }
                 .listStyle(.insetGrouped)
                 .refreshable { await model.load() }
+                .zjScreen()
             }
         }
         .navigationTitle(t("profile.supportLabel", "Поддержка"))

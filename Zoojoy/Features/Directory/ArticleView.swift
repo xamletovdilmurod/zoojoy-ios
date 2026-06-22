@@ -99,6 +99,7 @@ struct ArticleView: View {
                 .padding(.horizontal, 20).padding(.vertical, 12)
                 .padding(.bottom, 28)
             }
+            .zjScreen()
         } else if let error = model.error {
             LoadFailureView(message: error) { Task { await model.load() } }
         } else {

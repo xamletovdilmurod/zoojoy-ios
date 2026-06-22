@@ -96,6 +96,7 @@ struct MyApplicationsView: View {
                     .padding(16)
                 }
                 .refreshable { await model.load() }
+                .zjScreen()
             }
         }
         .navigationTitle(t("volunteer.ctaMyApplications", "Мои отклики"))

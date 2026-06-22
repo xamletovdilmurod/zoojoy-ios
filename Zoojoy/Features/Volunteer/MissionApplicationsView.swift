@@ -90,6 +90,7 @@ struct MissionApplicationsView: View {
                     .padding(16)
                 }
                 .refreshable { await model.load() }
+                .zjScreen()
             }
         }
         .navigationTitle(t("volunteer.applicationsNavTitle", "Отклики"))

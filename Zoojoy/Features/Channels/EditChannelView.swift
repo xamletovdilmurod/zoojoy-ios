@@ -155,5 +155,6 @@ struct EditChannelView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .zjScreen()
     }
 }

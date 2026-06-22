@@ -180,6 +180,7 @@ struct ShelterDashboardView: View {
             }
         }
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private func heroCard(_ dashboard: ShelterDashboard) -> some View {

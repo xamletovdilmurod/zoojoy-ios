@@ -103,6 +103,7 @@ struct NewChannelView: View {
         .onChange(of: coverItem) { _, item in
             Task { model.cover = await loadFile(item, field: "cover", defaultName: "cover.jpg") }
         }
+        .zjScreen()
     }
 }
 

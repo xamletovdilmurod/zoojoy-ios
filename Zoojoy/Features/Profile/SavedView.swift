@@ -66,6 +66,7 @@ struct SavedView: View {
             .padding(.bottom, 32)
         }
         .background(Color.zjGroupedBackground)
+        .zjScreen()
         .navigationTitle(t("tabs.saved", "Избранное"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }

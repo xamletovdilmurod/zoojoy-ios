@@ -64,6 +64,7 @@ struct MyAnimalsView: View {
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
+                .zjScreen()
                 .transition(.opacity)
             }
         }

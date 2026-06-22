@@ -101,6 +101,7 @@ struct CatalogView: View {
                         }
                         .listStyle(.plain)
                         .refreshable { await model.load() }
+                        .zjScreen()
                     }
                 }
             }

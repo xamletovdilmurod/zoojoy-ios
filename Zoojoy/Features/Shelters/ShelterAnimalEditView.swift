@@ -211,6 +211,7 @@ struct ShelterAnimalEditView: View {
         } message: {
             Text(t("shelters.edit.deleteCardMessage", "Питомец будет удалён из каталога. Это действие нельзя отменить."))
         }
+        .zjScreen()
     }
 
     private var photoSection: some View {

@@ -332,6 +332,7 @@ struct ChannelView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refreshPosts() }
+            .zjScreen()
 
             Divider()
 

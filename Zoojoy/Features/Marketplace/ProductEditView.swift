@@ -235,6 +235,7 @@ struct ProductEditView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.zjGroupedBackground)
+        .zjScreen()
         .navigationTitle(model.navTitle)
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()

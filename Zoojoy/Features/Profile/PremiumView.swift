@@ -98,6 +98,7 @@ struct PremiumView: View {
         .alert(item: $model.alert) { item in
             Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text(t("common.ok", "OK"))))
         }
+        .zjScreen()
     }
 
     private var hero: some View {

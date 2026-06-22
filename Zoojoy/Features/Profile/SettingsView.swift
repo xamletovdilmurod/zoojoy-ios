@@ -102,6 +102,7 @@ struct SettingsView: View {
                                             set: { if !$0 { model.error = nil } })) {
             Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.error ?? "") }
+        .zjScreen()
     }
 
     private var languageSection: some View {

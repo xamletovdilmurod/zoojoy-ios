@@ -153,6 +153,7 @@ struct SecurityView: View {
         } message: {
             Text(t("security.deleteIrreversibleMessage", "Это действие необратимо. Профиль, объявления, переписки и сохранённое будут удалены."))
         }
+        .zjScreen()
     }
 
     private var passwordSection: some View {

@@ -119,6 +119,7 @@ struct AdminSettingsView: View {
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .zjScreen()
             }
         }
         .dismissKeyboardOnTap()

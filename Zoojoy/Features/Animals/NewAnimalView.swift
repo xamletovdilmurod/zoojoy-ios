@@ -116,6 +116,7 @@ struct NewAnimalView: View {
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .zjScreen()
                 footer
             }
             .dismissKeyboardOnTap()

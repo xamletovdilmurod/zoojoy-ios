@@ -224,6 +224,7 @@ struct UserProfileView: View {
         }
         .scrollOffset(space: "userprofile") { scrollY = $0 }
         .background(SocPalette.pageBG.ignoresSafeArea())
+        .zjScreen()
         .overlay(alignment: .bottom) {
             if copiedToast {
                 Text(t("common.copied", "Скопировано"))

@@ -75,6 +75,7 @@ struct AdminEmojiView: View {
                     .buttonStyle(.bordered)
                     .padding(.bottom)
                 }
+                .zjScreen()
             }
         }
         .navigationTitle(t("admin.emoji.title", "Эмодзи"))

@@ -140,6 +140,7 @@ struct ShelterView: View {
             .padding(.vertical)
         }
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private func header(_ shelter: Shelter) -> some View {

@@ -244,5 +244,6 @@ struct WelcomeIntentView: View {
             .padding(.bottom, 40)
         }
         .background(AuthPalette.cream.ignoresSafeArea())
+        .zjScreen()
     }
 }

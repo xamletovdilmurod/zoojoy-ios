@@ -178,6 +178,7 @@ struct SellerTeamView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Color.zjGroupedBackground)
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private var inviteForm: some View {

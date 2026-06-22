@@ -114,6 +114,7 @@ struct ShelterStoriesView: View {
             }
         }
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private func storyTile(_ story: ShelterStory) -> some View {

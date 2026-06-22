@@ -234,6 +234,7 @@ struct AnimalDetailView: View {
             Button(t("common.yes", "Да")) { Task { await model.setStatus("closed") } }
             Button(t("common.cancel", "Отмена"), role: .cancel) {}
         } message: { Text(t("animalDetail.closeConfirmBody", "Объявление скроется из поиска, можно будет снова открыть.")) }
+        .zjScreen()
     }
 
     @ViewBuilder

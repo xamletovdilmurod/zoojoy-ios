@@ -99,6 +99,7 @@ struct WallpaperView: View {
             .padding()
         }
         .background(Color.zjGroupedBackground)
+        .zjScreen()
         .navigationTitle(t("chatDetail.chatWallpaper", "Обои чата"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

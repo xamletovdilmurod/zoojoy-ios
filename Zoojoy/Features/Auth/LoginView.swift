@@ -41,6 +41,7 @@ struct LoginView: View {
                     .padding(.horizontal, 24)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .zjScreen()
             }
             .navigationBarHidden(true)
         }

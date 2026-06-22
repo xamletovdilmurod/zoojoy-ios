@@ -120,6 +120,7 @@ struct ShelterDonationsView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private var heroCard: some View {

@@ -65,6 +65,7 @@ struct VolunteerView: View {
                 .padding(.bottom, 100)
             }
             .refreshable { await model.load() }
+            .zjScreen()
 
             if canPost {
                 NavigationLink {

@@ -130,6 +130,7 @@ struct ShelterCuratorsView: View {
         }
         .listStyle(.plain)
         .refreshable { await model.load(meId: meId) }
+        .zjScreen()
     }
 
     private func curatorRow(_ request: CuratorRequest) -> some View {

@@ -125,6 +125,7 @@ struct ShelterMessagesView: View {
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private func filterLabel(_ f: ShelterMessagesViewModel.Filter) -> String {

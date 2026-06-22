@@ -126,6 +126,7 @@ struct NewCuratorRequestView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
+        .zjScreen()
         .navigationTitle(t("volunteer.curatorNewRequestTitle", "Новый запрос"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $createdId) { id in

@@ -115,6 +115,7 @@ struct SellerView: View {
             }
         }
         .background(Color.zjGroupedBackground)
+        .zjScreen()
     }
 
     private var skeleton: some View {

@@ -105,6 +105,7 @@ struct AdoptionListView: View {
                         }
                     }
                     .refreshable { await model.load() }
+                    .zjScreen()
                 }
             }
             .navigationTitle(t("adoption.list.title", "Передачи питомцев"))

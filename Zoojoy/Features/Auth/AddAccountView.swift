@@ -86,6 +86,7 @@ struct AddAccountView: View {
             .padding(.bottom, 32)
         }
         .background(AuthPalette.cream.ignoresSafeArea())
+        .zjScreen()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

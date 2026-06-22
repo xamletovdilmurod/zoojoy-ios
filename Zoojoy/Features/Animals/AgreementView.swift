@@ -161,6 +161,7 @@ struct AgreementView: View {
             }
             .padding()
         }
+        .zjScreen()
     }
 
     @MainActor

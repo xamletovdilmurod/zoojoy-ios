@@ -165,6 +165,7 @@ struct NewGroupView: View {
                                                       set: { if !$0 { model.error = nil } })) {
                 Button(t("common.ok", "OK"), role: .cancel) {}
             } message: { Text(model.error ?? "") }
+            .zjScreen()
         }
         .task { await model.load() }
         .onChange(of: avatarItem) { _, item in

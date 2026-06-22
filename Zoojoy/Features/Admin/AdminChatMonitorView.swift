@@ -65,6 +65,7 @@ struct AdminChatMonitorView: View {
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
+                .zjScreen()
             }
         }
         .navigationTitle(t("admin.chat.title", "Монитор чатов"))

@@ -241,6 +241,7 @@ struct UserSearchView: View {
             }
         }
         .listStyle(.plain)
+        .zjScreen()
     }
 
     private var channelsResults: some View {
@@ -271,6 +272,7 @@ struct UserSearchView: View {
             }
         }
         .listStyle(.plain)
+        .zjScreen()
     }
 
     private var groupsResults: some View {
@@ -298,6 +300,7 @@ struct UserSearchView: View {
             }
         }
         .listStyle(.plain)
+        .zjScreen()
     }
 }
 

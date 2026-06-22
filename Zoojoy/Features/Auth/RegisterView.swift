@@ -127,6 +127,7 @@ struct RegisterView: View {
                 .padding(.horizontal, 24)
             }
             .scrollDismissesKeyboard(.interactively)
+            .zjScreen()
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)

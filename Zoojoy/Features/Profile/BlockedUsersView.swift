@@ -71,6 +71,7 @@ struct BlockedUsersView: View {
                         .padding(.vertical, 2)
                     }
                 }
+                .zjScreen()
             }
         }
         .navigationTitle(t("blockedUsers.title", "Заблокированные"))

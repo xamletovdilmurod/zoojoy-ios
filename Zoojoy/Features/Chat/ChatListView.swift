@@ -341,6 +341,7 @@ struct ChatListView: View {
             }
             .listStyle(.plain)
             .refreshable { await model.load() }
+            .zjScreen()
         }
     }
 

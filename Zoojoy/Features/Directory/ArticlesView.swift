@@ -138,6 +138,7 @@ struct ArticlesView: View {
             }
             .refreshable { await model.load() }
             .transition(.opacity)
+            .zjScreen()
         }
     }
 }

@@ -255,5 +255,6 @@ struct EditAnimalView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .zjScreen()
     }
 }

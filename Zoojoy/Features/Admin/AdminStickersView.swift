@@ -116,6 +116,7 @@ struct AdminStickersView: View {
                     }
                     .padding()
                 }
+                .zjScreen()
             }
         }
         .navigationTitle(t("admin.stickers.title", "Стикерпаки"))

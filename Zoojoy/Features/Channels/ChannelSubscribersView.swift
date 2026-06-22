@@ -58,6 +58,7 @@ struct ChannelSubscribersView: View {
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
+                .zjScreen()
             }
         }
         .navigationTitle(t("channels.subscribers.title", "Подписчики"))

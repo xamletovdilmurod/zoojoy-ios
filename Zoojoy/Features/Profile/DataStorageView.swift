@@ -46,6 +46,7 @@ struct DataStorageView: View {
         } message: {
             Text(t("data.clearCache.freedPrefix", "Освободится") + " \(fmtBytes(cacheBytes)). " + t("data.clearCache.freedSuffix", "Все скачанные медиа удалятся — их можно скачать заново."))
         }
+        .zjScreen()
     }
 
     @MainActor private var storageSection: some View {

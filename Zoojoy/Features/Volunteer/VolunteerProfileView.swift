@@ -160,6 +160,7 @@ struct VolunteerProfileView: View {
             }
             .padding(16)
         }
+        .zjScreen()
     }
 
     private func tierCard(_ profile: VolunteerProfile) -> some View {

@@ -138,6 +138,7 @@ struct AdoptionRequestView: View {
             }
             Button(t("common.no", "Нет"), role: .cancel) {}
         } message: { Text(t("adoption.request.cancelBody", "Можно подать снова позже.")) }
+        .zjScreen()
     }
 
     @ViewBuilder

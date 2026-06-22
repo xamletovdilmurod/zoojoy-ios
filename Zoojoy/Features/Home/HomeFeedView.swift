@@ -164,6 +164,7 @@ struct HomeFeedView: View {
             .refreshable { await model.refresh() }
             .overlay(alignment: .bottomTrailing) { newListingFAB }
             .overlay(alignment: .top) { thanksToast }
+            .zjScreen()
         }
         .task { if model.feed.isEmpty { await model.load() } }
         .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {

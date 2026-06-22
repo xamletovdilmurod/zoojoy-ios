@@ -146,6 +146,7 @@ struct ChannelInfoView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .zjScreen()
     }
 
     private var infoSkeleton: some View {

@@ -46,6 +46,7 @@ struct AnimalsListView: View {
                     }
                     .listStyle(.plain)
                     .refreshable { await model.load() }
+                    .zjScreen()
                 }
             }
             .navigationTitle(t("animals.title", "Питомцы"))

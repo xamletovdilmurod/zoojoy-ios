@@ -203,6 +203,7 @@ struct StoryComposerView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
+            .zjScreen()
             .navigationTitle(t("stories.composer.title", "Новая история"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

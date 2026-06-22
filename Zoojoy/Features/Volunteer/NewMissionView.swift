@@ -162,6 +162,7 @@ struct NewMissionView: View {
             Button(t("common.ok", "OK"), role: .cancel) {}
         } message: { Text(model.error ?? "") }
         .onChange(of: coverItem) { _, item in Task { await model.pickCover(item) } }
+        .zjScreen()
     }
 
     private var coverPicker: some View {

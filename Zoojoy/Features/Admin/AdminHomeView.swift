@@ -128,6 +128,7 @@ struct AdminHomeView: View {
             }
         }
         .refreshable { await model.load() }
+        .zjScreen()
     }
 }
 

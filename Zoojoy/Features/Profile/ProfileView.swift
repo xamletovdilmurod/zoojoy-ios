@@ -91,6 +91,7 @@ struct ProfileView: View {
                 let collapsed = y > 120
                 if collapsed != headerCollapsed { headerCollapsed = collapsed }
             }
+            .zjScreen()
             .navigationTitle(t("tabs.profile", "Профиль"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

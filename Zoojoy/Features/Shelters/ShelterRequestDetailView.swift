@@ -271,6 +271,7 @@ struct ShelterRequestDetailView: View {
             }
             Button(t("common.cancel", "Отмена"), role: .cancel) {}
         }
+        .zjScreen()
     }
 
     private func hero(_ request: ShelterRequest) -> some View {

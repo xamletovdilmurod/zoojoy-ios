@@ -163,6 +163,7 @@ struct ShelterSettingsView: View {
                 } label: { Label(t("profile.logout", "Выйти"), systemImage: "rectangle.portrait.and.arrow.right") }
             }
         }
+        .zjScreen()
     }
 
     private func memberRow(_ member: ShelterMember) -> some View {

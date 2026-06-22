@@ -84,6 +84,7 @@ struct SellersListView: View {
                 .padding(16)
             }
             .refreshable { await model.load() }
+            .zjScreen()
         }
     }
 }

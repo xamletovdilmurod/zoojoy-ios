@@ -195,6 +195,7 @@ struct ContactsView: View {
             .listStyle(.plain)
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.load() }
+            .zjScreen()
         }
     }
 

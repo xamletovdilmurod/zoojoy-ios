@@ -108,6 +108,7 @@ struct AdminBroadcastView: View {
         .dismissKeyboardOnTap()
         .navigationTitle(t("admin.broadcast.title", "Рассылка"))
         .navigationBarTitleDisplayMode(.inline)
+        .zjScreen()
         .confirmationDialog(t("admin.broadcast.confirmTitle", "Отправить рассылку?"), isPresented: $confirm, titleVisibility: .visible) {
             Button(t("publicProfile.send", "Отправить"), role: .destructive) { Task { await model.send() } }
         } message: {

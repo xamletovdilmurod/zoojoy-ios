@@ -183,6 +183,7 @@ struct AdoptionDealView: View {
             }
             .padding()
         }
+        .zjScreen()
     }
 
     @ViewBuilder

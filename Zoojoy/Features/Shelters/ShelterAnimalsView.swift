@@ -172,6 +172,7 @@ struct ShelterAnimalsView: View {
         }
         .listStyle(.plain)
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private var filterStrip: some View {

@@ -132,6 +132,7 @@ struct ShopView: View {
                 .padding(12)
             }
             .refreshable { await model.load() }
+            .zjScreen()
         }
     }
 }

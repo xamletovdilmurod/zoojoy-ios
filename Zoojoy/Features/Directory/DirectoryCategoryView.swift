@@ -144,6 +144,7 @@ struct DirectoryCategoryView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.load() }
+            .zjScreen()
         }
     }
 }

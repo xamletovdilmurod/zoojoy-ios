@@ -115,6 +115,7 @@ struct SearchView: View {
         .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: t("search.prompt", "Приют, ветеринар, магазин…"))
         .onChange(of: model.query) { _, _ in model.queryChanged() }
+        .zjScreen()
         .sectionNavStack()
     }
 

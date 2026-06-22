@@ -63,6 +63,7 @@ struct PawsView: View {
             }
         }
         .background(Color.zjGroupedBackground)
+        .zjScreen()
         .navigationTitle(t("paws.title", "Мои лапки"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }

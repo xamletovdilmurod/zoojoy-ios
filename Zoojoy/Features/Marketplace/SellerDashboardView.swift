@@ -130,6 +130,7 @@ struct SellerDashboardView: View {
         }
         .background(Color.zjGroupedBackground)
         .refreshable { await model.load() }
+        .zjScreen()
     }
 
     private var skeleton: some View {

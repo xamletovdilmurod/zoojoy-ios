@@ -110,5 +110,6 @@ struct AdminHandbookView: View {
         }
         .navigationTitle(t("admin.handbook.title", "Руководство"))
         .navigationBarTitleDisplayMode(.inline)
+        .zjScreen()
     }
 }

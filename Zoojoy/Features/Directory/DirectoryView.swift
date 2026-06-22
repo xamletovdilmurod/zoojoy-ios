@@ -67,6 +67,7 @@ struct DirectoryView: View {
                 .padding(.bottom, 24)
             }
             .refreshable { await model.load() }
+            .zjScreen()
         }
     }
 

@@ -141,6 +141,7 @@ struct MyProductsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.zjGroupedBackground)
+            .zjScreen()
 
             NavigationLink {
                 ProductEditView(mode: .create) { Task { await model.load() } }

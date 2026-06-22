@@ -268,6 +268,7 @@ struct BecomeSellerView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.zjGroupedBackground)
+        .zjScreen()
         .navigationTitle(heroTitle)
         .navigationBarTitleDisplayMode(.inline)
         .dismissKeyboardOnTap()

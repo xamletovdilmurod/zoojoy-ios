@@ -148,6 +148,7 @@ struct CuratorsView: View {
                 .padding(.bottom, 90)
             }
             .refreshable { await model.load() }
+            .zjScreen()
         }
     }
 

@@ -136,6 +136,7 @@ struct NotificationDetailView: View {
             }
             .padding(.bottom, 32)
         }
+        .zjScreen()
     }
 
     @ViewBuilder

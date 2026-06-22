@@ -157,5 +157,6 @@ struct ChannelSettingsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .zjScreen()
     }
 }

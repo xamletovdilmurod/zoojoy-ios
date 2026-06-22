@@ -174,6 +174,7 @@ struct SupportView: View {
                     withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
+            .zjScreen()
         }
     }
 
