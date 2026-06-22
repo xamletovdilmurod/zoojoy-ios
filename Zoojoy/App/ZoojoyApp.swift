@@ -54,3 +54,15 @@ struct ZoojoyApp: App {
         }
     }
 }
+
+#if DEBUG
+struct ShellProbe: View {
+    var body: some View {
+        SignedInView(user: User(id: 7, displayName: "Фаррух"))
+            .environmentObject(AuthStore())
+            .environmentObject(RealtimeStore.shared)
+            .environmentObject(LocStore.shared)
+            .preferredColorScheme(.dark)
+    }
+}
+#endif
