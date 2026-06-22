@@ -160,3 +160,22 @@ extension Color {
         dark: UIColor(red: 0.169, green: 0.220, blue: 0.282, alpha: 1),   // #2B3848
         light: .tertiarySystemBackground)
 }
+
+extension View {
+    /// App-wide Telegram-night page backdrop — DARK MODE ONLY (light untouched).
+    /// `.scrollContentBackground(.hidden)` is an ENVIRONMENT value, so setting it
+    /// once high up (on the TabView) propagates to every descendant List / Form /
+    /// ScrollView in every tab and pushed screen: they go transparent and reveal
+    /// the soft GlassBackdrop instead of the system's pure-black. Pages that
+    /// already paint their own backdrop just get the same one behind them.
+    @ViewBuilder
+    func zjDarkBackdrop(_ scheme: ColorScheme) -> some View {
+        if scheme == .dark {
+            self
+                .scrollContentBackground(.hidden)
+                .background(GlassBackdrop())
+        } else {
+            self
+        }
+    }
+}

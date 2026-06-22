@@ -123,6 +123,9 @@ struct SignedInView: View {
     /// the user switches tabs. The binding does not change the per-tab
     /// NavigationStacks — each tab still owns its own stack as before.
     @State private var tab = 0
+    /// Resolved appearance (reflects the Settings theme toggle / system) — used
+    /// to apply the Telegram-night page backdrop app-wide in dark mode only.
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         TabView(selection: $tab) {
@@ -147,6 +150,7 @@ struct SignedInView: View {
                 .tabItem { Label(t("tabs.profile", "Профиль"), systemImage: "person.crop.circle.fill") }
         }
         .glassTabBar()
+        .zjDarkBackdrop(scheme)
         // A light tap each time the active tab changes — gentle tactile
         // confirmation, no visual motion that could fight the NavigationStacks.
         .sensoryFeedback(.selection, trigger: tab)
