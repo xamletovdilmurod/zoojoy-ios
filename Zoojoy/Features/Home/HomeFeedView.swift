@@ -102,6 +102,11 @@ struct HomeFeedView: View {
     @State private var isCreating = false
     @Namespace private var heroNS
     @Namespace private var carouselNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0→1 header-collapse progress. Never animated — it equals the live scroll
+    /// so the search band + inline title track the finger exactly (no lag).
+    @State private var headerCollapse: CGFloat = 0
+    private let collapseDistance: CGFloat = 56
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -123,19 +128,35 @@ struct HomeFeedView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 4)
                         .padding(.bottom, 8)
+                        .collapsingGreeting(distance: collapseDistance, reduceMotion: reduceMotion)
+                        // Once it has faded out, the invisible avatar/bell must
+                        // not steal taps meant for the pinned search beneath.
+                        .allowsHitTesting(headerCollapse < 0.6)
 
-                    // ONE search bar that lifts with the scroll and then
-                    // sticks to the top (no duplicate appearing). The opaque
-                    // band lets the feed slide cleanly underneath it.
+                    // ONE search bar that lifts with the scroll and sticks to
+                    // the top. Its opaque band + hairline start CLEAR at rest
+                    // and fade IN with the collapse, so the depth cue appears
+                    // only once the feed is actually behind it (no abrupt pop).
                     HomeSearchBar { route = .catalog }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
                         .padding(.bottom, 8)
                         .background(alignment: .bottom) {
                             Color.zjBackground
+                                .opacity(headerCollapse)
                                 .overlay(alignment: .bottom) {
-                                    Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 0.5)
+                                    Rectangle().fill(Color.primary.opacity(0.06 * headerCollapse)).frame(height: 0.5)
                                 }
+                        }
+                        .overlay(alignment: .top) {
+                            // Compact inline title hands off in the last 40% of
+                            // the collapse, mirroring Apple's large→inline title.
+                            Text(t("tabs.home", "Главная"))
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(.primary)
+                                .opacity(max(0, (headerCollapse - 0.6) / 0.4))
+                                .offset(y: -22)
+                                .allowsHitTesting(false)
                         }
                         .stickyScrollTop()
 
@@ -158,6 +179,13 @@ struct HomeFeedView: View {
                 }
                 .padding(.bottom, 32)
             }
+            // ONE derived, quantized write per ~1% of progress — not per frame.
+            .scrollOffset(space: "homeScroll") { y in
+                let p = min(1, max(0, y / collapseDistance))
+                let q = (p * 100).rounded() / 100
+                if q != headerCollapse { headerCollapse = q }
+            }
+            .modifier(SoftTopEdge())
             .navigationTitle(t("tabs.home", "Главная"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -295,6 +323,18 @@ struct HomeFeedView: View {
 }
 
 // MARK: - Header
+
+/// iOS 26 Liquid-Glass scroll pocket at the top edge (feed softly dims/blurs as
+/// it slides under the header). No-op on iOS 17/18.
+private struct SoftTopEdge: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content
+        }
+    }
+}
 
 private struct HomeHeader: View {
     let user: User?

@@ -111,4 +111,25 @@ extension View {
                 .onPreferenceChange(ScrollOffsetKey.self) { action(-$0) }
         }
     }
+
+    /// Collapsing-greeting motion driven 1:1 by scroll geometry (no @State,
+    /// render-side): as the content scrolls up the greeting shrinks toward its
+    /// leading edge, fades out, and parallax-lingers (leaves slightly slower
+    /// than the feed). Reduce Motion keeps ONLY the opacity cross-fade.
+    func collapsingGreeting(distance: CGFloat = 56, reduceMotion: Bool) -> some View {
+        visualEffect { content, proxy in
+            let minY = proxy.frame(in: .scrollView).minY
+            let p = min(1, max(0, -minY / distance))
+            if reduceMotion {
+                return content
+                    .scaleEffect(1, anchor: .leading)
+                    .opacity(1 - p)
+                    .offset(y: 0)
+            }
+            return content
+                .scaleEffect(1 - 0.10 * p, anchor: .leading)
+                .opacity(1 - p)
+                .offset(y: minY < 0 ? -minY * 0.35 : 0)
+        }
+    }
 }
