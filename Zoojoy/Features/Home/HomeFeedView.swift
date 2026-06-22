@@ -124,36 +124,6 @@ struct HomeFeedView: View {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
 
-                    // The whole top header — greeting (avatar + name + bell) and
-                    // the search — sticks to the top as ONE block. As you scroll,
-                    // the greeting COMPACTS (avatar/name/bell shrink smoothly via
-                    // `collapse`) rather than vanishing, the row tightens, and the
-                    // opaque band fades in only once the feed slides under it.
-                    VStack(spacing: 0) {
-                        HomeHeader(user: currentUser,
-                                   unread: realtime.unreadNotifications,
-                                   collapse: headerCollapse) { route = $0 }
-                            .padding(.horizontal, 16)
-                            .padding(.top, 4)
-                            .padding(.bottom, 8 - 4 * headerCollapse)
-
-                        HomeSearchBar { route = .catalog }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
-                    }
-                    // Visible translucent header bar — shown at rest AND while
-                    // docked, blurring the feed as it slides under (iOS nav-bar
-                    // style). Glass is applied ONCE here (the search field below
-                    // is a plain fill, not glass) to avoid an adjacent-pane seam.
-                    .background {
-                        Rectangle().fill(.ultraThinMaterial)
-                            .overlay(alignment: .bottom) {
-                                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
-                            }
-                            .ignoresSafeArea(edges: .top)
-                    }
-                    .stickyScrollTop()
-
                     StoriesBarView()
 
                     if isColdLoad {
@@ -178,6 +148,32 @@ struct HomeFeedView: View {
                 let p = min(1, max(0, y / collapseDistance))
                 let q = (p * 100).rounded() / 100
                 if q != headerCollapse { headerCollapse = q }
+            }
+            // FIXED top header — stays in place while the feed scrolls UNDER its
+            // translucent glass (iOS toolbar style). It covers the status bar
+            // (ignoresSafeArea), so nothing bleeds above it and there's no gap
+            // over the name. The greeting compacts (avatar/name/bell shrink) as
+            // you scroll, driven by headerCollapse.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    HomeHeader(user: currentUser,
+                               unread: realtime.unreadNotifications,
+                               collapse: headerCollapse) { route = $0 }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 2)
+                        .padding(.bottom, 8 - 4 * headerCollapse)
+
+                    HomeSearchBar { route = .catalog }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                }
+                .background {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
+                        }
+                        .ignoresSafeArea(edges: .top)
+                }
             }
             .modifier(SoftTopEdge())
             .navigationTitle(t("tabs.home", "Главная"))
