@@ -91,30 +91,12 @@ struct ProfileView: View {
                 if collapsed != headerCollapsed { headerCollapsed = collapsed }
             }
             .zjScreen()
-            .navigationTitle(t("tabs.profile", "Профиль"))
-            .navigationBarTitleDisplayMode(.inline)
-            // Let the wallpaper run to the very top behind the buttons at rest;
-            // restore the bar once the hero scrolls away so the compact title reads.
-            .toolbarBackground(hasHeaderBackdrop && !headerCollapsed ? .hidden : .automatic, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .principal) { collapsedTitle }
-                // Share lives in the referral card at the bottom — keeping the
-                // toolbar minimal (Settings · Edit) for the Telegram-clean look.
-                ToolbarItem(placement: .topBarTrailing) {
-                    RouterLink {
-                        EditProfileView().environmentObject(store)
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    RouterLink {
-                        SettingsView().environmentObject(store)
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                }
-            }
+            // Hide the system nav bar entirely (like Home) and float a custom top
+            // bar over the wallpaper — only this lets the pattern run to the VERY
+            // top behind the buttons; a merely-transparent system bar still insets
+            // the scroll content below itself.
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .top) { topChrome }
         .environmentObject(store)
         .task { await store.load(); await store.loadCounts() }
         // Re-fetch /users/me/ each time the profile appears so the listings /
@@ -186,7 +168,7 @@ struct ProfileView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 14)
+        .padding(.top, 58)
         .padding(.bottom, hasHeaderBackdrop ? 20 : 6)
         .padding(.horizontal, 20)
         .background(alignment: .top) { headerBackdrop }
@@ -236,6 +218,45 @@ struct ProfileView: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: headerCollapsed)
         .allowsHitTesting(false)
         .accessibilityHidden(!headerCollapsed)
+    }
+
+    /// Custom top bar floated over the wallpaper (the system nav bar is hidden so
+    /// the pattern reaches the very top): settings · collapsed identity · edit.
+    /// A material backing fades in once the hero scrolls away.
+    private var topChrome: some View {
+        HStack(spacing: 10) {
+            RouterLink {
+                SettingsView().environmentObject(store)
+            } label: {
+                topChip(systemName: "gearshape")
+            }
+            Spacer(minLength: 8)
+            collapsedTitle
+            Spacer(minLength: 8)
+            RouterLink {
+                EditProfileView().environmentObject(store)
+            } label: {
+                topChip(systemName: "square.and.pencil")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background {
+            if headerCollapsed {
+                Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(edges: .top)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: headerCollapsed)
+    }
+
+    private func topChip(systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.primary)
+            .frame(width: 38, height: 38)
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
     }
 
     // MARK: Stat tiles
