@@ -38,6 +38,8 @@ struct MessageBubble: View {
     @State private var fileItem: FilePreviewItem?
     @State private var showLocation = false
     @StateObject private var fileDownload = MediaDownloadModel(kind: .file, autoDownload: false)
+    /// Shared animated-emoji catalog — lets a plain sent emoji play its GIF.
+    @ObservedObject private var emojiStore = AnimatedEmojiStore.shared
 
     /// Telegram swipe-to-reply: horizontal drag offset of the bubble, and a
     /// latch so the reply only fires ONCE per swipe (past the threshold).
@@ -147,6 +149,7 @@ struct MessageBubble: View {
     }
 
     private var bubblePadding: EdgeInsets {
+        if showsBareJumbo { return EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2) }
         switch message.kind {
         case .image, .video, .circle, .location: return EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
         default: return EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
@@ -155,7 +158,9 @@ struct MessageBubble: View {
 
     @ViewBuilder
     private var bubbleBackground: some View {
-        if mine {
+        if showsBareJumbo {
+            Color.clear
+        } else if mine {
             LinearGradient(colors: [Color(red: 1, green: 0.64, blue: 0.48),
                                     Color(red: 1, green: 0.42, blue: 0.42),
                                     Color(red: 0.94, green: 0.32, blue: 0.31)],
@@ -225,8 +230,31 @@ struct MessageBubble: View {
             locationContent
 
         default:
-            textLine
+            if let jumbo = jumboEmojis {
+                JumboEmojiView(emojis: jumbo, store: emojiStore)
+            } else {
+                textLine
+            }
         }
+    }
+
+    /// 1–3 emoji and nothing else → render them large (and animated when the
+    /// catalog has a GIF for them), Telegram-style. Text messages only — media
+    /// captions never count.
+    private var jumboEmojis: [String]? {
+        switch message.kind {
+        case .image, .voice, .circle, .video, .file, .location, .adoption, .sticker:
+            return nil
+        default:
+            return message.text.jumboEmojiRun
+        }
+    }
+
+    /// A clean standalone emoji message drops the bubble chrome entirely.
+    private var showsBareJumbo: Bool {
+        jumboEmojis != nil
+            && (message.forwardedFrom?.name.isEmpty ?? true)
+            && replyPreview == nil
     }
 
     // MARK: - Text (linkified)
@@ -809,5 +837,35 @@ struct LocationFullScreen: View {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
         item.name = name
         item.openInMaps()
+    }
+}
+
+/// Large emoji rendering for an emoji-only message: each emoji that has an
+/// animated counterpart in the catalog plays its GIF; the rest render as a big
+/// glyph. Sized like Telegram — biggest for a single emoji.
+private struct JumboEmojiView: View {
+    let emojis: [String]
+    @ObservedObject var store: AnimatedEmojiStore
+
+    private var glyphSize: CGFloat {
+        switch emojis.count {
+        case 1:  return 94
+        case 2:  return 66
+        default: return 52
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(emojis.enumerated()), id: \.offset) { _, e in
+                if let url = store.url(for: e) {
+                    AnimatedImage(url: url, contentMode: .fit)
+                        .frame(width: glyphSize, height: glyphSize)
+                } else {
+                    Text(e).font(.system(size: glyphSize * 0.92))
+                }
+            }
+        }
+        .padding(.vertical, 2)
     }
 }

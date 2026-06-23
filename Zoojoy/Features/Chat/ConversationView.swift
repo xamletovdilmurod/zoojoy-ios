@@ -122,6 +122,7 @@ struct ConversationView: View {
             ToolbarItem(placement: .topBarTrailing) { headerMenu }
         }
         .task {
+            await AnimatedEmojiStore.shared.loadIfNeeded()
             if case let .signedIn(user) = auth.phase {
                 model.start(meId: user.id,
                             meUser: ChatUser(id: user.id,
