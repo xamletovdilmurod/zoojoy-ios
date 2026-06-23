@@ -17,10 +17,11 @@ final class Router: ObservableObject {
     func push<V: View>(_ destination: V, animated: Bool = true) {
         let injected = env.inject(destination).environment(\.router, self)
         let host = UIHostingController(rootView: injected)
-        // Persistent tab bar: pushed pages do NOT hide it. The iOS 26 floating
-        // Liquid Glass bar stays put as a layer; the page renders with it in
-        // place (content flows above it). This embraces the iOS 26 behavior
-        // instead of fighting the un-slideable hide/restore.
+        // EVERY pushed page floats OVER the bottom menu — it goes full-screen and
+        // covers the bar (the bar belongs to the tab roots only). So opening any
+        // page (chat, detail, profile, settings…) slides in over the menu, and
+        // sliding back reveals it. The bar is never on top of a page.
+        host.hidesBottomBarWhenPushed = true
         nav?.pushViewController(host, animated: animated)
     }
 
