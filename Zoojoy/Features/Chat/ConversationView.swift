@@ -55,6 +55,7 @@ struct ConversationView: View {
     /// do a smooth, reliable native scroll — SwiftUI's ScrollViewReader.scrollTo
     /// is flaky to the bottom on iOS 26 (smooth = doesn't land, landing = janky).
     @State private var uiScrollView: UIScrollView?
+    @State private var showLiveMap = false
     @State private var showLocationPicker = false
     /// When true the location picker opens primed for a LIVE share.
     @State private var locationPickerLive = false
@@ -500,7 +501,11 @@ struct ConversationView: View {
             } message: { Text(model.actionError ?? "") }
             .background(Color.zjGroupedBackground.ignoresSafeArea())
             .safeAreaInset(edge: .top, spacing: 0) { pinnedBanner }
+            .safeAreaInset(edge: .top, spacing: 0) { liveLocationBanner }
             .safeAreaInset(edge: .top, spacing: 0) { if model.searchOpen { searchBar } }
+            .fullScreenCover(isPresented: $showLiveMap) {
+                CombinedLiveLocationMap(model: model)
+            }
             .overlay(alignment: .bottomTrailing) { scrollToBottomButton(proxy) }
             .overlay(alignment: .top) { forwardToast }
             .onChange(of: model.messages.count) { _, _ in
@@ -800,6 +805,50 @@ struct ConversationView: View {
     /// directly under the header showing ONLY the current pin's short
     /// preview (sender/title + one truncated line), a pin icon, and "i/N"
     /// when several are pinned. Tapping scrolls to the pin and cycles to
+    /// Messages in this chat still broadcasting live location (not expired).
+    private var activeLiveLocations: [Message] {
+        let now = Date()
+        return model.messages.filter { m in
+            guard m.kind == .location, let until = m.locationLiveUntil, until > now else { return false }
+            return m.locationLat != nil && m.locationLon != nil
+        }
+    }
+
+    /// Telegram's "N people sharing live location" banner — opens the combined map.
+    @ViewBuilder
+    private var liveLocationBanner: some View {
+        let live = activeLiveLocations
+        if !live.isEmpty {
+            Button { showLiveMap = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "location.fill.viewfinder")
+                        .font(.headline)
+                        .foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(t("chat.liveLocationBroadcast", "Трансляция геопозиции"))
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.green)
+                        Text(live.count == 1
+                             ? (live[0].sender?.name ?? t("chatDetail.composerUserFallback", "Пользователь"))
+                             : t("chat.liveSharingCount", "{{n}} участника делятся геопозицией")
+                                .replacingOccurrences(of: "{{n}}", with: "\(live.count)"))
+                            .font(.caption).foregroundStyle(.primary).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Image(systemName: "map.fill").font(.caption).foregroundStyle(.green)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(.bar, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.green.opacity(0.4), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
+        }
+    }
+
     /// the next. It never renders the conversation body and never grows.
     @ViewBuilder
     private var pinnedBanner: some View {
