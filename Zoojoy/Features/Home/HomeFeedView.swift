@@ -198,13 +198,7 @@ struct HomeFeedView: View {
                         .padding(.bottom, 10)
                 }
                 .background {
-                    Rectangle().fill(.ultraThinMaterial)
-                        .overlay(alignment: .bottom) {
-                            Rectangle().fill(Color.primary.opacity(0.08))
-                                .frame(height: 0.5)
-                                .opacity(headerCollapse)
-                        }
-                        .ignoresSafeArea(edges: .top)
+                    HomeHeaderBackdrop(collapse: headerCollapse, reduceMotion: reduceMotion)
                 }
             }
             .modifier(SoftTopEdge())
@@ -789,6 +783,62 @@ private struct HomeAnimalChip: View {
 /// coral magnifier is the only saturated accent. On scroll it docks (52→48pt)
 /// as the greeting above it leaves. Recessed neutral fill ON the bar's single
 /// glass — never a second pane (that would seam).
+/// The home header's backing: a frosted panel whose BOTTOM corners are curved
+/// (top stays full-bleed under the status bar) with a soft floating shadow, and
+/// a gentle light that sweeps along the curved bottom edge. The sweep is purely
+/// time-based (never scroll-driven) so it can't relayout the feed.
+private struct HomeHeaderBackdrop: View {
+    var collapse: CGFloat
+    var reduceMotion: Bool
+    @State private var sweep = false
+
+    private let radius: CGFloat = 24
+
+    private var shape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 0,
+                               bottomLeadingRadius: radius,
+                               bottomTrailingRadius: radius,
+                               topTrailingRadius: 0,
+                               style: .continuous)
+    }
+
+    var body: some View {
+        shape
+            .fill(.ultraThinMaterial)
+            .overlay { sweepingEdge }
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.06 + 0.07 * Double(collapse)), radius: 9, y: 5)
+            .ignoresSafeArea(edges: .top)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
+                    sweep = true
+                }
+            }
+    }
+
+    /// A coral→violet highlight that drifts horizontally, masked so it only
+    /// glows along the rounded bottom edge.
+    private var sweepingEdge: some View {
+        shape
+            .strokeBorder(
+                LinearGradient(
+                    colors: [homeCoral.opacity(0.0),
+                             homeCoral.opacity(0.85),
+                             Color(hex: 0x8B5CF6).opacity(0.7),
+                             homeCoral.opacity(0.0)],
+                    startPoint: sweep ? UnitPoint(x: 0.5, y: 0.5) : UnitPoint(x: -0.4, y: 0.5),
+                    endPoint: sweep ? UnitPoint(x: 1.4, y: 0.5) : UnitPoint(x: 0.5, y: 0.5)),
+                lineWidth: 1.3)
+            .mask(
+                LinearGradient(colors: [.clear, .clear, .black.opacity(0.85), .black],
+                               startPoint: .top, endPoint: .bottom)
+            )
+            .opacity(0.65 + 0.35 * Double(collapse))
+    }
+}
+
 private struct HomeSearchBar: View {
     let city: String
     var collapse: CGFloat = 0
