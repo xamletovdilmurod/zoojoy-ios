@@ -144,7 +144,6 @@ struct AnimalDetailView: View {
         .zjScreen()
         .navigationTitle(model.detail?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .tabBar)
         .task { if model.detail == nil { await model.load() } }
         .navigationDestination(item: $openConversationId) { id in
             ConversationView(conversationId: id)

@@ -70,6 +70,7 @@ struct MyAnimalsView: View {
         }
         .zjScreen()
         .navigationTitle(t("profileOwner.rowMyListings", "Мои объявления"))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showNew = true } label: { Image(systemName: "plus") }
@@ -77,6 +78,7 @@ struct MyAnimalsView: View {
         }
         .sheet(isPresented: $showNew, onDismiss: { Task { await model.load() } }) {
             NewAnimalView()
+                .environment(\.router, nil)
         }
         .sectionNavStack()
         .task { await model.load() }

@@ -218,6 +218,7 @@ struct HomeFeedView: View {
             .task { if model.feed.isEmpty { await model.load() } }
         .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {
             NewAnimalView(onCreated: { handleCreated($0) })
+                .environment(\.router, nil)
         }
         .sheet(item: $route) { r in
             // A modal is its own world: clear the router so any router-aware

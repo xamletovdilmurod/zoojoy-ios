@@ -187,6 +187,7 @@ struct UserProfileView: View {
             StoryViewerView(bundles: box.bundles, initialBundleIndex: 0) {
                 storyBundles = nil
             }
+            .environment(\.router, nil)
         }
         .task { if model.profile == nil { await model.load() } }
     }

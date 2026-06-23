@@ -15,13 +15,15 @@ extension EnvironmentValues {
 
 private struct SectionNavStack: ViewModifier {
     @Environment(\.inMoreMenu) private var inMoreMenu
+    @Environment(\.router) private var router
     func body(content: Content) -> some View {
-        if inMoreMenu {
-            // The More menu owns the stack; render bare so the section's
+        if inMoreMenu || router != nil {
+            // A stack already owns this view — the More menu's, or the outer
+            // UIKit router's. Render bare so the section's title/toolbar and
             // pushed details get exactly one (system) back button.
             content
         } else {
-            // Standalone (e.g. opened from Home) — supply our own stack.
+            // Standalone (e.g. opened as a Home modal) — supply our own stack.
             NavigationStack { content }
         }
     }

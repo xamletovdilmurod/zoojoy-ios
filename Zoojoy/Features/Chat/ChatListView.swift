@@ -228,8 +228,10 @@ struct ChatListView: View {
             .sheet(isPresented: $showNewGroup) {
                 NewGroupView { newId in
                     showNewGroup = false
-                    router?.push(ConversationView(conversationId: newId))
+                    let r = router
+                    DispatchQueue.main.async { r?.push(ConversationView(conversationId: newId)) }
                 }
+                .environment(\.router, nil)
             }
             .task {
                 await model.load()

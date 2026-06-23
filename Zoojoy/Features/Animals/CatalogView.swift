@@ -163,6 +163,7 @@ struct CatalogView: View {
             }
             .sheet(isPresented: $filterSheet) {
                 CatalogFilterSheet(model: model)
+                    .environment(\.router, nil)
             }
             .task { if model.animals.isEmpty { await model.load() } }
     }

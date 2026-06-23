@@ -277,6 +277,7 @@ struct StoryViewerView: View {
                         }
                     }
             }
+            .environment(\.router, nil)
         }
         .confirmationDialog(t("stories.viewer.deleteTitle", "Удалить историю?"), isPresented: $showDeleteConfirm, titleVisibility: .visible) {
             Button(t("common.delete", "Удалить"), role: .destructive) { Task { await deleteCurrent() } }
