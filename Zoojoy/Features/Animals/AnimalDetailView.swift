@@ -409,8 +409,8 @@ private struct GalleryView: View {
     let listingType: ListingType
     let species: Species
     @State private var index = 0
-    /// Tapping a photo opens the full-screen zoomable lightbox on it.
-    @State private var lightbox: ImageViewerItem?
+    /// Tapping a photo opens the full-screen swipeable gallery lightbox on it.
+    @State private var lightbox: ImageGalleryItem?
 
     var body: some View {
         ZStack {
@@ -427,7 +427,11 @@ private struct GalleryView: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 320).clipped()
                             .contentShape(Rectangle())
-                            .onTapGesture { lightbox = ImageViewerItem(url: URL(string: u)) }
+                            .onTapGesture {
+                                lightbox = ImageGalleryItem(
+                                    items: urls.map { ImageViewerItem(url: URL(string: $0)) },
+                                    index: i)
+                            }
                             .tag(i)
                     }
                 }
@@ -448,7 +452,7 @@ private struct GalleryView: View {
             }
         }
         .frame(height: 320)
-        .imageViewer(item: $lightbox)
+        .imageGallery(item: $lightbox)
     }
 }
 

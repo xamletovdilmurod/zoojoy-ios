@@ -165,11 +165,139 @@ private struct ImageViewerModifier: ViewModifier {
     }
 }
 
+// MARK: - Paged gallery viewer
+
+/// A set of photos opened as a swipeable lightbox, starting at `index`.
+struct ImageGalleryItem: Identifiable, Equatable {
+    let id = UUID()
+    var items: [ImageViewerItem]
+    var index: Int
+}
+
+/// Full-screen gallery: horizontal-swipe between photos (paged), pinch /
+/// double-tap to zoom each, pan while zoomed. Close via the ✕ button.
+struct ImageGalleryViewer: View {
+    let gallery: ImageGalleryItem
+    var onClose: () -> Void
+    @State private var index: Int
+
+    init(gallery: ImageGalleryItem, onClose: @escaping () -> Void) {
+        self.gallery = gallery
+        self.onClose = onClose
+        _index = State(initialValue: min(max(gallery.index, 0), max(gallery.items.count - 1, 0)))
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            TabView(selection: $index) {
+                ForEach(Array(gallery.items.enumerated()), id: \.offset) { i, item in
+                    ZoomableImagePage(item: item).tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: gallery.items.count > 1 ? .automatic : .never))
+            .indexViewStyle(.page(backgroundDisplayMode: .interactive))
+
+            VStack {
+                HStack {
+                    if gallery.items.count > 1 {
+                        Text("\(index + 1) / \(gallery.items.count)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                }
+                .padding()
+                Spacer()
+            }
+        }
+        .statusBarHidden()
+    }
+}
+
+/// One zoomable page inside the gallery. The pan gesture is attached ONLY
+/// when zoomed, so at natural scale the parent `TabView` keeps the
+/// horizontal swipe for paging.
+private struct ZoomableImagePage: View {
+    let item: ImageViewerItem
+    @State private var scale: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @GestureState private var panDrag: CGSize = .zero
+
+    var body: some View {
+        let img = AsyncImage(url: item.resolved) { phase in
+            switch phase {
+            case .success(let image): image.resizable().scaledToFit()
+            case .failure:
+                Image(systemName: "photo").font(.system(size: 48)).foregroundStyle(.white.opacity(0.6))
+            default: ProgressView().tint(.white)
+            }
+        }
+        .scaleEffect(scale * pinch)
+        .offset(x: offset.width + panDrag.width, y: offset.height + panDrag.height)
+        .gesture(magnification)
+        .onTapGesture(count: 2) { toggleZoom() }
+
+        Group {
+            if scale > 1 { img.gesture(panGesture) } else { img }
+        }
+    }
+
+    private var magnification: some Gesture {
+        MagnificationGesture()
+            .updating($pinch) { value, state, _ in state = value }
+            .onEnded { value in
+                scale = min(max(scale * value, 1), 5)
+                if scale <= 1 { withAnimation(.spring) { offset = .zero } }
+            }
+    }
+
+    private var panGesture: some Gesture {
+        DragGesture()
+            .updating($panDrag) { value, state, _ in state = value.translation }
+            .onEnded { value in
+                offset.width += value.translation.width
+                offset.height += value.translation.height
+            }
+    }
+
+    private func toggleZoom() {
+        withAnimation(.spring) {
+            if scale > 1 { scale = 1; offset = .zero } else { scale = 2.5 }
+        }
+    }
+}
+
+private struct ImageGalleryModifier: ViewModifier {
+    @Binding var item: ImageGalleryItem?
+    func body(content: Content) -> some View {
+        content.fullScreenCover(item: $item) { current in
+            ImageGalleryViewer(gallery: current) { item = nil }
+        }
+    }
+}
+
 extension View {
     /// Present a full-screen zoomable photo viewer whenever the bound
     /// `ImageViewerItem?` becomes non-nil; clears it on dismiss.
     func imageViewer(item: Binding<ImageViewerItem?>) -> some View {
         modifier(ImageViewerModifier(item: item))
+    }
+
+    /// Present a swipeable multi-photo gallery lightbox.
+    func imageGallery(item: Binding<ImageGalleryItem?>) -> some View {
+        modifier(ImageGalleryModifier(item: item))
     }
 
     /// Same, but the viewer zooms out of a matching `zoomSource(id:in:)`
