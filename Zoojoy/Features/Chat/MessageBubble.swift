@@ -736,20 +736,52 @@ struct LocationSnapshot: View {
     var isLive: Bool = false
 
     @State private var image: UIImage?
+    @State private var cam: MapCameraPosition
+
+    init(coordinate: CLLocationCoordinate2D, isLive: Bool = false) {
+        self.coordinate = coordinate
+        self.isLive = isLive
+        _cam = State(initialValue: .region(MKCoordinateRegion(
+            center: coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008))))
+    }
 
     var body: some View {
         ZStack {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+            if isLive {
+                // Live ("Трансляция"): a real, non-interactive map that smoothly
+                // animates the pin to each new coordinate the sender broadcasts —
+                // not a snapshot re-rendered (which flickered) every 10s.
+                Map(position: $cam, interactionModes: []) {
+                    Annotation("", coordinate: coordinate) {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(7)
+                            .background(Color.pink, in: Circle())
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                    }
+                }
+                .onChange(of: coordinate.latitude) { _, _ in
+                    withAnimation(.easeInOut(duration: 0.9)) {
+                        cam = .region(MKCoordinateRegion(
+                            center: coordinate,
+                            span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)))
+                    }
+                }
             } else {
-                Color(.tertiarySystemFill)
-                ProgressView()
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Color(.tertiarySystemFill)
+                    ProgressView()
+                }
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.pink, .white)
+                    .shadow(radius: 3)
+                    .offset(y: -8)
             }
-            Image(systemName: "mappin.circle.fill")
-                .font(.system(size: 30))
-                .foregroundStyle(.pink, .white)
-                .shadow(radius: 3)
-                .offset(y: -8)
             if isLive {
                 VStack {
                     HStack {
@@ -766,10 +798,26 @@ struct LocationSnapshot: View {
                 .padding(8)
             }
         }
-        .task(id: "\(coordinate.latitude),\(coordinate.longitude)") { await snapshot() }
+        .task(id: "\(coordinate.latitude),\(coordinate.longitude)") {
+            if !isLive { await snapshot() }
+        }
     }
 
+    /// Rendered map tiles cached by coordinate so scrolling past a location
+    /// bubble doesn't re-run MKMapSnapshotter every time (that re-fetched tiles
+    /// and stuttered the list). Live locations re-key as the pin moves.
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 120
+        return c
+    }()
+
     private func snapshot() async {
+        let key = String(format: "%.5f,%.5f", coordinate.latitude, coordinate.longitude) as NSString
+        if let cached = Self.cache.object(forKey: key) {
+            image = cached
+            return
+        }
         let options = MKMapSnapshotter.Options()
         options.region = MKCoordinateRegion(center: coordinate,
                                             span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01))
@@ -777,6 +825,7 @@ struct LocationSnapshot: View {
         options.showsBuildings = true
         let snapshotter = MKMapSnapshotter(options: options)
         if let result = try? await snapshotter.start() {
+            Self.cache.setObject(result.image, forKey: key)
             image = result.image
         }
     }
