@@ -514,7 +514,7 @@ struct InlineEmojiPanel: View {
         LazyVGrid(columns: columns, spacing: 4) {
             ForEach(animated) { ae in
                 Button { pick(ae.emoji) } label: {
-                    AnimatedImage(url: ae.gifURL, contentMode: .fit)
+                    AnimatedImage(url: ae.gifURL, contentMode: .fit, animated: false)
                         .frame(width: 34, height: 34)
                         .frame(maxWidth: .infinity, minHeight: 40)
                 }

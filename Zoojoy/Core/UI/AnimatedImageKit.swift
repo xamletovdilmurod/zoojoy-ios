@@ -1,25 +1,30 @@
 import SwiftUI
 import ImageIO
 import QuartzCore
+import CryptoKit
 
-/// Reusable animated-image view. Async-loads the URL's bytes; if the data
-/// is an animated image (GIF / animated WebP / APNG — detected via
-/// `CGImageSourceGetCount > 1`), plays the frames at their real per-frame
-/// delays and loops forever; otherwise renders the single static frame.
-/// Resizes to fill its frame via `aspectRatio(contentMode)` (like
-/// `AsyncImage` with `.resizable().scaledToFill()` / `.scaledToFit()`), and
-/// the caller clips / frames it. While loading or on failure it renders
-/// `Color.clear`, so the caller's own fallback shows behind it.
+/// Reusable animated-image view. Async-loads the URL's bytes (disk-cached so a
+/// given URL downloads at most once), and if the data is an animated image
+/// (GIF / animated WebP / APNG — detected via `CGImageSourceGetCount > 1`) plays
+/// the frames at their real per-frame delays and loops; otherwise renders the
+/// single static frame. While loading / on failure it renders `Color.clear` so
+/// the caller's own fallback shows behind it.
 ///
-///     AnimatedImage(url: avatarURL, contentMode: .fill)            // caller clips to Circle
-///     AnimatedImage(url: emojiURL, contentMode: .fit).frame(width: 22, height: 22)
+/// Pass `animated: false` to decode ONLY the first frame and never subscribe to
+/// the ticker — for dense grids (e.g. the 258-emoji picker) where animating
+/// every visible cell would saturate the main run loop.
+///
+///     AnimatedImage(url: avatarURL, contentMode: .fill)                 // caller clips
+///     AnimatedImage(url: emojiURL, animated: false).frame(width: 34, height: 34)
 struct AnimatedImage: View {
     private let url: URL?
     private let contentMode: SwiftUI.ContentMode
+    private let animated: Bool
 
-    init(url: URL?, contentMode: SwiftUI.ContentMode = .fill) {
+    init(url: URL?, contentMode: SwiftUI.ContentMode = .fill, animated: Bool = true) {
         self.url = url
         self.contentMode = contentMode
+        self.animated = animated
     }
 
     @StateObject private var animator = AnimatedImageAnimator()
@@ -34,7 +39,7 @@ struct AnimatedImage: View {
                 Color.clear
             }
         }
-        .task(id: url?.absoluteString) { await animator.load(url) }
+        .task(id: url?.absoluteString) { await animator.load(url, animated: animated) }
         .onDisappear { animator.stop() }
     }
 }
@@ -53,15 +58,28 @@ private final class AnimatedImageAnimator: ObservableObject {
     private var loadedKey: String?
     private var subscribed = false
 
-    func load(_ url: URL?) async {
+    func load(_ url: URL?, animated: Bool) async {
         guard let url else {
             reset()
             return
         }
         let key = url.absoluteString
-        if loadedKey == key, !frames.isEmpty { return }
+        if loadedKey == key, currentFrame != nil { return }
         // A new source: drop any running animation before swapping frames.
         stop()
+
+        // Static mode (dense grids): decode just the first frame, no ticker.
+        if !animated {
+            let first = await AnimatedImageFrames.firstFrame(for: url)
+            guard let first else { reset(); return }
+            frames = []
+            frameIndex = 0
+            accumulated = 0
+            loadedKey = key
+            currentFrame = first
+            return
+        }
+
         let decoded = await AnimatedImageFrames.frames(for: url)
         // Guard against a stale decode resolving after the URL changed.
         guard !decoded.isEmpty else {
@@ -156,9 +174,9 @@ private final class AnimatedImageTicker {
     }
 }
 
-/// Off-main ImageIO frame decode with an in-memory cache keyed by URL
-/// string. A non-animated image decodes to a single frame; a decode
-/// failure yields an empty array so the caller falls back to `Color.clear`.
+/// Off-main ImageIO frame decode with a memory cache (decoded frames, bounded)
+/// and a disk cache (raw bytes, so each URL downloads at most once — the prior
+/// `Data(contentsOf:)` re-fetched the network every render and never persisted).
 enum AnimatedImageFrames {
     struct Frame {
         let image: CGImage
@@ -166,24 +184,75 @@ enum AnimatedImageFrames {
         let delay: Double
     }
 
-    private static let cache = NSCache<NSString, CacheBox>()
+    private static let cache: NSCache<NSString, CacheBox> = {
+        let c = NSCache<NSString, CacheBox>()
+        c.totalCostLimit = 48 * 1024 * 1024   // ~48MB of decoded frames
+        return c
+    }()
 
     private final class CacheBox {
         let frames: [Frame]
-        init(_ frames: [Frame]) { self.frames = frames }
+        let cost: Int
+        init(_ frames: [Frame]) {
+            self.frames = frames
+            self.cost = frames.reduce(0) { $0 + $1.image.height * ($1.image.bytesPerRow) }
+        }
     }
+
+    // MARK: Disk cache for raw bytes
+
+    private static let diskDir: URL = {
+        let base = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+                    ?? URL(fileURLWithPath: NSTemporaryDirectory()))
+            .appendingPathComponent("AnimatedImageCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }()
+
+    private static func diskURL(for url: URL) -> URL {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        return diskDir.appendingPathComponent(digest)
+    }
+
+    /// Bytes for a URL: local file → read directly; remote → disk cache, then
+    /// a one-time download persisted to disk.
+    private static func loadData(_ url: URL) -> Data? {
+        if url.isFileURL { return try? Data(contentsOf: url) }
+        let disk = diskURL(for: url)
+        if let cached = try? Data(contentsOf: disk), !cached.isEmpty { return cached }
+        guard let fresh = try? Data(contentsOf: url), !fresh.isEmpty else { return nil }
+        try? fresh.write(to: disk, options: .atomic)
+        return fresh
+    }
+
+    // MARK: Decode
 
     static func frames(for url: URL) async -> [Frame] {
         let key = url.absoluteString as NSString
         if let box = cache.object(forKey: key) { return box.frames }
         let decoded = await Task.detached(priority: .userInitiated) { () -> [Frame] in
-            guard let data = try? Data(contentsOf: url) else { return [] }
+            guard let data = loadData(url) else { return [] }
             return decode(data)
         }.value
         if !decoded.isEmpty {
-            cache.setObject(CacheBox(decoded), forKey: key)
+            let box = CacheBox(decoded)
+            cache.setObject(box, forKey: key, cost: box.cost)
         }
         return decoded
+    }
+
+    /// Decode ONLY the first frame (static mode) — cheap, for dense grids.
+    static func firstFrame(for url: URL) async -> CGImage? {
+        if let box = cache.object(forKey: url.absoluteString as NSString) {
+            return box.frames.first?.image
+        }
+        return await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let data = loadData(url),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceGetCount(source) > 0 else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }.value
     }
 
     /// Decode every frame from the data. Reads real per-frame delays from
