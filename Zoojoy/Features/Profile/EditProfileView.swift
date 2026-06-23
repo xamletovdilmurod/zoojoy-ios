@@ -174,14 +174,14 @@ struct EditProfileView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(t("editProfile.colorHeading", "ЦВЕТ")).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                 colorSwatches
-                Text(t("editProfile.emojiPatternHeading", "ЭМОДЗИ-УЗОР")).font(.caption2.weight(.bold)).foregroundStyle(.secondary).padding(.top, 6)
-                emojiSwatches
+                Text(t("editProfile.emojiPatternHeading", "УЗОР")).font(.caption2.weight(.bold)).foregroundStyle(.secondary).padding(.top, 6)
+                iconSwatches
             }
             .padding(.vertical, 4)
         } header: {
             Text(t("editProfile.bgSectionHeader", "Фон профиля"))
         } footer: {
-            Text(t("editProfile.bgSectionFooter", "Этот цвет и эмодзи-узор увидят все, кто откроет ваш профиль — узор замостит фон, как в Telegram."))
+            Text(t("editProfile.bgSectionFooter", "Этот цвет и узор увидят все, кто откроет ваш профиль — узор замостит фон, как в Telegram."))
         }
     }
 
@@ -212,20 +212,24 @@ struct EditProfileView: View {
         }
     }
 
-    private var emojiSwatches: some View {
+    private var iconSwatches: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
-            ForEach(ProfileBackgroundIcon.emojiChoices, id: \.self) { emoji in
-                let active = model.backgroundText == emoji
+            ForEach(ProfileBackgroundIcon.symbolChoices, id: \.self) { symbol in
+                let active = model.backgroundText == symbol
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(active ? (Color(profileHex: model.backgroundColor) ?? profileCoral).opacity(0.22)
                                  : Color(.secondarySystemFill))
                     .frame(width: 44, height: 44)
-                    .overlay(Text(emoji).font(.system(size: 22)))
+                    .overlay(
+                        Image(systemName: symbol)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(active ? profileCoral : Color.primary.opacity(0.85))
+                    )
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(profileCoral, lineWidth: active ? 2.5 : 0))
                     .onTapGesture {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                            model.backgroundText = emoji
+                            model.backgroundText = symbol
                         }
                     }
             }

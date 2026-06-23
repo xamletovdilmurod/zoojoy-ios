@@ -39,15 +39,14 @@ let profileGold = Color(red: 1.0, green: 0.84, blue: 0.04)          // #FFD60A
 
 /// The public-profile hero background. Solid picked colour (or the
 /// default coral→violet gradient when none) plus an optional Telegram-
-/// style tiled emoji "wallpaper": the chosen emoji is stamped edge-to-
+/// style tiled icon "wallpaper": the chosen icon is stamped edge-to-
 /// edge across every corner at varied sizes, rotations and low opacity,
 /// with every other row offset half a tile so the eye reads texture
-/// rather than a grid of identical stamps. Mirrors the RN
-/// `<ProfileBackground>` component but with real emoji glyphs.
+/// rather than a grid of identical stamps.
 ///
-/// `iconSlug` is the value stored in `profile_background_text`. It is
-/// either a raw emoji character (new saves) or one of the legacy
-/// SF-symbol slugs (older saves) — both render as a tiled pattern.
+/// `iconSlug` is the value stored in `profile_background_text`. New saves
+/// store an SF-Symbol name (a crisp monochrome vector glyph); older saves
+/// may carry a legacy slug or a raw emoji — all render as a tiled pattern.
 struct ProfileHeroBackground: View {
     var colorHex: String?
     var iconSlug: String?
@@ -124,24 +123,27 @@ struct ProfileHeroBackground: View {
     }
 }
 
-/// The curated emoji set the editor offers plus the mapping for legacy
-/// SF-symbol slugs. New saves store the emoji character itself in
-/// `profile_background_text`; old saves stored a slug — both tile.
+/// The curated SF-Symbol set the editor offers, plus resolution for legacy
+/// slugs and older raw-emoji saves. New saves store an SF-Symbol name in
+/// `profile_background_text`; every value tiles as the wallpaper pattern.
 enum ProfileBackgroundIcon {
     enum Kind {
         case emoji(String)
         case symbol(String)
     }
 
-    /// Emoji the editor offers as background patterns (the value saved
-    /// is the emoji character itself). A rich, pet-flavoured spread.
-    static let emojiChoices: [String] = [
-        "🐾", "🐱", "🐶", "❤️", "🦴", "🐟", "🐰", "🐹",
-        "🐦", "🦜", "🐢", "🐝", "🦋", "🌸", "🌿", "⭐",
-        "✨", "☕️", "🍃", "🐠", "🐈", "🐕", "🦮", "🧡",
+    /// Professional vector glyphs (SF Symbols) the editor offers as
+    /// background patterns — the value saved is the symbol name itself.
+    /// A warm pet/nature spread that reads cleanly as a monochrome
+    /// watermark, like Telegram's pattern fills.
+    static let symbolChoices: [String] = [
+        "pawprint.fill", "cat.fill", "dog.fill", "hare.fill",
+        "tortoise.fill", "bird.fill", "fish.fill", "ladybug.fill",
+        "ant.fill", "lizard.fill", "teddybear.fill", "heart.fill",
+        "leaf.fill", "sparkles", "star.fill", "moon.stars.fill",
     ]
 
-    /// Legacy SF-symbol slugs older saves may still carry.
+    /// Legacy slugs older saves may still carry.
     private static let legacySymbols: [String: String] = [
         "heart":   "heart.fill",
         "star":    "star.fill",
@@ -154,10 +156,13 @@ enum ProfileBackgroundIcon {
     ]
 
     /// Resolve a stored `profile_background_text` value into something
-    /// renderable: a legacy slug maps to its SF symbol, anything else is
-    /// treated as a raw emoji string.
+    /// renderable: a legacy slug maps to its SF symbol, an SF-Symbol name
+    /// (current saves — all ASCII, dotted) renders as a symbol, and any
+    /// value carrying a non-ASCII scalar is treated as a legacy raw emoji.
     static func kind(for slug: String) -> Kind {
         if let symbol = legacySymbols[slug] { return .symbol(symbol) }
+        if symbolChoices.contains(slug) { return .symbol(slug) }
+        if slug.allSatisfy({ $0.isASCII }) { return .symbol(slug) }
         return .emoji(slug)
     }
 

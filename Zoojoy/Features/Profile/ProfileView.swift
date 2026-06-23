@@ -146,17 +146,26 @@ struct ProfileView: View {
     /// Clean centered header (Telegram "My Profile"): a big circular avatar
     /// that grows on pull-down and shrinks + parallax-fades as you scroll up,
     /// handing off to the compact avatar+name in the nav bar (`collapsedTitle`).
+    /// True once the user has chosen a profile colour and/or pattern — then the
+    /// header paints the tiled wallpaper behind the identity and the text flips
+    /// to white for contrast, Telegram-style.
+    private var hasHeaderBackdrop: Bool {
+        !(me?.profileBackgroundColor ?? "").isEmpty || !(me?.profileBackgroundText ?? "").isEmpty
+    }
+
     private var telegramHeader: some View {
         VStack(spacing: 10) {
             ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 96, corner: 48)
-                .overlay(Circle().stroke(Color.zjBackground, lineWidth: 3))
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                .overlay(Circle().stroke(hasHeaderBackdrop ? Color.white.opacity(0.9) : Color.zjBackground, lineWidth: 3))
+                .shadow(color: .black.opacity(hasHeaderBackdrop ? 0.28 : 0.12), radius: 10, y: 4)
                 .scrollAvatarEffect()
 
             VStack(spacing: 3) {
                 HStack(spacing: 6) {
                     Text(me?.displayName ?? me?.name ?? t("tabs.profile", "Профиль"))
                         .font(.title2.weight(.bold))
+                        .foregroundStyle(hasHeaderBackdrop ? Color.white : Color.primary)
+                        .shadow(color: .black.opacity(hasHeaderBackdrop ? 0.35 : 0), radius: 4, y: 1)
                         .lineLimit(1)
                     if let icon = me?.emojiStatusIcon?.imageURL {
                         AnimatedImage(url: icon, contentMode: .fit).frame(width: 22, height: 22)
@@ -167,15 +176,30 @@ struct ProfileView: View {
                 }
                 Text("@\(me?.username ?? "")" + (me?.city.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(hasHeaderBackdrop ? Color.white.opacity(0.85) : Color.secondary)
+                    .shadow(color: .black.opacity(hasHeaderBackdrop ? 0.3 : 0), radius: 3, y: 1)
                     .lineLimit(1)
                 if isStaff { staffBadge.padding(.top, 4) }
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 14)
-        .padding(.bottom, 6)
+        .padding(.bottom, hasHeaderBackdrop ? 20 : 6)
         .padding(.horizontal, 20)
+        .background(alignment: .top) { headerBackdrop }
+    }
+
+    /// Telegram-style tiled wallpaper behind the header: full-bleed up under the
+    /// nav buttons, curved at the bottom so it reads as a header sheet.
+    @ViewBuilder private var headerBackdrop: some View {
+        if hasHeaderBackdrop {
+            ProfileHeroBackground(colorHex: me?.profileBackgroundColor,
+                                  iconSlug: me?.profileBackgroundText)
+                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 28,
+                                                  bottomTrailingRadius: 28,
+                                                  style: .continuous))
+                .ignoresSafeArea(edges: .top)
+        }
     }
 
     private var staffBadge: some View {
