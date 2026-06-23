@@ -19,6 +19,10 @@ final class Router: ObservableObject {
     func push<V: View>(_ destination: V, animated: Bool = true) {
         let injected = env.inject(destination).environment(\.router, self)
         let host = UIHostingController(rootView: injected)
+        // Opaque themed backing so a pushed screen whose content is transparent
+        // (e.g. a bare VStack with no .zjScreen()) never renders as black over
+        // the outer nav. Screens with their own background just paint over it.
+        host.view.backgroundColor = UIColor(Color.zjGroupedBackground)
         nav?.pushViewController(host, animated: animated)
     }
 

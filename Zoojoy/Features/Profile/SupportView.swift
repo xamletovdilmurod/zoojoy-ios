@@ -121,6 +121,7 @@ struct SupportView: View {
             messagesList
             composer
         }
+        .zjScreen()
         .navigationTitle(t("support.title", "Поддержка Zoojoy"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
