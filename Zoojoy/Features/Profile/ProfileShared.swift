@@ -60,11 +60,10 @@ struct ProfileHeroBackground: View {
                               startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// 6 columns × 7 rows, every other row brick-offset. Tuned to look
-    /// dense and even on the 150pt hero band yet still read on the taller
-    /// 130pt editor preview.
-    private let cols = 6
-    private let rows = 7
+    /// Target tile cell — a fixed pitch (not a fixed row/col count) so the
+    /// pattern keeps the SAME even density whatever the band's height, from
+    /// the short editor preview to the full-bleed profile header.
+    private let cell: CGFloat = 64
 
     var body: some View {
         base
@@ -82,17 +81,20 @@ struct ProfileHeroBackground: View {
         if let slug = iconSlug, !slug.isEmpty {
             let kind = ProfileBackgroundIcon.kind(for: slug)
             GeometryReader { geo in
-                let cellW = geo.size.width / CGFloat(cols)
-                let cellH = geo.size.height / CGFloat(rows)
+                let cols = max(2, Int((geo.size.width / cell).rounded(.up)) + 1)
+                let rows = max(2, Int((geo.size.height / cell).rounded(.up)) + 1)
+                let cw = geo.size.width / CGFloat(cols)
+                let ch = geo.size.height / CGFloat(rows)
                 ZStack {
                     ForEach(0..<rows, id: \.self) { row in
                         ForEach(0..<cols, id: \.self) { col in
-                            let idx = row * cols + col
-                            let r = ProfileBackgroundIcon.frac(idx)
-                            let offset = row % 2 == 0 ? 0 : cellW / 2
-                            tile(kind: kind, idx: idx, r: r)
-                                .position(x: cellW * (CGFloat(col) + 0.5) + offset,
-                                          y: cellH * (CGFloat(row) + 0.5))
+                            // Brick-offset every other row so it reads as a
+                            // woven texture, not a rigid grid — but every glyph
+                            // sits upright and at one size (clean, not scattered).
+                            let offset = row % 2 == 0 ? 0 : cw / 2
+                            tile(kind: kind)
+                                .position(x: cw * (CGFloat(col) + 0.5) + offset,
+                                          y: ch * (CGFloat(row) + 0.5))
                         }
                     }
                 }
@@ -104,22 +106,18 @@ struct ProfileHeroBackground: View {
     }
 
     @ViewBuilder
-    private func tile(kind: ProfileBackgroundIcon.Kind, idx: Int, r: Double) -> some View {
-        let size = CGFloat(20.0 + r * 16.0)                              // 20–36pt
-        let rotation = (ProfileBackgroundIcon.frac(idx + 7) - 0.5) * 44  // -22°…+22°
-        let opacity = 0.16 + ProfileBackgroundIcon.frac(idx + 13) * 0.18 // 16–34%
+    private func tile(kind: ProfileBackgroundIcon.Kind) -> some View {
         Group {
             switch kind {
             case .emoji(let char):
-                Text(char).font(.system(size: size))
+                Text(char).font(.system(size: 26))
             case .symbol(let name):
                 Image(systemName: name)
-                    .font(.system(size: size * 0.9))
+                    .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(.white)
             }
         }
-        .rotationEffect(.degrees(rotation))
-        .opacity(opacity)
+        .opacity(0.22)
     }
 }
 
@@ -139,8 +137,8 @@ enum ProfileBackgroundIcon {
     static let symbolChoices: [String] = [
         "pawprint.fill", "cat.fill", "dog.fill", "hare.fill",
         "tortoise.fill", "bird.fill", "fish.fill", "ladybug.fill",
-        "ant.fill", "lizard.fill", "teddybear.fill", "heart.fill",
-        "leaf.fill", "sparkles", "star.fill", "moon.stars.fill",
+        "ant.fill", "lizard.fill", "teddybear.fill", "cup.and.saucer.fill",
+        "heart.fill", "leaf.fill", "sparkles", "star.fill", "moon.stars.fill",
     ]
 
     /// Legacy slugs older saves may still carry.

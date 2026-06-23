@@ -93,6 +93,9 @@ struct ProfileView: View {
             .zjScreen()
             .navigationTitle(t("tabs.profile", "Профиль"))
             .navigationBarTitleDisplayMode(.inline)
+            // Let the wallpaper run to the very top behind the buttons at rest;
+            // restore the bar once the hero scrolls away so the compact title reads.
+            .toolbarBackground(hasHeaderBackdrop && !headerCollapsed ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) { collapsedTitle }
                 // Share lives in the referral card at the bottom — keeping the
@@ -195,10 +198,10 @@ struct ProfileView: View {
         if hasHeaderBackdrop {
             ProfileHeroBackground(colorHex: me?.profileBackgroundColor,
                                   iconSlug: me?.profileBackgroundText)
+                .ignoresSafeArea(edges: .top)
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 28,
                                                   bottomTrailingRadius: 28,
                                                   style: .continuous))
-                .ignoresSafeArea(edges: .top)
         }
     }
 
