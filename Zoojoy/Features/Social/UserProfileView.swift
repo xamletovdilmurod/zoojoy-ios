@@ -334,22 +334,29 @@ struct UserProfileView: View {
     private func photoHeader(_ p: PublicProfile) -> some View {
         let height: CGFloat = 360
         return ZStack(alignment: .bottomLeading) {
-            Group {
-                if let url = p.avatarURL {
-                    AnimatedImage(url: url, contentMode: .fill)
-                } else {
-                    ZStack {
-                        ProfileHeroBackground(colorHex: p.profileBackgroundColor,
-                                              iconSlug: p.profileBackgroundText)
-                        Text(p.initials)
-                            .font(.system(size: 76, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.92))
+            // Color.clear pins the layout size to the available width × height;
+            // the fill-image is drawn as an overlay so its aspect-fill overflow
+            // is clipped to that frame WITHOUT widening the layout. (A bare
+            // `.aspectRatio(.fill).clipped()` only clips drawing — its layout
+            // width stays the filled width, e.g. 360·220/164 ≈ 482 for a small
+            // landscape avatar, which then forces the whole ScrollView wide.)
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .overlay {
+                    if let url = p.avatarURL {
+                        AnimatedImage(url: url, contentMode: .fill)
+                    } else {
+                        ZStack {
+                            ProfileHeroBackground(colorHex: p.profileBackgroundColor,
+                                                  iconSlug: p.profileBackgroundText)
+                            Text(p.initials)
+                                .font(.system(size: 76, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.92))
+                        }
                     }
                 }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .clipped()
+                .clipped()
 
             // Legibility scrim under the overlaid name.
             LinearGradient(colors: [.clear, .black.opacity(0.6)],
