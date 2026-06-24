@@ -86,6 +86,7 @@ final class ContactsViewModel: ObservableObject {
 /// Public entry point for the Contacts screen.
 struct ContactsView: View {
     @EnvironmentObject private var auth: AuthStore
+    @Environment(\.router) private var router
     @StateObject private var model = ContactsViewModel()
     @State private var helpURL: URL?
     @State private var showUserSearch = false
@@ -109,12 +110,21 @@ struct ContactsView: View {
             Task { await model.load() }
         }) {
             UserSearchView()
+                .environment(\.router, nil)
         }
+        // With the UIKit router (More tab), push the chat onto the OUTER nav so
+        // it floats over the bottom menu; otherwise fall back to SwiftUI nav.
         .navigationDestination(item: Binding(
-            get: { model.openedConversationId },
+            get: { router == nil ? model.openedConversationId : nil },
             set: { model.openedConversationId = $0 }
         )) { conversationId in
             ConversationView(conversationId: conversationId)
+        }
+        .onChange(of: model.openedConversationId) { _, id in
+            if let id, let router {
+                model.openedConversationId = nil
+                router.push(ConversationView(conversationId: id))
+            }
         }
         .alert(t("publicProfile.failedTitle", "Не удалось"), isPresented: Binding(
             get: { model.actionError != nil },

@@ -498,6 +498,13 @@ enum ChatAPI {
         try await api.requestData("chat/conversations/\(convoId)/hide/", method: .delete)
     }
 
+    /// Telegram "delete chat" clear-for-me: `DELETE /chat/conversations/{id}/messages/`
+    /// stamps a cleared marker so every existing message drops out of THIS user's
+    /// view (re-opening from contacts/search then shows nothing). Peer keeps theirs.
+    static func clearHistory(_ convoId: Int) async throws {
+        try await api.requestData("chat/conversations/\(convoId)/messages/", method: .delete)
+    }
+
     /// `DELETE /chat/conversations/{id}/messages/` — clear for me.
     static func clearChatHistory(_ convoId: Int) async throws {
         try await api.requestData("chat/conversations/\(convoId)/messages/", method: .delete)

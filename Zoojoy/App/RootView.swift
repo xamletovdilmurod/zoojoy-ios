@@ -158,8 +158,8 @@ struct SignedInView: View {
                     AnyView(env.inject(ChatListView()).environment(\.router, router))
                 },
                 AppTab(tag: 3, title: t("publicProfile.more", "Ещё"),
-                       systemImage: "square.grid.2x2.fill", hidesNavBar: true) { _ in
-                    AnyView(env.inject(MoreMenuView(isStaff: user.isStaff == true)))
+                       systemImage: "square.grid.2x2.fill", hidesNavBar: true) { router in
+                    AnyView(env.inject(MoreMenuView(isStaff: user.isStaff == true)).environment(\.router, router))
                 },
                 AppTab(tag: 4, title: t("tabs.profile", "Профиль"),
                        systemImage: "person.crop.circle.fill", hidesNavBar: false) { router in

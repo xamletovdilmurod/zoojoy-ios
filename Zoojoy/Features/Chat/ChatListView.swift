@@ -138,7 +138,12 @@ final class ChatListViewModel: ObservableObject {
     func hide(_ convo: Conversation) async {
         conversations.removeAll { $0.id == convo.id }
         var ids = pinnedIds; ids.remove(convo.id); pinnedIds = ids
-        do { try await ChatAPI.hideConversation(convo.id) }
+        do {
+            // Telegram "delete chat": clear the history for me (so re-opening
+            // from contacts/search shows nothing), then drop it from the list.
+            if !convo.isSavedMessages { try await ChatAPI.clearHistory(convo.id) }
+            try await ChatAPI.hideConversation(convo.id)
+        }
         catch { await load() }
     }
 
