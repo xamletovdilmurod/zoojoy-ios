@@ -115,10 +115,10 @@ struct HomeFeedView: View {
     @Namespace private var heroNS
     @Namespace private var carouselNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 0→1 header-collapse progress. Never animated — it equals the live scroll
-    /// so the greeting fades + the search pill docks tracking the finger exactly.
-    @State private var headerCollapse: CGFloat = 0
-    private let collapseDistance: CGFloat = 64
+    /// TWO-STATE header collapse with hysteresis — re-renders the masthead only
+    /// at the two boundary crossings, NOT per scroll frame (per-frame re-render +
+    /// per-frame layout is what froze the feed).
+    @State private var collapsed = false
     /// Selected scope chip — narrows the hero + "Новые" rail to one species.
     @State private var scope: HomeScope = .all
 
@@ -164,39 +164,34 @@ struct HomeFeedView: View {
                 }
                 .padding(.bottom, 32)
             }
-            // ONE derived, quantized write per ~1% of progress — not per frame.
+            // HYSTERESIS: flip to collapsed past 96pt, back to expanded under 36pt.
+            // Only TWO state writes per scroll session (not per frame), and the
+            // gap stops the boundary from flip-flopping mid-scroll → no thrash.
             .scrollOffset(space: "homeScroll") { y in
-                let p = min(1, max(0, y / collapseDistance))
-                let q = (p * 100).rounded() / 100
-                if q != headerCollapse { headerCollapse = q }
+                if !collapsed, y > 96 {
+                    withAnimation(.easeInOut(duration: 0.26)) { collapsed = true }
+                } else if collapsed, y < 36 {
+                    withAnimation(.easeInOut(duration: 0.26)) { collapsed = false }
+                }
             }
-            // FIXED top bar on ONE glass pane (covers the status bar). The bar's
-            // OUTER height is CONSTANT — driving the safeAreaInset height off the
-            // scroll value relayouts the whole feed every frame and FREEZES the
-            // scroll. The compaction is render-side INSIDE the greeting (avatar +
-            // prefix + bell collapse, the name stays) so it never re-measures the
-            // inset. The search pill + scope chips stay put.
             .safeAreaInset(edge: .top, spacing: 0) {
                 MastheadHeader(
                     user: currentUser,
                     unread: realtime.unreadNotifications,
                     seekingCount: model.feed.count,
                     scope: $scope,
-                    collapse: headerCollapse,
+                    collapsed: collapsed,
                     onRoute: { route = $0 },
                     onSearch: { route = .catalog }
                 )
-                // Two-state height (a SINGLE animated step at the threshold, NOT
-                // per-frame — per-frame height freezes the feed). Collapsed packs
-                // the surviving wordmark + tabs to the top and reclaims the space.
-                .frame(height: headerCollapse > 0.5 ? 132 : 208, alignment: .top)
+                // Two states only — full magazine cover (208) ⇄ compact bar (98).
+                .frame(height: collapsed ? 98 : 208, alignment: .top)
                 .clipped()
                 .padding(.horizontal, 20)
                 .padding(.top, 2)
                 .background {
                     Color.zjBackground.ignoresSafeArea(edges: .top)
                 }
-                .animation(.easeInOut(duration: 0.26), value: headerCollapse > 0.5)
             }
             .modifier(SoftTopEdge())
             .navigationTitle(t("tabs.home", "Главная"))
@@ -396,7 +391,7 @@ private struct MastheadHeader: View {
     let unread: Int
     let seekingCount: Int
     @Binding var scope: HomeScope
-    var collapse: CGFloat = 0
+    var collapsed: Bool = false
     let onRoute: (HomeRoute) -> Void
     let onSearch: () -> Void
 
@@ -409,28 +404,66 @@ private struct MastheadHeader: View {
     private let orange = Color(hex: 0xFF8C61)
     private let violet = Color(hex: 0x7C5CFC)
 
-    private var name: String { user?.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? "" }
-    private var loggedIn: Bool { !name.isEmpty }
-
-    private var folio: String {
+    // Cached — building a DateFormatter on every render is what froze the scroll.
+    private static let folioFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "ru_RU")
         f.dateFormat = "EE d MMMM"
-        let date = f.string(from: Date()).uppercased()
+        return f
+    }()
+
+    private var name: String { user?.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? "" }
+    private var loggedIn: Bool { !name.isEmpty }
+    private var lineA: String { loggedIn ? t("home.mastheadWelcome", "С возвращением,") : t("home.mastheadFindThin", "Найди") }
+    private var word: String { loggedIn ? name : t("home.mastheadFindBold", "друга") }
+
+    private var folio: String {
+        let date = Self.folioFormatter.string(from: Date()).uppercased()
         return seekingCount > 0 ? "\(date) · \(seekingCount) " + t("home.folioSeeking", "ИЩУТ ДОМ") : date
     }
 
+    /// Coral wordmark with the violet full-stop — the constant identity glyph.
+    private func wordmark(size: CGFloat) -> some View {
+        (Text(word).foregroundStyle(homeCoral) + Text(".").foregroundStyle(violet))
+            .font(.system(size: size, weight: .black, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.7)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            folioRow
-            headline
-            searchRule
-            wordTabs
+        // Two discrete states (crossfaded by the caller's withAnimation): the full
+        // magazine cover, or a compact running bar. No per-scroll re-render.
+        VStack(alignment: .leading, spacing: collapsed ? 6 : 10) {
+            if collapsed {
+                compactTopRow.transition(.opacity)
+            } else {
+                folioRow.transition(.opacity)
+                headline.transition(.opacity)
+                searchRule.transition(.opacity)
+            }
+            wordTabs   // ALWAYS rendered (one instance → ink matchedGeometry safe)
             Spacer(minLength: 0)
         }
     }
 
-    // MARK: Folio + actions
+    // MARK: Collapsed compact bar
+
+    private var compactTopRow: some View {
+        HStack(spacing: 8) {
+            wordmark(size: 22)
+            Spacer(minLength: 8)
+            Button(action: onSearch) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(homeCoral)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }.buttonStyle(.plain)
+            Button { onRoute(.notifications) } label: { bell }.buttonStyle(.plain)
+            Button { onRoute(.profile) } label: { avatar }.buttonStyle(.plain)
+        }
+    }
+
+    // MARK: Folio + actions (expanded)
 
     private var folioRow: some View {
         HStack(alignment: .center) {
@@ -438,10 +471,7 @@ private struct MastheadHeader: View {
                 .font(.system(size: 12, weight: .semibold))
                 .tracking(2)
                 .foregroundStyle(orange)
-                .contentTransition(.numericText())
                 .lineLimit(1)
-                .opacity(1 - hEaseOut(hBand(collapse, 0, 0.45)))
-                .offset(y: -6 * hBand(collapse, 0, 0.45))
             Spacer(minLength: 8)
             Button { onRoute(.notifications) } label: { bell }.buttonStyle(.plain)
             Button { onRoute(.profile) } label: { avatar }.buttonStyle(.plain)
@@ -486,21 +516,13 @@ private struct MastheadHeader: View {
     // MARK: Headline (the hero)
 
     private var headline: some View {
-        let lineA = loggedIn ? t("home.mastheadWelcome", "С возвращением,") : t("home.mastheadFindThin", "Найди")
-        let word  = loggedIn ? name : t("home.mastheadFindBold", "друга")
-        return VStack(alignment: .leading, spacing: -4) {
+        VStack(alignment: .leading, spacing: -4) {
             Text(lineA)
                 .font(.system(size: 30, weight: .thin, design: .rounded))
                 .foregroundStyle(ink)
                 .lineLimit(1).minimumScaleFactor(0.7)
-                .opacity(1 - hEaseOut(hBand(collapse, 0, 0.5)))
-                .scaleEffect(1 - 0.18 * collapse, anchor: .leading)
-            (Text(word).foregroundStyle(homeCoral) + Text(".").foregroundStyle(violet))
-                .font(.system(size: 30, weight: .black, design: .rounded))
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .scaleEffect(1 - 0.40 * collapse, anchor: .leading)
+            wordmark(size: 30)
         }
-        .offset(y: -28 * collapse)
     }
 
     // MARK: Manuscript-rule search
@@ -512,7 +534,6 @@ private struct MastheadHeader: View {
                     Text(t("home.searchGhost", "Кого ищете?"))
                         .font(.system(size: 17))
                         .foregroundStyle(muted)
-                        .opacity(1 - hEaseOut(hBand(collapse, 0.2, 0.7)))
                     Spacer()
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 16, weight: .semibold))
@@ -524,7 +545,6 @@ private struct MastheadHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .offset(y: -46 * collapse)
     }
 
     // MARK: Word-tab category index
@@ -554,7 +574,6 @@ private struct MastheadHeader: View {
             }
             Spacer(minLength: 0)
         }
-        .offset(y: -62 * collapse)
     }
 }
 
