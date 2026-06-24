@@ -50,8 +50,10 @@ struct ChannelSubscribersView: View {
             } else {
                 List(model.subscribers) { sub in
                     NavigationLink {
+                        // Plain push — the .zoom navigation transition glitches on
+                        // this full-screen profile (it bleeds under the nav bar and
+                        // has its own avatar zoom source), leaving it scaled/offset.
                         UserProfileView(username: sub.username)
-                            .zoomTarget(id: sub.id, in: heroNS)
                     } label: {
                         SubscriberRow(subscriber: sub, heroNS: heroNS)
                     }

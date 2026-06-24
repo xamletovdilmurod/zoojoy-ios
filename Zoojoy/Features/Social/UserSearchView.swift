@@ -235,8 +235,9 @@ struct UserSearchView: View {
                 } else {
                     ForEach(model.people) { user in
                         NavigationLink {
+                            // Plain push — the .zoom navigation transition glitches
+                            // on this full-screen profile, leaving it scaled/offset.
                             UserProfileView(username: user.username)
-                                .zoomTarget(id: user.id, in: heroNS)
                         } label: {
                             UserSearchRow(user: user, heroID: user.id, heroNS: heroNS)
                         }
