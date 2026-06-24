@@ -138,6 +138,11 @@ final class ChatListViewModel: ObservableObject {
     func hide(_ convo: Conversation) async {
         conversations.removeAll { $0.id == convo.id }
         var ids = pinnedIds; ids.remove(convo.id); pinnedIds = ids
+        // Purge the cached thread + header NOW, so re-opening from contacts/search
+        // can't repaint the just-deleted messages from the cache-then-fresh cache
+        // (the server already drops them, but the client paints cache first).
+        ResponseCache.shared.remove("chat.messages.\(convo.id)")
+        ResponseCache.shared.remove("chat.conversation.\(convo.id)")
         do {
             // Telegram "delete chat": clear the history for me (so re-opening
             // from contacts/search shows nothing), then drop it from the list.

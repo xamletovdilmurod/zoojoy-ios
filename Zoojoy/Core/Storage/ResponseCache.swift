@@ -60,6 +60,13 @@ final class ResponseCache: @unchecked Sendable {
         io.async { [dir] in try? FileManager.default.removeItem(at: dir) }
     }
 
+    /// Drop a single cached entry — e.g. a deleted chat's thread, so a re-open
+    /// doesn't repaint the just-cleared messages from the cache-then-fresh cache.
+    func remove(_ key: String) {
+        let url = fileURL(for: key)
+        io.async { try? FileManager.default.removeItem(at: url) }
+    }
+
     private func sweep() {
         io.async { [dir, maxAge] in
             guard let urls = try? FileManager.default.contentsOfDirectory(
