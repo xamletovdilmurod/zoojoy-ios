@@ -144,9 +144,9 @@ final class ChatListViewModel: ObservableObject {
         ResponseCache.shared.remove("chat.messages.\(convo.id)")
         ResponseCache.shared.remove("chat.conversation.\(convo.id)")
         do {
-            // Telegram "delete chat": clear the history for me (so re-opening
-            // from contacts/search shows nothing), then drop it from the list.
-            if !convo.isSavedMessages { try await ChatAPI.clearHistory(convo.id) }
+            // The hide endpoint now also clears history for me server-side, so a
+            // single proven call deletes the chat AND its messages — re-opening
+            // from contacts/search shows nothing.
             try await ChatAPI.hideConversation(convo.id)
         }
         catch { await load() }
