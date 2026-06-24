@@ -23,14 +23,17 @@ struct VoiceMessageView: View {
     @StateObject private var player = VoicePlayer()
     @StateObject private var download = MediaDownloadModel(kind: .voice, autoDownload: true)
     @State private var dragRatio: CGFloat?
+    /// Real decoded waveform (200 peaks), down-sampled to the bars that fit the
+    /// bubble width at render time. Nil until decoded — a flat placeholder shows
+    /// meanwhile so the row never paints a blank waveform.
+    @State private var peaks: [Float]?
+    /// Latches true on first play/scrub so the "unheard" accent tint + dot clear
+    /// and never reappear when paused back at position 0.
+    @State private var hasBeenHeard = false
 
-    private static let barCount = 44
-    // Seed the static waveform off the STABLE media key, not the raw URL:
-    // a signed voice URL rotates its `:timestamp:signature` each fetch, so
-    // seeding on `absoluteString` reshuffled the bars on every chat
-    // re-entry. The stable key keeps the same clip's waveform identical.
-    private var bars: [CGFloat] {
-        Self.waveform(seed: url.map { ChatMediaCache.stableKey($0) } ?? "v", count: Self.barCount)
+    /// Stable media key (survives signed-token rotation) for the waveform cache.
+    private var waveKey: String {
+        (remoteURL ?? url).map { ChatMediaCache.stableKey($0) } ?? "v"
     }
 
     /// The URL the player actually loads — the downloaded copy if we have
@@ -47,10 +50,10 @@ struct VoiceMessageView: View {
                     Text(timeLabel)
                         .font(.caption2.monospacedDigit().weight(.semibold))
                         .foregroundStyle(mine ? Color.white.opacity(0.85) : .secondary)
-                    if !mine && player.position == 0 && !player.isPlaying {
+                    if !mine && !hasBeenHeard {
                         Circle()
                             .fill(Color.pink)
-                            .frame(width: 5, height: 5)
+                            .frame(width: 6, height: 6)
                     }
                     Spacer(minLength: 0)
                     if player.isPlaying || player.position > 0 {
@@ -61,10 +64,19 @@ struct VoiceMessageView: View {
         }
         .padding(.vertical, 2)
         .frame(minWidth: 180)
-        .onAppear { download.bind(localURL: url?.isFileURL == true ? url : nil,
-                                  remoteURL: remoteURL ?? url) }
+        .onAppear {
+            peaks = VoiceWaveform.cached(key: waveKey)   // instant on re-entry
+            download.bind(localURL: url?.isFileURL == true ? url : nil,
+                          remoteURL: remoteURL ?? url)
+        }
         .onChange(of: remoteURL ?? url) { _, new in
             download.bind(localURL: url?.isFileURL == true ? url : nil, remoteURL: new)
+        }
+        // Decode the real waveform once the clip is a local file (just-sent
+        // optimistic file, or the finished download). Never the remote URL.
+        .task(id: sourceURL) {
+            guard peaks == nil, let f = sourceURL, f.isFileURL else { return }
+            peaks = await VoiceWaveform.decode(fileURL: f, key: waveKey)
         }
         .onDisappear { player.stop() }
     }
@@ -113,11 +125,16 @@ struct VoiceMessageView: View {
 
     private var waveform: some View {
         GeometryReader { geo in
-            HStack(spacing: 1.6) {
-                ForEach(Array(bars.enumerated()), id: \.offset) { idx, h in
+            // Telegram bar metrics: 2pt bars, 2pt gaps (4pt centre-to-centre);
+            // the bar count is whatever fits the width.
+            let numBars = max(20, Int(geo.size.width / 4))
+            let display = displayBars(count: numBars)
+            let filled = filledBars(count: numBars)
+            HStack(spacing: 2) {
+                ForEach(Array(display.enumerated()), id: \.offset) { idx, h in
                     Capsule()
-                        .fill(idx < filledBars ? brightColor : dimColor)
-                        .frame(width: 2.5, height: max(3, h * 24))
+                        .fill(idx < filled ? brightColor : dimColor)
+                        .frame(width: 2, height: max(2.5, CGFloat(h) * 24))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -137,14 +154,26 @@ struct VoiceMessageView: View {
         .frame(height: 24)
     }
 
-    private var filledBars: Int {
-        if let dragRatio { return Int(dragRatio * CGFloat(Self.barCount)) }
+    /// Real peaks down-sampled to `count`, or a flat placeholder while decoding.
+    private func displayBars(count: Int) -> [Float] {
+        if let peaks { return VoiceWaveform.resample(peaks, to: count) }
+        return [Float](repeating: 0.4, count: count)
+    }
+
+    private func filledBars(count: Int) -> Int {
+        if let dragRatio { return Int(dragRatio * CGFloat(count)) }
         let total = player.duration > 0 ? player.duration : Double(duration)
         guard total > 0 else { return 0 }
-        return Int((player.position / total) * Double(Self.barCount))
+        return Int((player.position / total) * Double(count))
     }
+
     private var brightColor: Color { mine ? Color.white.opacity(0.95) : .pink }
-    private var dimColor: Color { mine ? Color.white.opacity(0.32) : Color.pink.opacity(0.3) }
+    /// Incoming + UNHEARD: the whole waveform reads in the accent (Telegram).
+    /// Heard / outgoing: unplayed bars dim.
+    private var dimColor: Color {
+        if mine { return Color.white.opacity(0.32) }
+        return hasBeenHeard ? Color.pink.opacity(0.3) : .pink
+    }
 
     private var timeLabel: String {
         let secs = player.isPlaying || player.position > 0 ? Int(player.position.rounded()) : duration
@@ -153,11 +182,13 @@ struct VoiceMessageView: View {
 
     private func toggle() {
         guard let url = sourceURL else { return }
+        hasBeenHeard = true
         player.toggle(url: url)
     }
 
     private func seek(to ratio: CGFloat) {
         guard let url = sourceURL else { return }
+        hasBeenHeard = true
         player.seek(ratio: Double(ratio), url: url, fallbackDuration: duration)
     }
 
@@ -171,18 +202,6 @@ struct VoiceMessageView: View {
         }
     }
 
-    /// FNV-1a hash → deterministic 0.35–0.9 bar heights.
-    static func waveform(seed: String, count: Int) -> [CGFloat] {
-        var h: UInt32 = 2166136261
-        for b in seed.utf8 { h ^= UInt32(b); h = h &* 16777619 }
-        var out: [CGFloat] = []
-        for _ in 0..<count {
-            h = (h ^ (h >> 13)) &* 1597334677
-            let u = CGFloat(h % 1000) / 1000
-            out.append(0.35 + 0.55 * u)
-        }
-        return out
-    }
 }
 
 // MARK: - Player
