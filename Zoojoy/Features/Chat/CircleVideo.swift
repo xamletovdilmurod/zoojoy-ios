@@ -910,6 +910,11 @@ struct CircleRecorderView: View {
     /// controller's clamped `camera.zoom` on the FIRST `onChanged` so the
     /// committed value never drifts past a lens's real max zoom.
     @State private var zoomPinching = false
+    /// Telegram entrance: the dim fades in (alpha 0→1, 0.4s) while the round
+    /// preview springs UP from below the screen (spring, damping ~0.8) — copied
+    /// from VideoMessageCameraScreen.animateIn. Reversed on close.
+    @State private var dimIn = false
+    @State private var slideIn = false
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
 
@@ -927,6 +932,7 @@ struct CircleRecorderView: View {
                 .environment(\.colorScheme, .dark)
                 .overlay(Color.black.opacity(0.35))
                 .ignoresSafeArea()
+                .opacity(dimIn ? 1 : 0)
 
             VStack(spacing: 0) {
                 Spacer()
@@ -941,6 +947,8 @@ struct CircleRecorderView: View {
                 controls.padding(.bottom, 30)
                 if uploading { ProgressView().tint(.white).padding(.bottom, 8) }
             }
+            // Springs up from fully below the screen (Telegram's animateIn).
+            .offset(y: slideIn ? 0 : UIScreen.main.bounds.height)
 
             // Front-camera "torch": a near-white full-screen sheet that
             // reflects light onto the user's face (the front lens has no LED).
@@ -954,8 +962,24 @@ struct CircleRecorderView: View {
             }
         }
         .task { await camera.configure() }
+        .onAppear { runEntrance() }
         .onDisappear { camera.teardown(); timer?.invalidate() }
         .presentationBackground(.clear)
+    }
+
+    /// Telegram VideoMessageCameraScreen.animateIn: dim alpha 0→1 over 0.4s while
+    /// the preview springs up from below (spring ≈ 0.5s, damping 0.8).
+    private func runEntrance() {
+        withAnimation(.easeInOut(duration: 0.4)) { dimIn = true }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { slideIn = true }
+    }
+
+    /// Reverse of the entrance — slide the preview back down + fade the dim,
+    /// then run `then` (send / dismiss) once it has cleared the screen.
+    private func animateOut(then: @escaping () -> Void) {
+        withAnimation(.easeInOut(duration: 0.28)) { dimIn = false }
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.92)) { slideIn = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: then)
     }
 
     // MARK: Preview
@@ -1076,7 +1100,7 @@ struct CircleRecorderView: View {
 
     private var controls: some View {
         HStack(spacing: 26) {
-            controlButton(systemName: "xmark", bg: Color(white: 0.16)) { dismiss() }
+            controlButton(systemName: "xmark", bg: Color(white: 0.16)) { animateOut { dismiss() } }
 
             Button { primaryAction() } label: {
                 ZStack {
@@ -1183,7 +1207,7 @@ struct CircleRecorderView: View {
             // One continuous file is the whole take. If the capture produced
             // no frames at all (url == nil), there's nothing to send.
             recordedURL = url
-            if url == nil { dismiss() }
+            if url == nil { animateOut { dismiss() } }
         }
     }
 
@@ -1196,8 +1220,10 @@ struct CircleRecorderView: View {
         // Crisp haptic the instant the send arrow is tapped, in lockstep with
         // the optimistic round springing into the thread (Telegram-fast feel).
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        // Insert the optimistic round NOW so it's already in the thread, then
+        // slide the recorder down over it (Telegram-style) before dismissing.
         onRecorded(recordedURL, elapsed)
-        dismiss()
+        animateOut { dismiss() }
     }
 }
 

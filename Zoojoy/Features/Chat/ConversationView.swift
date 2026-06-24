@@ -163,19 +163,19 @@ struct ConversationView: View {
         } message: {
             Text(t("chat.messageGone", "Его больше не увидишь ни ты, ни собеседник."))
         }
-        .sheet(isPresented: $showCircleRecorder) {
+        // Full-screen cover (not a sheet) so the recorder owns the whole screen
+        // and can run Telegram's exact entrance: the cover's own animation is
+        // suppressed at the call site, and CircleRecorderView springs the round
+        // preview up from below while the dim fades in. It self-dismisses with
+        // the reverse animation, so no `showCircleRecorder = false` here.
+        .fullScreenCover(isPresented: $showCircleRecorder) {
             CircleRecorderView(conversationId: model.conversationId) { clipURL, duration in
-                // Insert the optimistic round FIRST (synchronously, off the
-                // single recorded file) so the bubble is already in the thread
-                // before the recorder sheet even starts dismissing — the round
-                // appears the instant the recorder closes, never gated by the
-                // sheet teardown. The clip is ONE continuous file (mic + both
-                // lenses across any flip); sendCircle uploads it in one
-                // multipart send and pre-caches it for instant re-entry.
+                // Optimistic round inserts immediately (off the single recorded
+                // file: mic + both lenses across any flip) and uploads in one
+                // multipart send, pre-cached for instant re-entry.
                 if let clipURL {
                     model.sendCircle(localURL: clipURL, duration: duration)
                 }
-                showCircleRecorder = false
             }
         }
         .sheet(isPresented: $showGroupMembers) {
@@ -288,7 +288,7 @@ struct ConversationView: View {
             case .location:     locationPickerLive = false; showLocationPicker = true
             case .liveLocation: locationPickerLive = true;  showLocationPicker = true
             case .contact:      showContactPicker = true
-            case .circle:       showCircleRecorder = true
+            case .circle:       openCircleRecorder()
             }
         }
     }
@@ -369,6 +369,15 @@ struct ConversationView: View {
         if model.isTyping { return .pink }
         if model.headerIsOnline { return .green }
         return .secondary
+    }
+
+    /// Present the round-video recorder WITHOUT the system cover animation, so
+    /// CircleRecorderView's own Telegram-style spring (slide up from below + dim
+    /// fade) is the only motion seen.
+    private func openCircleRecorder() {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) { showCircleRecorder = true }
     }
 
     private func openInfo() {
@@ -1128,7 +1137,7 @@ struct ConversationView: View {
                 onSendVoice: { data, url, secs in
                     model.sendVoice(data: data, localURL: url, duration: secs)
                 },
-                onOpenCircle: { showCircleRecorder = true },
+                onOpenCircle: { openCircleRecorder() },
                 onOpenAttachments: { showAttachPanel = true },
                 onEmoji: { model.draft += $0 }
             )
