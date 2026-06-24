@@ -198,7 +198,7 @@ struct HomeFeedView: View {
                         .padding(.bottom, 10)
                 }
                 .background {
-                    HomeHeaderBackdrop(collapse: headerCollapse, reduceMotion: reduceMotion)
+                    HomeHeaderBackdrop(collapse: headerCollapse)
                 }
             }
             .modifier(SoftTopEdge())
@@ -414,7 +414,7 @@ private struct HomeGreetingLockup: View {
 
             Button { onRoute(.notifications) } label: { bell }
                 .buttonStyle(.plain)
-                .frame(width: 44 * (1 - collapse))
+                .frame(width: 40 * (1 - collapse))
                 .opacity(1 - collapse)
                 .clipped()
         }
@@ -422,8 +422,7 @@ private struct HomeGreetingLockup: View {
 
     private var avatar: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(homeCoral.opacity(0.12))
+            Circle().fill(homeCoral.opacity(0.12))
             if let url = user?.avatarUrl.flatMap(URL.init(string:)) {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
@@ -435,7 +434,8 @@ private struct HomeGreetingLockup: View {
             }
         }
         .frame(width: 40, height: 40)
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
     }
 
     private var initialLabel: some View {
@@ -447,17 +447,19 @@ private struct HomeGreetingLockup: View {
     /// Quiet bell with a single coral unread dot — coral is rationed to three
     /// spots in the header (this dot, the search glyph, the selected chip).
     private var bell: some View {
-        Image(systemName: "bell")
-            .font(.system(size: 18, weight: .medium))
+        Image(systemName: "bell.fill")
+            .font(.system(size: 16, weight: .medium))
             .foregroundStyle(.primary)
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
             .overlay(alignment: .topTrailing) {
                 if unread > 0 {
                     Circle()
                         .fill(homeCoral)
-                        .frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(Color.zjBackground, lineWidth: 1.5))
-                        .offset(x: -6, y: 8)
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color.zjBackground, lineWidth: 2))
+                        .offset(x: 1, y: -1)
                 }
             }
     }
@@ -789,53 +791,36 @@ private struct HomeAnimalChip: View {
 /// time-based (never scroll-driven) so it can't relayout the feed.
 private struct HomeHeaderBackdrop: View {
     var collapse: CGFloat
-    var reduceMotion: Bool
-    @State private var sweep = false
 
-    private let radius: CGFloat = 24
+    private let radius: CGFloat = 26
 
     private var shape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: 0,
                                bottomLeadingRadius: radius,
                                bottomTrailingRadius: radius,
-                               topTrailingRadius: 0,
                                style: .continuous)
     }
 
     var body: some View {
         shape
             .fill(.ultraThinMaterial)
-            .overlay { sweepingEdge }
-            .overlay { shape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.06 + 0.07 * Double(collapse)), radius: 9, y: 5)
-            .ignoresSafeArea(edges: .top)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
-                    sweep = true
-                }
-            }
-    }
-
-    /// A coral→violet highlight that drifts horizontally, masked so it only
-    /// glows along the rounded bottom edge.
-    private var sweepingEdge: some View {
-        shape
-            .strokeBorder(
-                LinearGradient(
-                    colors: [homeCoral.opacity(0.0),
-                             homeCoral.opacity(0.85),
-                             Color(hex: 0x8B5CF6).opacity(0.7),
-                             homeCoral.opacity(0.0)],
-                    startPoint: sweep ? UnitPoint(x: 0.5, y: 0.5) : UnitPoint(x: -0.4, y: 0.5),
-                    endPoint: sweep ? UnitPoint(x: 1.4, y: 0.5) : UnitPoint(x: 0.5, y: 0.5)),
-                lineWidth: 1.3)
-            .mask(
-                LinearGradient(colors: [.clear, .clear, .black.opacity(0.85), .black],
+            // A calm, static warm wash up top — brand warmth with zero motion.
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [homeCoral.opacity(0.10), .clear],
                                startPoint: .top, endPoint: .bottom)
-            )
-            .opacity(0.65 + 0.35 * Double(collapse))
+                    .frame(height: 130)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(shape)
+            // The ONLY motion is functional: a hairline that fades in as the
+            // feed scrolls beneath, so the header reads as separated when needed.
+            .overlay(alignment: .bottom) {
+                shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+                    .opacity(0.4 + 0.6 * Double(collapse))
+            }
+            .shadow(color: .black.opacity(0.05 * Double(collapse)), radius: 10, y: 4)
+            .ignoresSafeArea(edges: .top)
     }
 }
 
@@ -845,24 +830,14 @@ private struct HomeSearchBar: View {
     let onSubmit: () -> Void
 
     private var placeholder: String {
-        t("home.searchPlaceholder", "Поиск по породе, городу…")
+        t("home.searchPlaceholder", "Поиск по породе…")
     }
 
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 4) {
-                Image(systemName: "mappin.circle.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text(city)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-            }
-            .layoutPriority(1)
-
-            Rectangle().fill(Color.primary.opacity(0.12))
-                .frame(width: 0.5, height: 18)
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(homeCoral)
 
             Text(placeholder)
                 .font(.body)
@@ -872,14 +847,20 @@ private struct HomeSearchBar: View {
 
             Spacer(minLength: 4)
 
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 17, weight: .semibold))
+            if !city.isEmpty {
+                HStack(spacing: 3) {
+                    Image(systemName: "location.fill").font(.system(size: 10, weight: .bold))
+                    Text(city).font(.caption.weight(.bold)).lineLimit(1)
+                }
                 .foregroundStyle(homeCoral)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(homeCoral.opacity(0.12), in: Capsule())
+            }
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16).padding(.trailing, 8)
         .frame(height: 52 - 4 * collapse)
         .background(Color.zjTertiary, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
         .contentShape(Capsule())
         .onTapGesture { onSubmit() }
         .accessibilityElement(children: .combine)
