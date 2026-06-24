@@ -39,21 +39,14 @@ struct ChatComposer: View {
     @State private var showEmojiPanel = false
     @FocusState private var fieldFocused: Bool
 
-    // Hold-to-record gesture state.
+    // Hold-to-record gesture state. The tap-vs-hold timing lives in the UIKit
+    // touch layer (HoldOrTapButton) — native recognizers, like Telegram's
+    // TGModernConversationInputMicButton — so a tap never gets dropped. These
+    // only drive the SwiftUI visuals, written from the touch-layer callbacks.
     @State private var holdActive = false
     @State private var dragOffset: CGSize = .zero
     @State private var locked = false
     @State private var micDenied = false
-    /// One-gesture tap-vs-hold: a single DragGesture(minimumDistance:0) drives
-    /// both. `pressing` guards first-touch setup, `holdTimer` fires the record
-    /// after the hold threshold (cancelled if the finger lifts first → it was a
-    /// TAP), `didHold` records that the hold fired so `onEnded` can tell which.
-    @State private var holdTimer: DispatchWorkItem?
-    @State private var didHold = false
-    @State private var pressing = false
-    /// Tap and hold are separated purely by time on ONE recognizer — never two
-    /// competing gestures, which is what dropped taps before.
-    private let holdDelay: TimeInterval = 0.26
 
     /// Telegram-style ONE right button: a short TAP toggles voice ⇄ circle (the
     /// glyph cross-fades); PRESS-AND-HOLD records the current mode (voice inline
@@ -241,17 +234,17 @@ struct ChatComposer: View {
     private var modeButton: some View {
         let isVoice = composerMode == .voice
         return ZStack {
-            Image(systemName: "mic.fill")
-                .font(.system(size: 21))
+            Image(systemName: "mic")
+                .font(.system(size: 22, weight: .regular))
                 .opacity(isVoice ? 1 : 0)
-                .scaleEffect(isVoice ? 1 : 0.55)
-            RoundVideoGlyph()
-                .frame(width: 25, height: 19)
+                .scaleEffect(isVoice ? 1 : 0.6)
+            TelegramVideoIcon(size: 24)
                 .opacity(isVoice ? 0 : 1)
-                .scaleEffect(isVoice ? 0.55 : 1)
+                .scaleEffect(isVoice ? 0.6 : 1)
+                .rotationEffect(.degrees(isVoice ? -35 : 0))
         }
         .foregroundStyle(.pink)
-        .animation(.spring(response: 0.34, dampingFraction: 0.72), value: isVoice)
+        .animation(.spring(response: 0.36, dampingFraction: 0.74), value: isVoice)
         .frame(width: 48, height: 48)
         .liquidGlass(Circle())
         .scaleEffect(holdActive ? 1.3 : 1)
@@ -259,43 +252,34 @@ struct ChatComposer: View {
             Circle().fill(Color.pink.opacity(holdActive ? 0.18 : 0)).frame(width: 60, height: 60)
         )
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holdActive)
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    if !pressing {
-                        pressing = true
-                        didHold = false
-                        // Arm the hold; if the finger lifts before it fires,
-                        // onEnded cancels it and we treat the press as a TAP.
-                        let timer = DispatchWorkItem {
-                            didHold = true
-                            if composerMode == .voice { beginHold() }
-                            else { holdActive = true; onOpenCircle() }
-                        }
-                        holdTimer = timer
-                        DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: timer)
+        // Native UIKit tap/hold (Telegram's model) — no SwiftUI gesture
+        // arbitration, so the tap always lands. The layer covers the 48×48
+        // button; release-before-threshold = tap, hold past it = record.
+        .overlay {
+            HoldOrTapButton(
+                holdDelay: 0.2,
+                onTap: { toggleMode() },
+                onHoldBegan: {
+                    if composerMode == .voice { beginHold() }
+                    else { holdActive = true; onOpenCircle() }
+                },
+                onHoldChanged: { translation in
+                    guard composerMode == .voice else { return }
+                    dragOffset = translation
+                    if translation.height < lockThreshold && !locked {
+                        withAnimation(.spring) { locked = true }
                     }
-                    // Once holding voice, track slide-to-cancel / slide-up-to-lock.
-                    if didHold, composerMode == .voice {
-                        dragOffset = value.translation
-                        if value.translation.height < lockThreshold && !locked {
-                            withAnimation(.spring) { locked = true }
-                        }
-                    }
+                },
+                onHoldEnded: { translation in
+                    if composerMode == .voice { endHold(translation: translation) }
+                    holdActive = false
+                },
+                onHoldCancelled: {
+                    if composerMode == .voice { endHold(translation: .zero) }
+                    holdActive = false
                 }
-                .onEnded { value in
-                    holdTimer?.cancel()
-                    let wasHold = didHold
-                    pressing = false
-                    didHold = false
-                    if wasHold {
-                        if composerMode == .voice { endHold(translation: value.translation) }
-                        holdActive = false
-                    } else {
-                        toggleMode()
-                    }
-                }
-        )
+            )
+        }
     }
 
     private func toggleMode() {
@@ -443,28 +427,102 @@ struct ChatComposer: View {
 
 // MARK: - Round-video glyph
 
-/// Telegram-style round-video-message camera: a softly-rounded camcorder body
-/// with a lens prism on the right, filled with the current foreground style.
-/// Drawn rather than using SF Symbol `video.fill` so the body reads rounder and
-/// friendlier — matching Telegram's video-message toggle.
-private struct RoundVideoGlyph: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let w = rect.width, h = rect.height
-        let bodyW = w * 0.72
-        let bodyH = h * 0.74
-        let body = CGRect(x: 0, y: (h - bodyH) / 2, width: bodyW, height: bodyH)
-        p.addRoundedRect(in: body,
-                         cornerSize: CGSize(width: bodyH * 0.36, height: bodyH * 0.36),
-                         style: .continuous)
-        // Lens prism (short trapezoid) butting against the body's right edge.
-        let prismLeft = bodyW * 0.97
-        p.move(to: CGPoint(x: prismLeft, y: h * 0.43))
-        p.addLine(to: CGPoint(x: w, y: h * 0.31))
-        p.addLine(to: CGPoint(x: w, y: h * 0.69))
-        p.addLine(to: CGPoint(x: prismLeft, y: h * 0.57))
-        p.closeSubpath()
-        return p
+/// Telegram's video-message glyph: a rounded-square OUTLINE with a centered
+/// circle OUTLINE (a round video inside a frame) — matching the icon Telegram
+/// ships (`Chat/Input/Text/IconVideo`). Strokes adopt the foreground style.
+private struct TelegramVideoIcon: View {
+    var size: CGFloat = 24
+    private var lineWidth: CGFloat { size * 0.085 }
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
+                .frame(width: size - lineWidth, height: size - lineWidth)
+            Circle()
+                .stroke(lineWidth: lineWidth)
+                .frame(width: size * 0.46, height: size * 0.46)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Native tap/hold touch layer
+
+/// A transparent UIKit touch layer for the mic/video button. A single
+/// `UILongPressGestureRecognizer` (minimumPressDuration 0) brackets every touch;
+/// a `holdDelay` timer splits a TAP (released first → onTap) from a HOLD (timer
+/// fires → onHoldBegan, then onHoldChanged/Ended track the slide). This mirrors
+/// Telegram's `TGModernConversationInputMicButton` and, being native, never
+/// loses the tap to SwiftUI gesture arbitration the way two SwiftUI gestures did.
+private struct HoldOrTapButton: UIViewRepresentable {
+    var holdDelay: TimeInterval = 0.2
+    var onTap: () -> Void
+    var onHoldBegan: () -> Void
+    var onHoldChanged: (CGSize) -> Void
+    var onHoldEnded: (CGSize) -> Void
+    var onHoldCancelled: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isMultipleTouchEnabled = false
+        let lp = UILongPressGestureRecognizer(target: context.coordinator,
+                                              action: #selector(Coordinator.handle(_:)))
+        lp.minimumPressDuration = 0
+        lp.allowableMovement = .greatestFiniteMagnitude   // we handle the slide ourselves
+        lp.delegate = context.coordinator
+        v.addGestureRecognizer(lp)
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: HoldOrTapButton
+        private var timer: Timer?
+        private var didHold = false
+        private var start: CGPoint = .zero
+        init(_ parent: HoldOrTapButton) { self.parent = parent }
+
+        @objc func handle(_ g: UILongPressGestureRecognizer) {
+            switch g.state {
+            case .began:
+                didHold = false
+                start = g.location(in: g.view)
+                timer?.invalidate()
+                timer = Timer.scheduledTimer(withTimeInterval: parent.holdDelay, repeats: false) { [weak self] _ in
+                    guard let self, !self.didHold else { return }
+                    self.didHold = true
+                    self.parent.onHoldBegan()
+                }
+            case .changed:
+                guard didHold else { return }
+                let p = g.location(in: g.view)
+                parent.onHoldChanged(CGSize(width: p.x - start.x, height: p.y - start.y))
+            case .ended:
+                timer?.invalidate(); timer = nil
+                if didHold {
+                    let p = g.location(in: g.view)
+                    parent.onHoldEnded(CGSize(width: p.x - start.x, height: p.y - start.y))
+                } else {
+                    parent.onTap()
+                }
+                didHold = false
+            case .cancelled, .failed:
+                timer?.invalidate(); timer = nil
+                if didHold { parent.onHoldCancelled() }
+                didHold = false
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
