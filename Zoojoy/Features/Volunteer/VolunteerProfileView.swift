@@ -75,12 +75,15 @@ struct VolunteerProfileView: View {
 
     var body: some View {
         Group {
-            if model.loading && model.profile == nil {
-                profileSkeleton
-            } else if let error = model.error, model.profile == nil {
-                LoadFailureView(message: error) { Task { await model.load() } }
-            } else if let profile = model.profile {
+            if let profile = model.profile {
                 form(profile)
+            } else if let error = model.error {
+                LoadFailureView(message: error) { Task { await model.load() } }
+            } else {
+                // ALWAYS render content (skeleton as the default) — an empty
+                // conditional body suppresses `.task` on iOS 26, so `load()`
+                // never fires and the screen stays blank/black.
+                profileSkeleton
             }
         }
         .zjScreen()
