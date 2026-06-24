@@ -45,6 +45,12 @@ struct ChatComposer: View {
     @State private var locked = false
     @State private var micDenied = false
 
+    /// Telegram-style ONE right button: TAP toggles voice ⇄ circle (the glyph
+    /// morphs); PRESS-AND-HOLD records the current mode (voice inline / circle
+    /// recorder). A LongPress(0.3s)+Drag sequence cleanly separates tap from hold.
+    enum ComposerMode { case voice, circle }
+    @State private var composerMode: ComposerMode = .voice
+
     /// Slide thresholds (points) for cancel-left / lock-up, tuned to feel
     /// like Telegram on a 390pt-wide screen.
     private let cancelThreshold: CGFloat = -90
@@ -114,9 +120,7 @@ struct ChatComposer: View {
         HStack(alignment: .bottom, spacing: 7) {
             attachButton
             inputPill
-            // Circle-video lives OUTSIDE the capsule now, beside the mic; it
-            // collapses away the instant text is typed (send takes its slot).
-            if !hasText { circleButton }
+            // ONE morphing right button: send (text) ⇄ voice/circle toggle.
             actionButton
         }
         .padding(.horizontal, 8)
@@ -192,17 +196,6 @@ struct ChatComposer: View {
         .liquidGlass(Circle())
     }
 
-    /// Circle-video — its own glass circle beside the mic (Telegram layout).
-    private var circleButton: some View {
-        Button { onOpenCircle() } label: {
-            CircleRecordGlyph(size: 24, color: .pink)
-                .frame(width: 48, height: 48)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .liquidGlass(Circle())
-        .transition(.scale.combined(with: .opacity))
-    }
 
     // MARK: - Morphing right action (mic ⇄ send)
 
@@ -227,40 +220,58 @@ struct ChatComposer: View {
             // leaves, animated by the parent's `.animation(value: hasText)`.
             .transition(.scale.combined(with: .opacity))
         } else {
-            micButton
+            modeButton
         }
     }
 
-    /// Press-and-hold to record; release to send; slide left past the
-    /// threshold to cancel; slide up to lock for hands-free. Matches the
-    /// RN hold-to-talk mic + the slide-to-cancel / lock gestures.
-    private var micButton: some View {
-        Image(systemName: "mic.fill")
+    /// ONE button: TAP toggles voice ⇄ circle (glyph morphs); a long-press
+    /// (≥0.3s) records the current mode — voice inline (slide to cancel / up to
+    /// lock), or the circle recorder. The 0.3s threshold separates tap from hold.
+    private var modeButton: some View {
+        let isVoice = composerMode == .voice
+        return Image(systemName: isVoice ? "mic.fill" : "video.fill")
             .font(.system(size: 21))
             .foregroundStyle(.pink)
+            .contentTransition(.symbolEffect(.replace))
             .frame(width: 48, height: 48)
             .liquidGlass(Circle())
             .scaleEffect(holdActive ? 1.3 : 1)
             .background(
-                Circle()
-                    .fill(Color.pink.opacity(holdActive ? 0.18 : 0))
-                    .frame(width: 60, height: 60)
+                Circle().fill(Color.pink.opacity(holdActive ? 0.18 : 0)).frame(width: 60, height: 60)
             )
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holdActive)
+            .onTapGesture { toggleMode() }
             .gesture(
-                DragGesture(minimumDistance: 0)
+                LongPressGesture(minimumDuration: 0.3)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
                     .onChanged { value in
-                        if !holdActive { beginHold() }
-                        dragOffset = value.translation
-                        // Lock when the finger travels far enough up.
-                        if value.translation.height < lockThreshold && !locked {
-                            withAnimation(.spring) { locked = true }
+                        guard case .second(true, let drag) = value else { return }
+                        if !holdActive {
+                            // Long-press confirmed → start the mode's function.
+                            if composerMode == .voice { beginHold() }
+                            else { holdActive = true; onOpenCircle() }
+                        }
+                        if composerMode == .voice, let drag {
+                            dragOffset = drag.translation
+                            if drag.translation.height < lockThreshold && !locked {
+                                withAnimation(.spring) { locked = true }
+                            }
                         }
                     }
                     .onEnded { value in
-                        endHold(translation: value.translation)
+                        if case .second(true, let drag) = value, composerMode == .voice {
+                            endHold(translation: drag?.translation ?? .zero)
+                        }
+                        holdActive = false
                     }
             )
+    }
+
+    private func toggleMode() {
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.7)) {
+            composerMode = (composerMode == .voice) ? .circle : .voice
+        }
     }
 
     // MARK: - Recording tray (in place of the input row)
