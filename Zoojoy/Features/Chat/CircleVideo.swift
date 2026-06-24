@@ -915,6 +915,13 @@ struct CircleRecorderView: View {
     /// from VideoMessageCameraScreen.animateIn. Reversed on close.
     @State private var dimIn = false
     @State private var slideIn = false
+    /// Exit fades the content (Telegram's animateOut is a fade, not a slide).
+    @State private var contentVisible = true
+    /// True until the camera session finishes configuring. Drives the dark
+    /// startup placeholder so the "unavailable" error never flashes during the
+    /// (deferred, main-thread-heavy) configuration, and the live preview can
+    /// fade in once it's running — like Telegram's blur→preview handoff.
+    @State private var configuring = true
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
 
@@ -947,8 +954,10 @@ struct CircleRecorderView: View {
                 controls.padding(.bottom, 30)
                 if uploading { ProgressView().tint(.white).padding(.bottom, 8) }
             }
-            // Springs up from fully below the screen (Telegram's animateIn).
+            // Springs up from fully below the screen (Telegram's animateIn);
+            // on close it fades in place (Telegram's animateOut), never slides.
             .offset(y: slideIn ? 0 : UIScreen.main.bounds.height)
+            .opacity(contentVisible ? 1 : 0)
 
             // Front-camera "torch": a near-white full-screen sheet that
             // reflects light onto the user's face (the front lens has no LED).
@@ -961,7 +970,15 @@ struct CircleRecorderView: View {
                     .allowsHitTesting(false)
             }
         }
-        .task { await camera.configure() }
+        .task {
+            // Defer the session configuration (begin/commit + addInput is a
+            // ~150ms MAIN-THREAD block) until the entrance spring has settled,
+            // so it never stutters the open. The dark placeholder covers the
+            // gap; the live preview fades in once the session is running.
+            try? await Task.sleep(nanoseconds: 540_000_000)
+            await camera.configure()
+            configuring = false
+        }
         .onAppear { runEntrance() }
         .onDisappear { camera.teardown(); timer?.invalidate() }
         .presentationBackground(.clear)
@@ -974,12 +991,15 @@ struct CircleRecorderView: View {
         withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { slideIn = true }
     }
 
-    /// Reverse of the entrance — slide the preview back down + fade the dim,
-    /// then run `then` (send / dismiss) once it has cleared the screen.
+    /// Telegram's animateOut: a quick FADE (not a slide) — the preview + dim
+    /// fade together over ~0.25s, asymmetric with the spring-up entrance. Then
+    /// run `then` (send / dismiss) once it has faded.
     private func animateOut(then: @escaping () -> Void) {
-        withAnimation(.easeInOut(duration: 0.28)) { dimIn = false }
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.92)) { slideIn = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: then)
+        withAnimation(.easeInOut(duration: 0.25)) {
+            dimIn = false
+            contentVisible = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: then)
     }
 
     // MARK: Preview
@@ -999,17 +1019,29 @@ struct CircleRecorderView: View {
                     .blur(radius: 3)
             }
 
+            // Dark placeholder under everything — Telegram shows a dark/blur
+            // circle until the live preview's first frame; it also covers the
+            // brief deferred-configuration gap so nothing flashes.
+            Circle()
+                .fill(Color(white: 0.08))
+                .frame(width: 300, height: 300)
+                .overlay {
+                    if !camera.available && configuring {
+                        ProgressView().tint(.white.opacity(0.6))
+                    }
+                }
+
             if camera.available {
                 CircleCameraPreview(controller: camera)
                     .frame(width: 300, height: 300)
                     .clipShape(Circle())
-            } else {
+                    .transition(.opacity)
+            } else if !configuring {
                 VStack(spacing: 12) {
                     Image(systemName: "video.slash").font(.system(size: 44)).foregroundStyle(.white)
                     Text(t("circle.cameraUnavailable", "Камера недоступна")).foregroundStyle(.white)
                 }
                 .frame(width: 300, height: 300)
-                .background(Color(white: 0.1), in: Circle())
             }
 
             if camera.isRecording {
@@ -1065,6 +1097,9 @@ struct CircleRecorderView: View {
         .animation(camera.isRecording ? .easeInOut(duration: 0.95).repeatForever(autoreverses: true) : .spring(response: 0.4, dampingFraction: 0.82),
                    value: halo)
         .onChange(of: camera.isRecording) { _, rec in halo = rec }
+        // Live preview fades in over the dark placeholder once the session is
+        // running (Telegram fades its blur out as the first frame arrives).
+        .animation(.easeOut(duration: 0.35), value: camera.available)
     }
 
     /// Pinch-to-zoom on the round preview. At gesture start the current
