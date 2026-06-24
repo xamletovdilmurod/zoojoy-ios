@@ -186,14 +186,17 @@ struct HomeFeedView: View {
                     onRoute: { route = $0 },
                     onSearch: { route = .catalog }
                 )
-                // CONSTANT height (never derived from offset) — the masthead
-                // compacts on scroll via render transforms, not layout.
-                .frame(height: 208, alignment: .top)
+                // Two-state height (a SINGLE animated step at the threshold, NOT
+                // per-frame — per-frame height freezes the feed). Collapsed packs
+                // the surviving wordmark + tabs to the top and reclaims the space.
+                .frame(height: headerCollapse > 0.5 ? 132 : 208, alignment: .top)
+                .clipped()
                 .padding(.horizontal, 20)
                 .padding(.top, 2)
                 .background {
                     Color.zjBackground.ignoresSafeArea(edges: .top)
                 }
+                .animation(.easeInOut(duration: 0.26), value: headerCollapse > 0.5)
             }
             .modifier(SoftTopEdge())
             .navigationTitle(t("tabs.home", "Главная"))
@@ -497,7 +500,7 @@ private struct MastheadHeader: View {
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .scaleEffect(1 - 0.40 * collapse, anchor: .leading)
         }
-        .offset(y: -6 * collapse)
+        .offset(y: -28 * collapse)
     }
 
     // MARK: Manuscript-rule search
@@ -521,7 +524,7 @@ private struct MastheadHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .offset(y: -8 * collapse)
+        .offset(y: -46 * collapse)
     }
 
     // MARK: Word-tab category index
@@ -551,7 +554,7 @@ private struct MastheadHeader: View {
             }
             Spacer(minLength: 0)
         }
-        .offset(y: -10 * collapse)
+        .offset(y: -62 * collapse)
     }
 }
 
