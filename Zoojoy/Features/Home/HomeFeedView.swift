@@ -118,7 +118,7 @@ struct HomeFeedView: View {
     /// 0→1 header-collapse progress. Never animated — it equals the live scroll
     /// so the greeting fades + the search pill docks tracking the finger exactly.
     @State private var headerCollapse: CGFloat = 0
-    private let collapseDistance: CGFloat = 56
+    private let collapseDistance: CGFloat = 64
     /// Selected scope chip — narrows the hero + "Новые" rail to one species.
     @State private var scope: HomeScope = .all
 
@@ -184,15 +184,15 @@ struct HomeFeedView: View {
                                        reduceMotion: reduceMotion) { route = $0 }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
-                        .frame(height: 46, alignment: .top)
+                        .frame(height: 42, alignment: .top)
                         .clipped()
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 8)
 
-                    HomeSearchBar(city: model.dominantCity, collapse: 0) {
+                    HomeSearchBar(city: model.dominantCity, collapse: headerCollapse) {
                         route = .catalog
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 8)
 
                     HomeScopeRail(selected: $scope)
                         .padding(.bottom, 10)
@@ -366,6 +366,14 @@ private struct SoftTopEdge: ViewModifier {
 /// `collapse` 0 = at rest, 1 = gone. Per-element shrinking is gone on purpose:
 /// one lockup that cleanly departs reads more professional than three pieces
 /// independently resizing.
+/// Sub-progress within a [lo, hi] slice of the 0…1 collapse — lets header
+/// elements leave in a staggered order instead of all at once.
+@inline(__always) private func hBand(_ c: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat {
+    min(1, max(0, (c - lo) / (hi - lo)))
+}
+/// Ease-out so fades/scales settle softly instead of stopping abruptly.
+@inline(__always) private func hEaseOut(_ x: CGFloat) -> CGFloat { 1 - pow(1 - x, 2.2) }
+
 private struct HomeGreetingLockup: View {
     let user: User?
     let unread: Int
@@ -388,35 +396,40 @@ private struct HomeGreetingLockup: View {
     }
 
     var body: some View {
-        HStack(spacing: 12 * (1 - collapse)) {
+        // Staggered exits keyed off the quantized collapse — VisualEffect-only
+        // (opacity/scale/offset), so NO layout pass: eyebrow leaves first, then
+        // avatar+bell, while the name migrates left into the avatar's slot.
+        let aP = hBand(collapse, 0, 0.55)              // avatar + bell
+        let eP = hBand(collapse, 0, 0.45)              // eyebrow (first)
+        let nP = hEaseOut(hBand(collapse, 0.1, 0.7))   // name migration
+        HStack(spacing: 12) {
             Button { onRoute(.profile) } label: { avatar }
                 .buttonStyle(.plain)
-                .frame(width: 40 * (1 - collapse))
-                .opacity(1 - collapse)
-                .clipped()
+                .scaleEffect(1 - 0.22 * aP, anchor: .leading)
+                .opacity(1 - hEaseOut(aP))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(eyebrow)
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .frame(height: 17 * (1 - collapse), alignment: .leading)
-                    .opacity(1 - collapse)
-                    .clipped()
-                // The NAME stays through the whole collapse — it and the search
-                // pill below are what's left of the compacted header.
+                    .opacity(1 - hEaseOut(eP))
+                    .offset(y: -6 * eP)
+                // The NAME stays the whole way — it glides into the leading slot
+                // the avatar vacates, so it migrates rather than pops.
                 Text(name)
-                    .font(.system(size: 20, weight: .heavy))
+                    .font(.system(size: 19, weight: .heavy))
                     .foregroundStyle(.primary)
+                    .scaleEffect(1 - 0.06 * collapse, anchor: .leading)
             }
             .lineLimit(1)
+            .offset(x: -(38 + 12) * nP)
 
             Spacer(minLength: 0)
 
             Button { onRoute(.notifications) } label: { bell }
                 .buttonStyle(.plain)
-                .frame(width: 40 * (1 - collapse))
-                .opacity(1 - collapse)
-                .clipped()
+                .scaleEffect(1 - 0.22 * aP, anchor: .trailing)
+                .opacity(1 - hEaseOut(aP))
         }
     }
 
@@ -433,7 +446,7 @@ private struct HomeGreetingLockup: View {
                 initialLabel
             }
         }
-        .frame(width: 40, height: 40)
+        .frame(width: 38, height: 38)
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
     }
@@ -819,7 +832,7 @@ private struct HomeHeaderBackdrop: View {
                 shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
                     .opacity(0.4 + 0.6 * Double(collapse))
             }
-            .shadow(color: .black.opacity(0.05 * Double(collapse)), radius: 10, y: 4)
+            .shadow(color: .black.opacity(0.06 * Double(collapse)), radius: 12, y: 4)
             .ignoresSafeArea(edges: .top)
     }
 }
@@ -855,12 +868,14 @@ private struct HomeSearchBar: View {
                 .foregroundStyle(homeCoral)
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .background(homeCoral.opacity(0.12), in: Capsule())
+                .opacity(1 - hBand(collapse, 0.4, 0.9))
             }
         }
         .padding(.leading, 16).padding(.trailing, 8)
-        .frame(height: 52 - 4 * collapse)
+        .frame(height: 46 - 4 * collapse)
         .background(Color.zjTertiary, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
+        .scaleEffect(1 - 0.02 * collapse)
         .contentShape(Capsule())
         .onTapGesture { onSubmit() }
         .accessibilityElement(children: .combine)
