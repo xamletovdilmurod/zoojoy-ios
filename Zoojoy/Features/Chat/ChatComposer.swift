@@ -26,7 +26,9 @@ struct ChatComposer: View {
     /// throttled presence heartbeat) — this never throttles.
     let onDraftChange: () -> Void
     let onSendVoice: (_ data: Data, _ localURL: URL, _ duration: Int) -> Void
-    let onOpenCircle: () -> Void
+    /// Shared round-video record session. The video-button hold drives it
+    /// (begin / lock / cancel / send); the recorder cover reflects it.
+    @ObservedObject var circle: CircleRecordBus
     /// Open the Telegram-style attachment panel (paperclip tap).
     let onOpenAttachments: () -> Void
     let onEmoji: (String) -> Void
@@ -260,22 +262,35 @@ struct ChatComposer: View {
                 holdDelay: 0.2,
                 onTap: { toggleMode() },
                 onHoldBegan: {
+                    holdActive = true
                     if composerMode == .voice { beginHold() }
-                    else { holdActive = true; onOpenCircle() }
+                    else { circle.begin() }   // present recorder + start capture
                 },
                 onHoldChanged: { translation in
-                    guard composerMode == .voice else { return }
-                    dragOffset = translation
-                    if translation.height < lockThreshold && !locked {
-                        withAnimation(.spring) { locked = true }
+                    if composerMode == .voice {
+                        dragOffset = translation
+                        if translation.height < lockThreshold && !locked {
+                            withAnimation(.spring) { locked = true }
+                        }
+                    } else {
+                        // Round video: feed the live finger offset to the
+                        // recorder's lock/cancel hints; slide UP past the
+                        // threshold locks it hands-free (Telegram-exact).
+                        circle.dragOffset = translation
+                        if translation.height < lockThreshold && circle.phase == .recording {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { circle.lock() }
+                        }
                     }
                 },
                 onHoldEnded: { translation in
                     if composerMode == .voice { endHold(translation: translation) }
+                    else { endHoldCircle(translation) }
                     holdActive = false
                 },
                 onHoldCancelled: {
                     if composerMode == .voice { endHold(translation: .zero) }
+                    else if circle.phase != .locked { circle.finish = .cancel }
                     holdActive = false
                 }
             )
@@ -287,6 +302,14 @@ struct ChatComposer: View {
         withAnimation(.spring(response: 0.34, dampingFraction: 0.7)) {
             composerMode = (composerMode == .voice) ? .circle : .voice
         }
+    }
+
+    /// Release of the round-video hold (Telegram): if locked it's a no-op (the
+    /// recorder's own STOP drives it); if the finger went left past the cancel
+    /// threshold, discard; otherwise stop + send immediately.
+    private func endHoldCircle(_ translation: CGSize) {
+        guard circle.phase != .locked else { return }
+        circle.finish = (translation.width < cancelThreshold) ? .cancel : .send
     }
 
     // MARK: - Recording tray (in place of the input row)

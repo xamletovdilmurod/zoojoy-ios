@@ -23,7 +23,9 @@ struct ConversationView: View {
     /// the push instead.
     @Environment(\.router) private var router
 
-    @State private var showCircleRecorder = false
+    /// Round-video record session, shared with the composer's hold gesture; the
+    /// recorder cover is presented from its `isActive`.
+    @StateObject private var circleBus = CircleRecordBus()
     @State private var deleteCandidate: Message?
     /// Long-press → delete on a photo/video album (deletes every member).
     @State private var albumDeleteCandidate: [Message]?
@@ -167,9 +169,12 @@ struct ConversationView: View {
         // and can run Telegram's exact entrance: the cover's own animation is
         // suppressed at the call site, and CircleRecorderView springs the round
         // preview up from below while the dim fades in. It self-dismisses with
-        // the reverse animation, so no `showCircleRecorder = false` here.
-        .fullScreenCover(isPresented: $showCircleRecorder) {
-            CircleRecorderView(conversationId: model.conversationId) { clipURL, duration in
+        // the reverse animation, then resets the shared bus (which dismisses it).
+        .fullScreenCover(isPresented: Binding(
+            get: { circleBus.isActive },
+            set: { if !$0 { circleBus.reset() } }
+        )) {
+            CircleRecorderView(conversationId: model.conversationId, bus: circleBus) { clipURL, duration in
                 // Optimistic round inserts immediately (off the single recorded
                 // file: mic + both lenses across any flip) and uploads in one
                 // multipart send, pre-cached for instant re-entry.
@@ -371,13 +376,13 @@ struct ConversationView: View {
         return .secondary
     }
 
-    /// Present the round-video recorder WITHOUT the system cover animation, so
-    /// CircleRecorderView's own Telegram-style spring (slide up from below + dim
-    /// fade) is the only motion seen.
+    /// Attachment-menu "round video" entry: a TAP with no held finger, so open
+    /// hands-free (begin + lock) — the recorder shows the STOP button. The
+    /// composer-button HOLD path instead drives circleBus directly (begin →
+    /// release-to-send). begin()/beginLocked() suppress the cover animation so
+    /// CircleRecorderView's own spring is the only motion.
     private func openCircleRecorder() {
-        var tx = Transaction()
-        tx.disablesAnimations = true
-        withTransaction(tx) { showCircleRecorder = true }
+        circleBus.beginLocked()
     }
 
     private func openInfo() {
@@ -1137,7 +1142,7 @@ struct ConversationView: View {
                 onSendVoice: { data, url, secs in
                     model.sendVoice(data: data, localURL: url, duration: secs)
                 },
-                onOpenCircle: { openCircleRecorder() },
+                circle: circleBus,
                 onOpenAttachments: { showAttachPanel = true },
                 onEmoji: { model.draft += $0 }
             )

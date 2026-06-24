@@ -885,6 +885,11 @@ private struct BackdropClearColor: UIViewRepresentable {
 ///   Cancel (✕) · Record/Send (●→↑) · Flip (⟳).
 struct CircleRecorderView: View {
     let conversationId: Int
+    /// Shared record session driven by the composer's hold gesture (begin /
+    /// lock / cancel / send). The recorder starts capturing when this is
+    /// `.recording`/`.locked`, shows the lock/cancel hints from `dragOffset`,
+    /// and consumes `finish` on release.
+    @ObservedObject var bus: CircleRecordBus
     /// Hands the single just-recorded clip back to the caller (the VM) which
     /// does the OPTIMISTIC insert + one-shot upload. `clipURL` is the whole
     /// continuous take (front + any flipped-to lens, mic muxed in). A nil
@@ -922,10 +927,21 @@ struct CircleRecorderView: View {
     /// (deferred, main-thread-heavy) configuration, and the live preview can
     /// fade in once it's running — like Telegram's blur→preview handoff.
     @State private var configuring = true
+    /// One-shot guard: capture begins exactly once, the moment the camera is
+    /// live and the session is active (held or locked).
+    @State private var recordingStarted = false
+    /// Looping muted playback of the just-recorded clip in the review state
+    /// (locked → STOP), so you see the recording, not the live camera.
+    @State private var previewPlayer: AVPlayer?
+    @State private var previewObserver: NSObjectProtocol?
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
 
     private var hasClip: Bool { recordedURL != nil }
+    /// Telegram phases: held (recording, unlocked) shows hints; locked shows a
+    /// STOP button; a captured clip (hasClip) shows the review (send / delete).
+    private var isLocked: Bool { bus.phase == .locked }
+    private var isHeldRecording: Bool { bus.phase == .recording && !hasClip }
 
     var body: some View {
         ZStack {
@@ -969,7 +985,17 @@ struct CircleRecorderView: View {
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
+
+            // Held, unlocked: the "‹ slide to cancel" rail + a floating lock
+            // chip the finger slides up onto (Telegram-exact). Driven by the
+            // composer's live finger offset (bus.dragOffset).
+            if isHeldRecording {
+                recordingHints
+                    .opacity(contentVisible ? 1 : 0)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeInOut(duration: 0.18), value: isHeldRecording)
         .task {
             // Defer the session configuration (begin/commit + addInput is a
             // ~150ms MAIN-THREAD block) until the entrance spring has settled,
@@ -978,9 +1004,19 @@ struct CircleRecorderView: View {
             try? await Task.sleep(nanoseconds: 540_000_000)
             await camera.configure()
             configuring = false
+            maybeStartRecording()   // camera may already be live by now
         }
         .onAppear { runEntrance() }
-        .onDisappear { camera.teardown(); timer?.invalidate() }
+        // Begin capture the moment the camera is live AND the session is active
+        // (held or locked) — the recorder opens already recording, Telegram-style.
+        .onChange(of: camera.available) { _, _ in maybeStartRecording() }
+        .onChange(of: bus.phase) { _, _ in maybeStartRecording() }
+        // The composer's hold drives the finish (release-to-send / slide-to-cancel).
+        .onChange(of: bus.finish) { _, f in handleFinish(f) }
+        .onDisappear {
+            camera.teardown(); timer?.invalidate(); previewPlayer?.pause()
+            if let previewObserver { NotificationCenter.default.removeObserver(previewObserver) }
+        }
         .presentationBackground(.clear)
     }
 
@@ -1031,7 +1067,13 @@ struct CircleRecorderView: View {
                     }
                 }
 
-            if camera.available {
+            if hasClip, let previewPlayer {
+                // Review state: loop the just-recorded clip (not the live camera).
+                CirclePlayerLayerView(player: previewPlayer)
+                    .frame(width: 300, height: 300)
+                    .clipShape(Circle())
+                    .transition(.opacity)
+            } else if camera.available {
                 CircleCameraPreview(controller: camera)
                     .frame(width: 300, height: 300)
                     .clipShape(Circle())
@@ -1086,12 +1128,22 @@ struct CircleRecorderView: View {
         .contentShape(Circle())
         .gesture(zoomGesture)
         .onChange(of: camera.zoom) { _, z in zoomDisplay = z }
-        // Thin translucent white ring border on the preview itself; turns a
-        // solid red while recording.
+        // Border / progress ring. Idle: thin white border. Recording: a faint
+        // white TRACK plus a filling accent arc that sweeps 0→full over 60s
+        // (Telegram's round-video progress ring; the red glow comes from the halo).
         .overlay(
-            Circle().stroke(camera.isRecording ? Color.red : Color.white.opacity(0.55),
+            Circle().stroke(camera.isRecording ? Color.white.opacity(0.22) : Color.white.opacity(0.55),
                             lineWidth: camera.isRecording ? 4 : 2)
                 .frame(width: 300, height: 300)
+        )
+        .overlay(
+            Circle()
+                .trim(from: 0, to: min(1, CGFloat(elapsed) / 60))
+                .stroke(Self.sendBlue, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .frame(width: 300, height: 300)
+                .opacity(camera.isRecording ? 1 : 0)
+                .animation(.linear(duration: 0.4), value: elapsed)
         )
         .scaleEffect(camera.isRecording && halo ? 1.02 : 1)
         .animation(camera.isRecording ? .easeInOut(duration: 0.95).repeatForever(autoreverses: true) : .spring(response: 0.4, dampingFraction: 0.82),
@@ -1133,40 +1185,99 @@ struct CircleRecorderView: View {
 
     // MARK: Controls
 
-    private var controls: some View {
-        HStack(spacing: 26) {
-            controlButton(systemName: "xmark", bg: Color(white: 0.16)) { animateOut { dismiss() } }
+    /// Bottom row is phase-conditional (Telegram): held+unlocked shows NO row
+    /// (the finger is on the composer button; the hint rail/lock chip drive it);
+    /// locked shows STOP; a captured clip shows the review (delete / send).
+    @ViewBuilder private var controls: some View {
+        if hasClip {
+            reviewControls
+        } else if isLocked {
+            lockedControls
+        }
+        // held-recording / configuring: nothing here (hints overlay only).
+    }
 
-            Button { primaryAction() } label: {
-                ZStack {
-                    Circle()
-                        .fill(hasClip ? Self.sendBlue : (camera.isRecording ? Color.white : Color.red))
-                        .frame(width: 76, height: 76)
-                        .shadow(color: (hasClip ? Self.sendBlue : .red).opacity(0.5), radius: 14, y: 6)
-                    if hasClip {
-                        Image(systemName: "arrow.up").font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
-                    } else if camera.isRecording {
+    /// Locked (hands-free) recording: trash · STOP · torch · flip, with a
+    /// "Зафиксировано" caption above.
+    private var lockedControls: some View {
+        VStack(spacing: 12) {
+            Text(t("composer.locked", "Зафиксировано"))
+                .font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+            HStack(spacing: 26) {
+                controlButton(systemName: "trash", bg: Color(white: 0.16)) { discardAndClose() }
+                Button { stopToPreview() } label: {
+                    ZStack {
+                        Circle().fill(Color.white).frame(width: 76, height: 76)
+                            .shadow(color: .red.opacity(0.5), radius: 14, y: 6)
                         RoundedRectangle(cornerRadius: 6).fill(.red).frame(width: 28, height: 28)
                     }
                 }
-            }
-            .buttonStyle(.plain)
-            .disabled(uploading || (!camera.available && !hasClip))
-
-            // Right cluster — Torch + Flip side-by-side (mirrors the RN
-            // recorder: both camera controls land under one thumb).
-            HStack(spacing: 14) {
-                torchButton
-                controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) {
-                    flipAction()
+                .buttonStyle(.plain)
+                HStack(spacing: 14) {
+                    torchButton
+                    controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) { flipAction() }
+                        .disabled(!camera.available)
                 }
-                // Flip stays live WHILE recording (Telegram-exact) — only the
-                // post-record review state (a clip captured, awaiting send) and
-                // an upload-in-flight disable it.
-                .disabled(hasClip || uploading || !camera.available)
-                .opacity(hasClip || uploading ? 0.4 : 1)
             }
         }
+    }
+
+    /// Review a captured clip: delete (discard) · blue SEND · torch · flip(off).
+    private var reviewControls: some View {
+        HStack(spacing: 26) {
+            controlButton(systemName: "trash", bg: Color(white: 0.16)) { discardAndClose() }
+            Button { send() } label: {
+                ZStack {
+                    Circle().fill(Self.sendBlue).frame(width: 76, height: 76)
+                        .shadow(color: Self.sendBlue.opacity(0.5), radius: 14, y: 6)
+                    Image(systemName: "arrow.up").font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(uploading)
+            HStack(spacing: 14) {
+                torchButton
+                controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) { flipAction() }
+                    .disabled(true).opacity(0.4)
+            }
+        }
+    }
+
+    /// Held + unlocked hints (Telegram): a "‹ slide to cancel" rail that slides
+    /// with the finger and reddens past the cancel threshold, and a lock chip
+    /// that brightens as the finger rises toward the lock threshold. The finger
+    /// is on the composer button (off the bottom of this view), so the hints sit
+    /// low. Both read the composer's live offset via `bus.dragOffset`.
+    private var recordingHints: some View {
+        let dx = bus.dragOffset.width
+        let dy = bus.dragOffset.height
+        let armedCancel = dx < -90                       // matches composer cancelThreshold
+        let lockProgress = min(1, max(0, -dy / 80))      // matches composer lockThreshold
+        return VStack {
+            Spacer()
+            HStack(alignment: .bottom) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold))
+                    Text(armedCancel ? t("composer.releaseToCancel", "Отпустите для отмены")
+                                     : t("composer.slideToCancel", "Влево — отмена"))
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(armedCancel ? Color.red : .white.opacity(0.85))
+                .offset(x: max(dx / 2, -70))
+                Spacer()
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Color.pink.opacity(0.55 + 0.45 * lockProgress), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 1))
+                    .scaleEffect(1 + 0.12 * lockProgress)
+                    .offset(y: -28 * lockProgress)
+            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 46)
+        }
+        .allowsHitTesting(false)
     }
 
     /// Torch toggle. Back lens lights the real LED; front lens flips on the
@@ -1205,21 +1316,30 @@ struct CircleRecorderView: View {
 
     // MARK: Actions
 
-    /// Centre button: if a clip is recorded → upload + send; else
-    /// start/stop recording.
-    private func primaryAction() {
-        if hasClip { send(); return }
-        if camera.isRecording { stopRecording() } else { startRecording() }
-    }
-
-    private func startRecording() {
+    /// Begin capture exactly once, the moment the camera is live AND the session
+    /// is active (held or locked) — the recorder opens already recording.
+    private func maybeStartRecording() {
+        guard !recordingStarted, camera.available, bus.phase != .idle, recordedURL == nil else { return }
+        recordingStarted = true
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         elapsed = 0
-        recordedURL = nil
         camera.startRecording()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             elapsed += 1
-            if elapsed >= 60 { stopRecording() }
+            if elapsed >= 60 {                       // 60s cap (Telegram)
+                if bus.phase == .locked { stopToPreview() } else { stopAndSend() }
+            }
+        }
+    }
+
+    /// The composer released the hold: send (unlocked) or discard (slid left).
+    /// A locked release does nothing here — the STOP button drives that path.
+    private func handleFinish(_ finish: CircleRecordBus.Finish?) {
+        guard let finish else { return }
+        bus.finish = nil
+        switch finish {
+        case .send:   stopAndSend()
+        case .cancel: discardAndClose()
         }
     }
 
@@ -1229,36 +1349,71 @@ struct CircleRecorderView: View {
     /// no segment). Flip while idle just swaps the lens.
     private func flipAction() {
         camera.flip()
-        // Front/back lenses have different zoom ranges — reset the indicator
-        // and the pinch baseline to 1× to match the controller's reset.
         zoomAtGestureStart = 1.0
         zoomDisplay = 1.0
         zoomPinching = false
     }
 
-    private func stopRecording() {
+    /// Locked STOP: stop the writer, show the recorded clip looping for review.
+    private func stopToPreview() {
         timer?.invalidate(); timer = nil
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
         camera.stopRecording { url in
-            // One continuous file is the whole take. If the capture produced
-            // no frames at all (url == nil), there's nothing to send.
-            recordedURL = url
-            if url == nil { animateOut { dismiss() } }
+            if let url {
+                recordedURL = url
+                startPreviewLoop(url)
+            } else {
+                discardAndClose()        // no frames captured
+            }
         }
     }
 
-    /// Send tap: hand the single recorded clip + duration to the caller (the
-    /// VM) and close immediately. The VM inserts the optimistic round (the
-    /// local file as the preview), uploads it in one multipart send, and
-    /// pre-caches the file under the server URL so re-entering the chat shows
-    /// the same clip with no re-download.
+    /// Release-to-send (unlocked): stop the writer and send immediately, no
+    /// review step — Telegram's most common path.
+    private func stopAndSend() {
+        guard recordingStarted else { discardAndClose(); return }   // released before capture began
+        timer?.invalidate(); timer = nil
+        camera.stopRecording { url in
+            if let url {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onRecorded(url, elapsed)
+                closeRecorder()
+            } else {
+                discardAndClose()
+            }
+        }
+    }
+
+    private func discardAndClose() {
+        timer?.invalidate(); timer = nil
+        if camera.isRecording { camera.stopRecording { _ in } }
+        recordedURL = nil
+        closeRecorder()
+    }
+
+    /// Send the reviewed (locked → stopped) clip.
     private func send() {
-        // Crisp haptic the instant the send arrow is tapped, in lockstep with
-        // the optimistic round springing into the thread (Telegram-fast feel).
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        // Insert the optimistic round NOW so it's already in the thread, then
-        // slide the recorder down over it (Telegram-style) before dismissing.
         onRecorded(recordedURL, elapsed)
-        animateOut { dismiss() }
+        closeRecorder()
+    }
+
+    /// Fade out (Telegram animateOut) then tear down the shared session — the
+    /// cover is bound to `bus.isActive`, so resetting it dismisses the cover.
+    private func closeRecorder() {
+        previewPlayer?.pause()
+        animateOut { bus.reset() }
+    }
+
+    private func startPreviewLoop(_ url: URL) {
+        let p = AVPlayer(url: url)
+        p.isMuted = true
+        p.actionAtItemEnd = .none
+        previewObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main
+        ) { _ in p.seek(to: .zero); p.play() }
+        previewPlayer = p
+        p.play()
     }
 }
 
