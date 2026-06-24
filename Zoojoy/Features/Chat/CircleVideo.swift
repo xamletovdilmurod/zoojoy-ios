@@ -181,11 +181,23 @@ struct CircleVideoBubble: View {
     /// cancel must NOT be treated as a failure (no silent retry) — it returns
     /// to the plain download arrow so the cancel actually sticks.
     @State private var userCancelled = false
+    /// Inline autoplay (Telegram): the round plays muted + looping while it's
+    /// on-screen. `isVisible` is debounced off scroll appear/disappear so a fast
+    /// flick doesn't thrash AVPlayer sessions; `inlineProgress` feeds the ring.
+    @State private var isVisible = false
+    @State private var visibilityWork: DispatchWorkItem?
+    @State private var inlineProgress: Double = 0
 
     private let size: CGFloat = 220
 
     private var ready: Bool { download.phase == .ready }
     private var playableURL: URL? { download.localURL ?? localURL }
+    /// Autoplay only a downloaded, on-screen, not-expanded round (never while
+    /// uploading). When false the InlineCirclePlayer is unmounted and the poster
+    /// shows — the permanent never-black floor.
+    private var autoplayInline: Bool {
+        ready && (playableURL?.isFileURL == true) && isVisible && !expanded && !uploading
+    }
 
     var body: some View {
         ZStack {
@@ -195,6 +207,18 @@ struct CircleVideoBubble: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+        // Inline playback progress ring (Telegram): a white 60% arc sweeping
+        // clockwise from 12 o'clock, just inside the edge, while autoplaying.
+        .overlay {
+            if autoplayInline {
+                Circle()
+                    .trim(from: 0, to: inlineProgress)
+                    .stroke(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(1.5)
+                    .animation(.linear(duration: 0.1), value: inlineProgress)
+            }
+        }
         .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
         .scaleEffect(expanded ? 1.04 : 1)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: expanded)
@@ -216,6 +240,19 @@ struct CircleVideoBubble: View {
             preCacheLocalIfPossible()
             logCacheState(prefix: "onAppear")
             download.bind(localURL: localURL, remoteURL: url)
+            // Visible → autoplay (and auto-fetch so it CAN autoplay, Telegram-
+            // style). Cancel any pending hide from a quick scroll-by.
+            visibilityWork?.cancel()
+            isVisible = true
+            autoDownloadIfNeeded()
+        }
+        .onDisappear {
+            // Debounce the hide so a fast flick past the round doesn't thrash
+            // AVPlayer sessions (build/teardown churn). Off-screen → tear the
+            // inline player down; the poster floor remains.
+            let work = DispatchWorkItem { isVisible = false }
+            visibilityWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
         .onChange(of: url) { _, new in
             loadDiskPosterInstantly(remote: new)
@@ -286,17 +323,28 @@ struct CircleVideoBubble: View {
 
     @ViewBuilder
     private var videoLayer: some View {
-        if let poster {
-            // RESTING STATE: the decoded first-frame still, NOT a paused
-            // AVPlayerLayer (which would draw nothing until ready and settle
-            // black on re-mount — the "circle disappears on re-enter" bug).
-            Image(uiImage: poster)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-        } else {
-            Circle().fill(Color.black.opacity(0.9))
+        ZStack {
+            // FLOOR: the decoded first-frame still, NOT a paused AVPlayerLayer
+            // (which would draw nothing until ready and settle black on re-mount
+            // — the "circle disappears on re-enter" bug). Always present.
+            if let poster {
+                Image(uiImage: poster)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else {
+                Circle().fill(Color.black.opacity(0.9))
+            }
+            // ON TOP, only while on-screen + ready: the muted looping player. It
+            // starts at alpha 0 and fades in only once it can draw, so the poster
+            // is never covered by a black/blank layer. Unmounted off-screen.
+            if autoplayInline, let playableURL {
+                InlineCirclePlayer(url: playableURL) { p in inlineProgress = p }
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -319,6 +367,11 @@ struct CircleVideoBubble: View {
         VStack {
             Spacer()
             HStack(spacing: 5) {
+                if autoplayInline {
+                    Image(systemName: "speaker.slash.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
                 Text(VoiceMessageView.fmt(duration))
                     .font(.caption2.monospacedDigit().weight(.bold))
                     .foregroundStyle(.white)
@@ -340,6 +393,15 @@ struct CircleVideoBubble: View {
     ///   • not-downloaded / failed → (re)start the fetch.
     ///   • ready → bloom open the full-screen player (which builds its own
     ///     live AVPlayer and plays). The inline round never holds a player.
+    /// Visibility-gated auto-download so a freshly-seen round can autoplay
+    /// (Telegram). Only the on-screen rounds fetch (LazyVStack gates appear), so
+    /// this never floods like the old eager-download-everything path. A failed
+    /// or user-cancelled fetch is not auto-retried here.
+    private func autoDownloadIfNeeded() {
+        guard !uploading, !failed, !userCancelled, download.phase == .initial else { return }
+        download.onTap()
+    }
+
     private func handleTap() {
         log.notice("bubble tap phase=\(String(describing: download.phase), privacy: .public) ready=\(ready, privacy: .public)")
         if uploading { return }
@@ -553,6 +615,89 @@ struct CirclePlayerLayerView: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             playerLayer.frame = bounds
+        }
+    }
+}
+
+// MARK: - Inline autoplay (muted, looping)
+
+/// Telegram-style inline round playback: a muted, looping AVPlayer that fades
+/// ITSELF in only once the layer can actually draw (`isReadyForDisplay`), so it
+/// never paints black over the poster underneath — the standing guard against
+/// the "blank round on re-enter" regression. The poster stays the SwiftUI floor;
+/// this is mounted on top only while the round is visible, and `dismantleUIView`
+/// frees the decode session the instant it scrolls off-screen.
+private struct InlineCirclePlayer: UIViewRepresentable {
+    let url: URL
+    var onProgress: (Double) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onProgress: onProgress) }
+
+    func makeUIView(context: Context) -> HostView {
+        let v = HostView()
+        v.backgroundColor = .clear
+        v.alpha = 0                                  // poster shows through until ready
+        let item = AVPlayerItem(url: url)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.actionAtItemEnd = .none
+        v.playerLayer.player = player
+        v.playerLayer.videoGravity = .resizeAspectFill
+        context.coordinator.attach(player: player, item: item, view: v)
+        player.play()
+        return v
+    }
+
+    func updateUIView(_ uiView: HostView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: HostView, coordinator: Coordinator) {
+        coordinator.teardown()
+    }
+
+    final class HostView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        override func layoutSubviews() { super.layoutSubviews(); playerLayer.frame = bounds }
+    }
+
+    final class Coordinator: NSObject {
+        private let onProgress: (Double) -> Void
+        private weak var player: AVPlayer?
+        private weak var item: AVPlayerItem?
+        private weak var view: HostView?
+        private var endObs: NSObjectProtocol?
+        private var timeObs: Any?
+        private var readyObs: NSKeyValueObservation?
+        private var revealed = false
+
+        init(onProgress: @escaping (Double) -> Void) { self.onProgress = onProgress }
+
+        func attach(player: AVPlayer, item: AVPlayerItem, view: HostView) {
+            self.player = player; self.item = item; self.view = view
+            endObs = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+            ) { [weak player] _ in player?.seek(to: .zero); player?.play() }
+            // Fade in ONLY once the layer can draw — never a black flash.
+            readyObs = view.playerLayer.observe(\.isReadyForDisplay, options: [.new, .initial]) { [weak self] layer, _ in
+                guard let self, layer.isReadyForDisplay, !self.revealed else { return }
+                self.revealed = true
+                UIView.animate(withDuration: 0.2) { self.view?.alpha = 1 }
+            }
+            timeObs = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.08, preferredTimescale: 600), queue: .main
+            ) { [weak self] t in
+                guard let self, let dur = self.item?.duration.seconds, dur > 0, dur.isFinite else { return }
+                self.onProgress(min(1, t.seconds / dur))
+            }
+        }
+
+        func teardown() {
+            if let endObs { NotificationCenter.default.removeObserver(endObs) }
+            readyObs?.invalidate()
+            if let timeObs { player?.removeTimeObserver(timeObs) }
+            player?.pause()
+            view?.playerLayer.player = nil
+            endObs = nil; timeObs = nil; readyObs = nil; player = nil
         }
     }
 }
