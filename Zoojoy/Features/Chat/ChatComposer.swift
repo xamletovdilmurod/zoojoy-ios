@@ -44,10 +44,20 @@ struct ChatComposer: View {
     @State private var dragOffset: CGSize = .zero
     @State private var locked = false
     @State private var micDenied = false
+    /// One-gesture tap-vs-hold: a single DragGesture(minimumDistance:0) drives
+    /// both. `pressing` guards first-touch setup, `holdTimer` fires the record
+    /// after the hold threshold (cancelled if the finger lifts first → it was a
+    /// TAP), `didHold` records that the hold fired so `onEnded` can tell which.
+    @State private var holdTimer: DispatchWorkItem?
+    @State private var didHold = false
+    @State private var pressing = false
+    /// Tap and hold are separated purely by time on ONE recognizer — never two
+    /// competing gestures, which is what dropped taps before.
+    private let holdDelay: TimeInterval = 0.26
 
-    /// Telegram-style ONE right button: TAP toggles voice ⇄ circle (the glyph
-    /// morphs); PRESS-AND-HOLD records the current mode (voice inline / circle
-    /// recorder). A LongPress(0.3s)+Drag sequence cleanly separates tap from hold.
+    /// Telegram-style ONE right button: a short TAP toggles voice ⇄ circle (the
+    /// glyph cross-fades); PRESS-AND-HOLD records the current mode (voice inline
+    /// / circle recorder). One drag recognizer separates tap from hold by time.
     enum ComposerMode { case voice, circle }
     @State private var composerMode: ComposerMode = .voice
 
@@ -224,47 +234,68 @@ struct ChatComposer: View {
         }
     }
 
-    /// ONE button: TAP toggles voice ⇄ circle (glyph morphs); a long-press
-    /// (≥0.3s) records the current mode — voice inline (slide to cancel / up to
-    /// lock), or the circle recorder. The 0.3s threshold separates tap from hold.
+    /// ONE button: a short TAP toggles voice ⇄ circle (the glyph cross-fades);
+    /// a PRESS-AND-HOLD records the current mode — voice inline (slide to cancel
+    /// / up to lock), or the circle recorder. A single drag recognizer separates
+    /// tap from hold by time, so the tap never gets eaten by a rival gesture.
     private var modeButton: some View {
         let isVoice = composerMode == .voice
-        return Image(systemName: isVoice ? "mic.fill" : "video.fill")
-            .font(.system(size: 21))
-            .foregroundStyle(.pink)
-            .contentTransition(.symbolEffect(.replace))
-            .frame(width: 48, height: 48)
-            .liquidGlass(Circle())
-            .scaleEffect(holdActive ? 1.3 : 1)
-            .background(
-                Circle().fill(Color.pink.opacity(holdActive ? 0.18 : 0)).frame(width: 60, height: 60)
-            )
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holdActive)
-            .onTapGesture { toggleMode() }
-            .gesture(
-                LongPressGesture(minimumDuration: 0.3)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { value in
-                        guard case .second(true, let drag) = value else { return }
-                        if !holdActive {
-                            // Long-press confirmed → start the mode's function.
+        return ZStack {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 21))
+                .opacity(isVoice ? 1 : 0)
+                .scaleEffect(isVoice ? 1 : 0.55)
+            RoundVideoGlyph()
+                .frame(width: 25, height: 19)
+                .opacity(isVoice ? 0 : 1)
+                .scaleEffect(isVoice ? 0.55 : 1)
+        }
+        .foregroundStyle(.pink)
+        .animation(.spring(response: 0.34, dampingFraction: 0.72), value: isVoice)
+        .frame(width: 48, height: 48)
+        .liquidGlass(Circle())
+        .scaleEffect(holdActive ? 1.3 : 1)
+        .background(
+            Circle().fill(Color.pink.opacity(holdActive ? 0.18 : 0)).frame(width: 60, height: 60)
+        )
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holdActive)
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    if !pressing {
+                        pressing = true
+                        didHold = false
+                        // Arm the hold; if the finger lifts before it fires,
+                        // onEnded cancels it and we treat the press as a TAP.
+                        let timer = DispatchWorkItem {
+                            didHold = true
                             if composerMode == .voice { beginHold() }
                             else { holdActive = true; onOpenCircle() }
                         }
-                        if composerMode == .voice, let drag {
-                            dragOffset = drag.translation
-                            if drag.translation.height < lockThreshold && !locked {
-                                withAnimation(.spring) { locked = true }
-                            }
+                        holdTimer = timer
+                        DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: timer)
+                    }
+                    // Once holding voice, track slide-to-cancel / slide-up-to-lock.
+                    if didHold, composerMode == .voice {
+                        dragOffset = value.translation
+                        if value.translation.height < lockThreshold && !locked {
+                            withAnimation(.spring) { locked = true }
                         }
                     }
-                    .onEnded { value in
-                        if case .second(true, let drag) = value, composerMode == .voice {
-                            endHold(translation: drag?.translation ?? .zero)
-                        }
+                }
+                .onEnded { value in
+                    holdTimer?.cancel()
+                    let wasHold = didHold
+                    pressing = false
+                    didHold = false
+                    if wasHold {
+                        if composerMode == .voice { endHold(translation: value.translation) }
                         holdActive = false
+                    } else {
+                        toggleMode()
                     }
-            )
+                }
+        )
     }
 
     private func toggleMode() {
@@ -407,6 +438,33 @@ struct ChatComposer: View {
         dragOffset = .zero
         voice.cancel()
         UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+    }
+}
+
+// MARK: - Round-video glyph
+
+/// Telegram-style round-video-message camera: a softly-rounded camcorder body
+/// with a lens prism on the right, filled with the current foreground style.
+/// Drawn rather than using SF Symbol `video.fill` so the body reads rounder and
+/// friendlier — matching Telegram's video-message toggle.
+private struct RoundVideoGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = rect.width, h = rect.height
+        let bodyW = w * 0.72
+        let bodyH = h * 0.74
+        let body = CGRect(x: 0, y: (h - bodyH) / 2, width: bodyW, height: bodyH)
+        p.addRoundedRect(in: body,
+                         cornerSize: CGSize(width: bodyH * 0.36, height: bodyH * 0.36),
+                         style: .continuous)
+        // Lens prism (short trapezoid) butting against the body's right edge.
+        let prismLeft = bodyW * 0.97
+        p.move(to: CGPoint(x: prismLeft, y: h * 0.43))
+        p.addLine(to: CGPoint(x: w, y: h * 0.31))
+        p.addLine(to: CGPoint(x: w, y: h * 0.69))
+        p.addLine(to: CGPoint(x: prismLeft, y: h * 0.57))
+        p.closeSubpath()
+        return p
     }
 }
 
