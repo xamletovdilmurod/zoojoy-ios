@@ -81,13 +81,16 @@ extension View {
     /// top edge so the image rubber-bands, staying pinned to the top; scrolling
     /// up it just lifts away with the content. Apply to a top-anchored header
     /// that is the FIRST child of the scrolling content (its `.scrollView` minY
-    /// then equals the scroll offset: positive on pull-down). Reduce Motion
-    /// disables the stretch. Uses `scaleEffect` (not `.frame`) so it never
-    /// re-lays-out the body.
+    /// then equals the scroll offset: positive on pull-down). A dead-band keeps
+    /// it at scale 1 when idle — a view pushed via a NavigationLink inside a
+    /// List does NOT settle to minY == 0 at rest, and any positive minY here
+    /// would scale the full-bleed header > 1 (shifting the overlaid name off the
+    /// left and over-widening the page). Reduce Motion disables the stretch.
+    /// Uses `scaleEffect` (not `.frame`) so it never re-lays-out the body.
     func scrollHeaderStretch(reduceMotion: Bool) -> some View {
         visualEffect { content, proxy in
             let minY = proxy.frame(in: .scrollView).minY
-            let pull = (!reduceMotion && minY > 0) ? minY : 0
+            let pull = (!reduceMotion && minY > 40) ? (minY - 40) : 0
             let height = proxy.size.height
             let scale = (pull > 0 && height > 0) ? (height + pull) / height : 1
             return content
