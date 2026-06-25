@@ -477,6 +477,8 @@ struct Conversation: Codable, Identifiable, Equatable, Hashable {
     var lastMessage: Message? = nil
     var unreadCount: Int = 0
     var isGroup: Bool = false
+    /// Staff-only group channel for the Работа mini-app.
+    var isStaffChannel: Bool = false
     var title: String? = nil
     var avatarUrl: String? = nil
     var participants: [ChatUser] = []
@@ -521,7 +523,7 @@ struct Conversation: Codable, Identifiable, Equatable, Hashable {
     init(id: Int) { self.id = id }
 
     private enum CodingKeys: String, CodingKey {
-        case id, otherUser, animal, lastMessage, unreadCount, isGroup, title,
+        case id, otherUser, animal, lastMessage, unreadCount, isGroup, isStaffChannel, title,
              avatarUrl, participants, isRequest, requestInitiator, pinnedMessage,
              pinnedMessages, isPinnedForMe, isSavedMessages, personalWallpaperUrl,
              globalWallpaperUrl, globalWallpaperCaption, globalWallpaperStatus,
@@ -540,6 +542,7 @@ struct Conversation: Codable, Identifiable, Equatable, Hashable {
         lastMessage       = try? c.decodeIfPresent(Message.self, forKey: .lastMessage)
         unreadCount       = ChatDecode.int(c, .unreadCount) ?? 0
         isGroup           = ChatDecode.bool(c, .isGroup) ?? false
+        isStaffChannel    = ChatDecode.bool(c, .isStaffChannel) ?? false
         title             = ChatDecode.string(c, .title)
         avatarUrl         = ChatDecode.string(c, .avatarUrl)
         participants      = ((try? c.decodeIfPresent([ChatUser].self, forKey: .participants)) ?? nil) ?? []
