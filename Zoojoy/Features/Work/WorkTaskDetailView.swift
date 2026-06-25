@@ -43,26 +43,26 @@ final class WorkTaskDetailViewModel: ObservableObject {
         guard task?.statusKind != s else { return }
         busy = true; defer { busy = false }
         do { task = try await WorkAPI.setStatus(taskId, s.rawValue); await refreshFeeds() }
-        catch { error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+        catch { self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
     }
 
     func claim() async {
         busy = true; defer { busy = false }
         do { task = try await WorkAPI.claim(taskId); await refreshFeeds() }
-        catch { error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+        catch { self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
     }
 
     func assign(_ ids: [Int]) async {
         guard !ids.isEmpty else { return }
         busy = true; defer { busy = false }
         do { task = try await WorkAPI.assign(taskId, userIds: ids); await refreshFeeds() }
-        catch { error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+        catch { self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
     }
 
     func unassign(_ userId: Int) async {
         busy = true; defer { busy = false }
         do { task = try await WorkAPI.unassign(taskId, userId: userId); await refreshFeeds() }
-        catch { error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
+        catch { self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
     }
 
     func addComment(_ body: String) async {
@@ -73,13 +73,13 @@ final class WorkTaskDetailViewModel: ObservableObject {
             comments.append(c)
             await refreshFeeds()
         } catch {
-            error = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
     }
 
     func delete() async -> Bool {
         do { try await WorkAPI.deleteTask(taskId); return true }
-        catch { error = (error as? APIError)?.errorDescription ?? error.localizedDescription; return false }
+        catch { self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription; return false }
     }
 }
 

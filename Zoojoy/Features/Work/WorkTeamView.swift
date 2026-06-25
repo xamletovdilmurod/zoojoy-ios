@@ -29,8 +29,8 @@ func workEffortBadge(_ m: WorkProductivity.Member) -> (String, Color) {
     if let last = m.lastActive, Date().timeIntervalSince(last) > 3 * 86_400 {
         return (t("work.stale", "Давно неактивен"), WorkPalette.priority(.high))
     }
-    if total >= 10 { return (t("work.hardWorker", "Активно работает"), WorkPalette.priority(.done)) }
-    return (t("work.inDuty", "В строю"), WorkPalette.priority(.todo))
+    if total >= 10 { return (t("work.hardWorker", "Активно работает"), WorkPalette.status(.done)) }
+    return (t("work.inDuty", "В строю"), WorkPalette.status(.todo))
 }
 
 struct WorkTeamView: View {
@@ -80,8 +80,8 @@ struct WorkTeamView: View {
                     .background(badge.1.opacity(0.16), in: Capsule())
             }
             HStack(spacing: 0) {
-                stat("\(m.completed ?? 0)", t("work.statDone", "Готово"), WorkPalette.priority(.done))
-                stat("\(m.open ?? 0)", t("work.statOpen", "В работе"), WorkPalette.priority(.inProgress))
+                stat("\(m.completed ?? 0)", t("work.statDone", "Готово"), WorkPalette.status(.done))
+                stat("\(m.open ?? 0)", t("work.statOpen", "В работе"), WorkPalette.status(.inProgress))
                 stat("\(m.overdue ?? 0)", t("work.statOverdue", "Просрочено"), WorkPalette.coral)
                 stat("\(m.activityTotal ?? 0)", t("work.statActions", "Действий"), WorkPalette.violet)
             }
@@ -137,9 +137,9 @@ struct WorkProductivityView: View {
         let overdue = members.reduce(0) { $0 + ($1.overdue ?? 0) }
         return HStack(spacing: 12) {
             WorkStatTile(value: "\(done)", label: t("work.statDone", "Готово"),
-                         tint: WorkPalette.priority(.done), icon: "checkmark.seal.fill")
+                         tint: WorkPalette.status(.done), icon: "checkmark.seal.fill")
             WorkStatTile(value: "\(open)", label: t("work.statOpen", "В работе"),
-                         tint: WorkPalette.priority(.inProgress), icon: "hammer.fill")
+                         tint: WorkPalette.status(.inProgress), icon: "hammer.fill")
             WorkStatTile(value: "\(overdue)", label: t("work.statOverdue", "Просрочено"),
                          tint: WorkPalette.coral, icon: "clock.badge.exclamationmark")
         }

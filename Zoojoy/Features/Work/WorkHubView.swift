@@ -106,7 +106,7 @@ struct WorkHubView: View {
                 WorkTileLabel(icon: "square.grid.2x2", label: t("work.board", "Доска"), tint: WorkPalette.coral)
             }.buttonStyle(.plain)
             NavigationLink { WorkBoardView(mine: true) } label: {
-                WorkTileLabel(icon: "person.crop.circle", label: t("work.mine", "Мои"), tint: WorkPalette.priority(.todo))
+                WorkTileLabel(icon: "person.crop.circle", label: t("work.mine", "Мои"), tint: WorkPalette.status(.todo))
             }.buttonStyle(.plain)
             Button { showComposer = true } label: {
                 WorkTileLabel(icon: "plus", label: t("work.new", "Новая"), tint: WorkPalette.coral)
@@ -115,10 +115,10 @@ struct WorkHubView: View {
                 WorkTileLabel(icon: "person.3.fill", label: t("work.team", "Команда"), tint: WorkPalette.violet)
             }.buttonStyle(.plain)
             NavigationLink { WorkProductivityView() } label: {
-                WorkTileLabel(icon: "chart.bar.fill", label: t("work.analytics", "Аналитика"), tint: WorkPalette.priority(.inProgress))
+                WorkTileLabel(icon: "chart.bar.fill", label: t("work.analytics", "Аналитика"), tint: WorkPalette.status(.inProgress))
             }.buttonStyle(.plain)
             NavigationLink { WorkChatListView() } label: {
-                WorkTileLabel(icon: "bubble.left.and.bubble.right.fill", label: t("work.chat", "Чаты"), tint: WorkPalette.priority(.done))
+                WorkTileLabel(icon: "bubble.left.and.bubble.right.fill", label: t("work.chat", "Чаты"), tint: WorkPalette.status(.done))
             }.buttonStyle(.plain)
         }
     }
