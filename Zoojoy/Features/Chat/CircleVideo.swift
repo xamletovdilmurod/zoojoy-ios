@@ -704,12 +704,11 @@ private struct InlineCirclePlayer: UIViewRepresentable {
 
 // MARK: - Expanded full-screen circle player
 
-/// Telegram's tap-to-expand circle player: the round video blooms from a
-/// small scale to ~82% screen width, sitting in the lower-middle over a soft
-/// DARK-BLURRED backdrop (the chat shows faintly through — not opaque black),
-/// with a progress arc tracing the circumference, pinch-to-zoom + drag-to-pan
-/// on the video, a speed toggle, and swipe-down / tap-out to dismiss (shrinking
-/// back). Mirrors `ExpandedCircleVideoPlayer.tsx`.
+/// Telegram's round-video viewer: the round blooms to ~82% screen width,
+/// CENTRED over a soft dark-blurred backdrop (the chat shows faintly through),
+/// plays with sound and LOOPS, with a progress ring you scrub by dragging
+/// around it, tap to play/pause, a speed toggle, and swipe-down / tap-out /
+/// close to dismiss (shrinking back).
 struct ExpandedCircleVideoPlayer: View {
     let url: URL
     var senderName: String?
@@ -728,21 +727,13 @@ struct ExpandedCircleVideoPlayer: View {
     @State private var timeObserver: Any?
     @State private var endObserver: NSObjectProtocol?
 
-    // Pinch-to-zoom + drag-to-pan on the video itself. `scale`/`pan` are the
-    // committed (settled) transform; `gestureScale`/`gesturePan` are the live
-    // in-flight deltas, composed on top during the gesture. When zoomed in
-    // (>1) the drag pans the video; at rest (==1) the drag is the swipe-down
-    // dismiss instead — so the two gestures never fight.
-    @State private var scale: CGFloat = 1
-    @State private var gestureScale: CGFloat = 1
-    @State private var pan: CGSize = .zero
-    @State private var gesturePan: CGSize = .zero
+    /// True while the finger drags AROUND the ring to scrub (Telegram seeks a
+    /// round video by panning its progress ring). Pauses the time-observer's
+    /// progress writes so the thumb tracks the finger, not playback.
+    @State private var scrubbing = false
 
     private let speeds: [Float] = [1, 1.5, 2]
     private let ring: CGFloat = 4
-
-    /// True whenever the video is magnified — routes drags to pan, not dismiss.
-    private var zoomed: Bool { scale * gestureScale > 1.01 }
 
     var body: some View {
         GeometryReader { geo in
@@ -761,13 +752,12 @@ struct ExpandedCircleVideoPlayer: View {
                     .contentShape(Rectangle())
                     .onTapGesture { animateClose() }
 
-                // Lower-middle placement (Telegram drops the expanded circle
-                // toward the keyboard area, not dead-centre).
+                // Centred round (Telegram's full round-video viewer centres it).
                 VStack(spacing: 16) {
                     Spacer()
                     circle(dim)
                     timeRow(dim)
-                    Spacer().frame(height: geo.size.height * 0.14)
+                    Spacer()
                 }
                 .scaleEffect(0.4 + 0.6 * (bloom ? 1 : 0))
                 .opacity(bloom ? 1 : 0)
@@ -786,90 +776,85 @@ struct ExpandedCircleVideoPlayer: View {
     }
 
     private func circle(_ dim: CGFloat) -> some View {
-        ZStack {
+        let r = (dim - ring) / 2
+        return ZStack {
             if let player {
                 CirclePlayerLayerView(player: player)
                     .frame(width: dim, height: dim)
-                    .scaleEffect(scale * gestureScale)
-                    .offset(x: pan.width + gesturePan.width,
-                            y: pan.height + gesturePan.height)
                     .clipShape(Circle())
             } else {
                 Circle().fill(.black).frame(width: dim, height: dim)
             }
             if !playing {
-                Circle().fill(Color.black.opacity(0.22)).frame(width: dim, height: dim)
+                Circle().fill(Color.black.opacity(0.25)).frame(width: dim, height: dim)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 42, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .shadow(color: .black.opacity(0.4), radius: 8)
             }
+            // Telegram ring: a faint white track + the white played arc you can
+            // scrub by dragging around it; a knob appears at the playhead.
             Circle()
-                .stroke(Color.white.opacity(0.18), lineWidth: ring)
+                .stroke(Color.white.opacity(0.25), lineWidth: ring)
                 .frame(width: dim - ring, height: dim - ring)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: ring, lineCap: .round))
+                .stroke(Color.white.opacity(scrubbing ? 1 : 0.85),
+                        style: StrokeStyle(lineWidth: ring, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .frame(width: dim - ring, height: dim - ring)
-                .animation(.linear(duration: 0.1), value: progress)
+                .animation(scrubbing ? nil : .linear(duration: 0.1), value: progress)
+            Circle()
+                .fill(.white)
+                .frame(width: scrubbing ? 16 : 0, height: scrubbing ? 16 : 0)
+                .offset(x: r * CGFloat(cos(progress * 2 * .pi - .pi / 2)),
+                        y: r * CGFloat(sin(progress * 2 * .pi - .pi / 2)))
+                .animation(.easeOut(duration: 0.12), value: scrubbing)
         }
         .frame(width: dim, height: dim)
         .contentShape(Circle())
-        .gesture(zoomGesture)
-        .simultaneousGesture(dragGesture)
+        .gesture(seekGesture(dim))
         .onTapGesture { toggle() }
     }
 
-    /// Pinch-to-zoom on the video, clamped 1…4. On release it commits the live
-    /// delta into `scale`; if that settles at/below 1 the whole transform
-    /// (zoom + pan) springs back to identity (Telegram resets on pinch-out).
-    private var zoomGesture: some Gesture {
-        MagnificationGesture()
-            .onChanged { value in
-                gestureScale = value
-                let combined = scale * gestureScale
-                if combined < 1 { gestureScale = 1 / scale }
-                if combined > 4 { gestureScale = 4 / scale }
-            }
-            .onEnded { _ in
-                let combined = min(4, max(1, scale * gestureScale))
-                gestureScale = 1
-                if combined <= 1 {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
-                        scale = 1
-                        pan = .zero
-                    }
-                } else {
-                    scale = combined
-                }
-            }
-    }
-
-    /// One drag gesture, two behaviours so the two never fight a recognizer:
-    ///   • ZOOMED IN → drag PANS the video (clamped so it can't be dragged
-    ///     entirely out of the round).
-    ///   • AT REST → a downward drag is the swipe-down DISMISS (pulls the stack
-    ///     down + lightens the backdrop, springing closed past the threshold).
-    private var dragGesture: some Gesture {
-        DragGesture()
+    /// Drag AROUND the ring to scrub/seek (Telegram's round-video seek). A drag
+    /// that STARTS near the centre and moves down is the swipe-to-dismiss
+    /// instead, so the two never fight a recognizer.
+    private func seekGesture(_ dim: CGFloat) -> some Gesture {
+        let c = dim / 2
+        return DragGesture(minimumDistance: 0)
             .onChanged { v in
-                if zoomed {
-                    gesturePan = v.translation
+                let startDist = hypot(v.startLocation.x - c, v.startLocation.y - c)
+                if startDist > dim * 0.30 {
+                    scrubbing = true
+                    let frac = ringFraction(v.location, center: c)
+                    progress = frac
+                    current = frac * max(duration, 0)
+                    if duration > 0 {
+                        player?.seek(to: CMTime(seconds: frac * duration, preferredTimescale: 600))
+                    }
                 } else if v.translation.height > 0 {
                     dragY = v.translation.height
                 }
             }
             .onEnded { v in
-                if zoomed {
-                    gesturePan = .zero
-                    let limit = 120 * (scale - 1)
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
-                        pan.width = min(limit, max(-limit, pan.width + v.translation.width))
-                        pan.height = min(limit, max(-limit, pan.height + v.translation.height))
-                    }
+                let startDist = hypot(v.startLocation.x - c, v.startLocation.y - c)
+                if startDist > dim * 0.30 {
+                    scrubbing = false
+                    if playing { player?.play(); player?.rate = speeds[speedIdx] }
                 } else if v.translation.height > 120 || v.velocity.height > 800 {
                     animateClose()
                 } else {
                     withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { dragY = 0 }
                 }
             }
+    }
+
+    /// Touch point → fraction around the ring (top = 0, clockwise).
+    private func ringFraction(_ loc: CGPoint, center c: CGFloat) -> Double {
+        var a = atan2(Double(loc.y - c), Double(loc.x - c)) + .pi / 2
+        if a < 0 { a += 2 * .pi }
+        return min(1, max(0, a / (2 * .pi)))
     }
 
     private func timeRow(_ dim: CGFloat) -> some View {
@@ -945,18 +930,16 @@ struct ExpandedCircleVideoPlayer: View {
         let interval = CMTime(seconds: 0.06, preferredTimescale: 600)
         timeObserver = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             let total = p.currentItem?.duration.seconds ?? 0
+            if total.isFinite, total > 0 { duration = total }
+            guard !scrubbing else { return }   // finger owns the playhead while seeking
             current = time.seconds
-            if total.isFinite, total > 0 {
-                duration = total
-                progress = min(1, time.seconds / total)
-            }
+            if total.isFinite, total > 0 { progress = min(1, time.seconds / total) }
         }
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { _ in
-            // Smoothly settle to a paused-on-last-frame state at the end; a tap
-            // seeks back to zero and replays. (Dismiss stays user-driven so a
-            // pinch-zoomed inspection isn't yanked closed mid-look.)
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { playing = false }
+            // Loop — Telegram's round-video viewer plays continuously.
+            p.seek(to: .zero)
+            if playing { p.play() }
         }
         player = p
         p.play()
@@ -979,16 +962,9 @@ struct ExpandedCircleVideoPlayer: View {
     }
 
     private func animateClose() {
-        // Smooth spring collapse back toward the bubble, matching the open
-        // bloom's curve. Reset any zoom/pan so the shrink reads cleanly.
+        // Smooth spring collapse back toward the bubble, matching the open bloom.
         player?.pause(); playing = false
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) {
-            bloom = false
-            scale = 1
-            gestureScale = 1
-            pan = .zero
-            gesturePan = .zero
-        }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { bloom = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) { onClose() }
     }
 
