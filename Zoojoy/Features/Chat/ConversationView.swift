@@ -26,6 +26,9 @@ struct ConversationView: View {
     /// Round-video record session, shared with the composer's hold gesture; the
     /// recorder cover is presented from its `isActive`.
     @StateObject private var circleBus = CircleRecordBus()
+    /// Round-video PLAYBACK session: tapping a round plays it with sound in place
+    /// (Telegram) and drives the now-playing bar. Injected into the bubbles.
+    @StateObject private var circlePlayback = CirclePlaybackBus()
     @State private var deleteCandidate: Message?
     /// Long-press → delete on a photo/video album (deletes every member).
     @State private var albumDeleteCandidate: [Message]?
@@ -183,6 +186,18 @@ struct ConversationView: View {
                 }
             }
         }
+        // Round-video playback bus reaches every CircleVideoBubble in the thread.
+        .environmentObject(circlePlayback)
+        // Telegram's now-playing bar: pinned at the top while a round plays with
+        // sound, chat still visible behind it (no separate page).
+        .overlay(alignment: .top) {
+            if circlePlayback.isActive {
+                CircleNowPlayingBar(bus: circlePlayback)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.86), value: circlePlayback.isActive)
         .sheet(isPresented: $showGroupMembers) {
             groupMembersSheet
         }

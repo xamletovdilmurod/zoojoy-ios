@@ -170,7 +170,9 @@ struct CircleVideoBubble: View {
     /// would settle into a black/blank round on re-mount). A live player is
     /// only ever built by the expanded full-screen player on tap.
     @State private var poster: UIImage?
-    @State private var expanded = false
+    /// Shared playback coordinator: tapping a round plays it WITH SOUND in place
+    /// (Telegram). This bubble unmutes its inline player when it's the chosen one.
+    @EnvironmentObject private var playback: CirclePlaybackBus
     /// True once we've spent our one silent retry on a failed download, so
     /// the next failure surfaces the tappable retry arrow instead of looping.
     @State private var retried = false
@@ -192,11 +194,17 @@ struct CircleVideoBubble: View {
 
     private var ready: Bool { download.phase == .ready }
     private var playableURL: URL? { download.localURL ?? localURL }
-    /// Autoplay only a downloaded, on-screen, not-expanded round (never while
-    /// uploading). When false the InlineCirclePlayer is unmounted and the poster
-    /// shows — the permanent never-black floor.
+    /// Stable identity for this round in the shared playback bus.
+    private var playKey: String {
+        (url ?? localURL).map { ChatMediaCache.stableKey($0) } ?? "circle"
+    }
+    /// This round is the one currently playing WITH SOUND (tapped).
+    private var isSounding: Bool { playback.playingKey == playKey }
+    /// Mount the inline player whenever the round is downloaded + on-screen (it
+    /// autoplays muted, or plays with sound when it's the chosen one). When
+    /// false it's unmounted and the poster shows — the never-black floor.
     private var autoplayInline: Bool {
-        ready && (playableURL?.isFileURL == true) && isVisible && !expanded && !uploading
+        ready && (playableURL?.isFileURL == true) && isVisible && !uploading
     }
 
     var body: some View {
@@ -220,8 +228,9 @@ struct CircleVideoBubble: View {
             }
         }
         .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
-        .scaleEffect(expanded ? 1.04 : 1)
-        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: expanded)
+        // Subtle focus enlarge while it's the round playing with sound (Telegram).
+        .scaleEffect(isSounding ? 1.06 : 1)
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: isSounding)
         .padding(6)
         .contentShape(Circle())
         .onTapGesture { handleTap() }
@@ -279,14 +288,6 @@ struct CircleVideoBubble: View {
         // `.initial` is a failure/cancel — spend one silent retry, then show
         // the retry arrow rather than a dead black round.
         .onChange(of: download.phase) { old, new in onPhaseChange(from: old, to: new) }
-        .fullScreenCover(isPresented: $expanded) {
-            if let playableURL {
-                ExpandedCircleVideoPlayer(url: playableURL,
-                                          senderName: senderName,
-                                          sentAt: sentAt,
-                                          mine: mine) { expanded = false }
-            }
-        }
     }
 
     // MARK: Layers
@@ -340,7 +341,10 @@ struct CircleVideoBubble: View {
             // starts at alpha 0 and fades in only once it can draw, so the poster
             // is never covered by a black/blank layer. Unmounted off-screen.
             if autoplayInline, let playableURL {
-                InlineCirclePlayer(url: playableURL) { p in inlineProgress = p }
+                InlineCirclePlayer(url: playableURL,
+                                   soundOn: isSounding,
+                                   paused: isSounding && playback.paused,
+                                   rate: playback.rate) { p in inlineProgress = p }
                     .frame(width: size, height: size)
                     .clipShape(Circle())
                     .allowsHitTesting(false)
@@ -367,7 +371,7 @@ struct CircleVideoBubble: View {
         VStack {
             Spacer()
             HStack(spacing: 5) {
-                if autoplayInline {
+                if autoplayInline && !isSounding {
                     Image(systemName: "speaker.slash.fill")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.white.opacity(0.9))
@@ -423,9 +427,13 @@ struct CircleVideoBubble: View {
             download.onTap()
             return
         }
-        // Crisp haptic in lockstep with the spring bloom (Telegram-fast feel).
+        // Telegram: tapping a round plays it WITH SOUND in place (no separate
+        // page). Hand it to the shared bus — it unmutes this round's inline
+        // player, shows the now-playing bar, and stops any other sounding round.
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        expanded = true
+        playback.play(key: playKey,
+                      name: senderName ?? t("circle.videoMessage", "Видеосообщение"),
+                      duration: duration)
     }
 
     /// React to the download model's phase. A `.loading → .initial` drop means
@@ -629,6 +637,11 @@ struct CirclePlayerLayerView: UIViewRepresentable {
 /// frees the decode session the instant it scrolls off-screen.
 private struct InlineCirclePlayer: UIViewRepresentable {
     let url: URL
+    /// Tapped to play WITH SOUND (Telegram plays the round in place). When it
+    /// flips on, the clip restarts unmuted from the top; off → muted autoplay.
+    var soundOn: Bool = false
+    var paused: Bool = false
+    var rate: Float = 1
     var onProgress: (Double) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onProgress: onProgress) }
@@ -648,7 +661,9 @@ private struct InlineCirclePlayer: UIViewRepresentable {
         return v
     }
 
-    func updateUIView(_ uiView: HostView, context: Context) {}
+    func updateUIView(_ uiView: HostView, context: Context) {
+        context.coordinator.apply(soundOn: soundOn, paused: paused, rate: rate)
+    }
 
     static func dismantleUIView(_ uiView: HostView, coordinator: Coordinator) {
         coordinator.teardown()
@@ -669,8 +684,34 @@ private struct InlineCirclePlayer: UIViewRepresentable {
         private var timeObs: Any?
         private var readyObs: NSKeyValueObservation?
         private var revealed = false
+        private var soundWasOn = false
 
         init(onProgress: @escaping (Double) -> Void) { self.onProgress = onProgress }
+
+        /// Drive sound on/off, pause, and rate from the shared playback bus.
+        func apply(soundOn: Bool, paused: Bool, rate: Float) {
+            guard let player else { return }
+            if soundOn {
+                if !soundWasOn {                      // just tapped → restart with sound
+                    try? AVAudioSession.sharedInstance().setCategory(.playback)
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                    player.seek(to: .zero)
+                    player.isMuted = false
+                }
+                if paused {
+                    player.pause()
+                } else {
+                    player.play()
+                    player.rate = rate
+                }
+            } else if soundWasOn {                    // sound turned off → muted autoplay
+                player.isMuted = true
+                player.seek(to: .zero)
+                player.play()
+                player.rate = 1
+            }
+            soundWasOn = soundOn
+        }
 
         func attach(player: AVPlayer, item: AVPlayerItem, view: HostView) {
             self.player = player; self.item = item; self.view = view
