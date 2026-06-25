@@ -256,6 +256,7 @@ struct MoreMenuView: View {
                         row(.notifications); row(.search); row(.saved); row(.paws); row(.myAnimals); row(.settings)
                     }
                     if isStaff {
+                        Section(t("more.section.staff", "Персонал")) { row(.work) }
                         Section(t("more.section.admin", "Администрирование")) { row(.admin) }
                     }
                 }
@@ -336,6 +337,7 @@ struct MoreMenuView: View {
         case .paws: return t("more.paws", route.title)
         case .myAnimals: return t("profileOwner.rowMyListings", route.title)
         case .settings: return t("profile.settings", route.title)
+        case .work: return t("work.title", route.title)
         case .admin: return t("more.admin", route.title)
         }
     }
@@ -350,6 +352,7 @@ enum MoreRoute: String, Identifiable, Hashable {
     case shop, sellers, sellerDashboard
     case directory, articles, clinics, contacts
     case notifications, search, saved, paws, myAnimals, settings
+    case work
     case admin
 
     var id: String { rawValue }
@@ -374,6 +377,7 @@ enum MoreRoute: String, Identifiable, Hashable {
         case .paws: return "Лапки"
         case .myAnimals: return "Мои объявления"
         case .settings: return "Настройки"
+        case .work: return "Работа"
         case .admin: return "Админ-панель"
         }
     }
@@ -398,6 +402,7 @@ enum MoreRoute: String, Identifiable, Hashable {
         case .paws: return "pawprint.circle.fill"
         case .myAnimals: return "list.bullet.rectangle.fill"
         case .settings: return "gearshape.fill"
+        case .work: return "checklist"
         case .admin: return "lock.shield.fill"
         }
     }
@@ -422,6 +427,7 @@ enum MoreRoute: String, Identifiable, Hashable {
         case .paws: PawsView()
         case .myAnimals: MyAnimalsView()
         case .settings: SettingsView()
+        case .work: WorkHubView()
         case .admin: AdminHomeView()
         }
     }

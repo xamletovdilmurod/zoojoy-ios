@@ -22,6 +22,7 @@ struct MeDetail: Codable, Identifiable, Equatable {
     var avatarUrl: String? = nil
     var isStaff: Bool? = nil
     var isSuperuser: Bool? = nil
+    var isModerator: Bool? = nil
     var city: String? = nil
     var bio: String? = nil
     var phone: String? = nil
@@ -65,7 +66,7 @@ struct MeDetail: Codable, Identifiable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, email, username, fullName, displayName, avatarUrl
-        case isStaff, isSuperuser, city, bio, phone, isVerified, has2fa
+        case isStaff, isSuperuser, isModerator, city, bio, phone, isVerified, has2fa
         case role, referralCode, backupEmail
         case premiumUntil, isPremiumActive, verifiedTier
         case emojiStatus, emojiStatusIcon
@@ -85,6 +86,7 @@ struct MeDetail: Codable, Identifiable, Equatable {
         avatarUrl = (try? c.decodeIfPresent(String.self, forKey: .avatarUrl)) ?? nil
         isStaff = (try? c.decodeIfPresent(Bool.self, forKey: .isStaff)) ?? nil
         isSuperuser = (try? c.decodeIfPresent(Bool.self, forKey: .isSuperuser)) ?? nil
+        isModerator = (try? c.decodeIfPresent(Bool.self, forKey: .isModerator)) ?? nil
         city = (try? c.decodeIfPresent(String.self, forKey: .city)) ?? nil
         bio = (try? c.decodeIfPresent(String.self, forKey: .bio)) ?? nil
         phone = (try? c.decodeIfPresent(String.self, forKey: .phone)) ?? nil
