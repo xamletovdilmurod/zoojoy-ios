@@ -54,8 +54,9 @@ struct WorkHubView: View {
                     .padding(.top, 60)
             } else {
                 LazyVStack(spacing: 18) {
+                    brandedHeader
                     hero
-                    actions
+                    createCTA
                     myTasks
                     recent
                 }
@@ -100,27 +101,29 @@ struct WorkHubView: View {
         }
     }
 
-    private var actions: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-            NavigationLink { WorkBoardView() } label: {
-                WorkTileLabel(icon: "square.grid.2x2", label: t("work.board", "Доска"), tint: WorkPalette.coral)
-            }.buttonStyle(.plain)
-            NavigationLink { WorkBoardView(mine: true) } label: {
-                WorkTileLabel(icon: "person.crop.circle", label: t("work.mine", "Мои"), tint: WorkPalette.status(.todo))
-            }.buttonStyle(.plain)
-            Button { showComposer = true } label: {
-                WorkTileLabel(icon: "plus", label: t("work.new", "Новая"), tint: WorkPalette.coral)
-            }.buttonStyle(.plain)
-            NavigationLink { WorkTeamView() } label: {
-                WorkTileLabel(icon: "person.3.fill", label: t("work.team", "Команда"), tint: WorkPalette.violet)
-            }.buttonStyle(.plain)
-            NavigationLink { WorkProductivityView() } label: {
-                WorkTileLabel(icon: "chart.bar.fill", label: t("work.analytics", "Аналитика"), tint: WorkPalette.status(.inProgress))
-            }.buttonStyle(.plain)
-            NavigationLink { WorkChatListView() } label: {
-                WorkTileLabel(icon: "bubble.left.and.bubble.right.fill", label: t("work.chat", "Чаты"), tint: WorkPalette.status(.done))
-            }.buttonStyle(.plain)
+    /// App-style identity header — the mini-app's own icon + wordmark.
+    private var brandedHeader: some View {
+        HStack(spacing: 12) {
+            WorkAppIcon(size: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t("work.title", "Работа")).font(.title3.weight(.bold)).foregroundStyle(.primary)
+                Text(t("work.tagline", "Рабочее пространство команды"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
         }
+    }
+
+    private var createCTA: some View {
+        Button { showComposer = true } label: {
+            Label(t("work.newTask", "Новая задача"), systemImage: "plus")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(WorkPalette.coral, in: Capsule())
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var myTasks: some View {
@@ -151,21 +154,6 @@ struct WorkHubView: View {
                 .glassCard(cornerRadius: 16)
             }
         }
-    }
-}
-
-struct WorkTileLabel: View {
-    let icon: String
-    let label: String
-    let tint: Color
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(tint)
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .glassCard(cornerRadius: 16)
     }
 }
 

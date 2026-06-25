@@ -37,6 +37,25 @@ func workRelativeDate(_ date: Date) -> String {
     return f.localizedString(for: date, relativeTo: Date())
 }
 
+/// The Работа mini-app's own icon — an app-style coral rounded-square badge
+/// with a checklist glyph. Used in the launcher row and the mini-app header so
+/// it reads as a distinct app, not a menu item.
+struct WorkAppIcon: View {
+    var size: CGFloat = 28
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            .fill(LinearGradient(colors: [WorkPalette.coral, Color(red: 1.0, green: 0.55, blue: 0.38)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: size, height: size)
+            .overlay(
+                Image(systemName: "checklist")
+                    .font(.system(size: size * 0.5, weight: .bold))
+                    .foregroundStyle(.white)
+            )
+            .shadow(color: WorkPalette.coral.opacity(0.4), radius: size * 0.12, y: 1)
+    }
+}
+
 struct WorkAvatar: View {
     let user: WorkUser?
     var size: CGFloat = 32

@@ -59,6 +59,13 @@ struct WorkTeamView: View {
         }
         .zjScreen()
         .navigationTitle(t("work.team", "Команда"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { WorkProductivityView() } label: {
+                    Image(systemName: "chart.bar.fill")
+                }
+            }
+        }
         .refreshable { await model.load() }
         .task { await model.load() }
     }

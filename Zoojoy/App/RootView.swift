@@ -225,6 +225,9 @@ private extension View {
 struct MoreMenuView: View {
     let isStaff: Bool
     @State private var route: MoreRoute? = nil
+    /// The staff Работа mini-app launches full-screen (its own tabs + chrome),
+    /// so it's a cover — NOT a swapped-in section page like the other rows.
+    @State private var showWork = false
 
     var body: some View {
         ZStack {
@@ -235,6 +238,9 @@ struct MoreMenuView: View {
                 menu
                     .transition(.move(edge: .leading))
             }
+        }
+        .fullScreenCover(isPresented: $showWork) {
+            WorkMiniAppView()
         }
     }
 
@@ -293,9 +299,19 @@ struct MoreMenuView: View {
         // .listRowBackground (behind, non-interactive) so the whole row
         // stays reliably tappable.
         Button {
-            withAnimation(.easeInOut(duration: 0.28)) { self.route = route }
+            if route == .work {
+                showWork = true
+            } else {
+                withAnimation(.easeInOut(duration: 0.28)) { self.route = route }
+            }
         } label: {
-            Label(localizedTitle(route), systemImage: route.icon)
+            Group {
+                if route == .work {
+                    Label { Text(localizedTitle(route)) } icon: { WorkAppIcon(size: 28) }
+                } else {
+                    Label(localizedTitle(route), systemImage: route.icon)
+                }
+            }
                 .foregroundStyle(.primary)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 6)
@@ -427,7 +443,7 @@ enum MoreRoute: String, Identifiable, Hashable {
         case .paws: PawsView()
         case .myAnimals: MyAnimalsView()
         case .settings: SettingsView()
-        case .work: WorkHubView()
+        case .work: WorkMiniAppView()
         case .admin: AdminHomeView()
         }
     }

@@ -69,6 +69,9 @@ struct WorkBoardView: View {
         }
         .zjScreen()
         .navigationTitle(model.mine ? t("work.mine", "Мои задачи") : t("work.board", "Доска"))
+        .navigationDestination(for: WorkTask.self) { task in
+            WorkTaskDetailView(seed: task)
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showComposer = true } label: { Image(systemName: "plus") }

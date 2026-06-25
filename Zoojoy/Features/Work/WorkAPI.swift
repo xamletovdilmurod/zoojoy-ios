@@ -90,6 +90,11 @@ enum WorkAPI {
         try await api.requestList("work/tasks/\(id)/activity/")
     }
 
+    /// Get-or-create the task's staff discussion thread, return the conversation.
+    static func openDiscussion(_ id: Int) async throws -> Conversation {
+        try await api.request("work/tasks/\(id)/discussion/", method: .post)
+    }
+
     // MARK: Team & productivity
 
     static func staff(cacheKey: String = "work.staff") async throws -> [WorkUser] {

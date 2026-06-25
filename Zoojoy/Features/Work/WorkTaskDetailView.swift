@@ -91,6 +91,8 @@ struct WorkTaskDetailView: View {
     @State private var draft = ""
     @State private var showAssign = false
     @State private var showDeleteConfirm = false
+    @State private var discussion: Conversation?
+    @State private var openingDiscussion = false
 
     init(seed: WorkTask? = nil) {
         _vm = StateObject(wrappedValue: WorkTaskDetailViewModel(seed: seed))
@@ -119,7 +121,7 @@ struct WorkTaskDetailView: View {
                     assigneesCard(task)
                     if canAct { statusChanger(task) }
                     if let d = task.description, !d.isEmpty { descriptionCard(d) }
-                    if let cid = task.conversationId { discussionLink(cid) }
+                    discussionButton
                     commentsSection
                     activitySection
                 }
@@ -164,7 +166,34 @@ struct WorkTaskDetailView: View {
                 Task { if await vm.delete() { dismiss() } }
             }
         }
+        .sheet(item: $discussion) { convo in
+            NavigationStack { ConversationView(conversationId: convo.id, seed: convo) }
+        }
         .task { await vm.load() }
+    }
+
+    private var discussionButton: some View {
+        Button {
+            guard !openingDiscussion else { return }
+            openingDiscussion = true
+            Task {
+                discussion = try? await WorkAPI.openDiscussion(vm.taskId)
+                openingDiscussion = false
+            }
+        } label: {
+            HStack {
+                Label(t("work.discussion", "Обсуждение"), systemImage: "bubble.left.and.bubble.right.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Spacer()
+                if openingDiscussion {
+                    ProgressView()
+                } else {
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(14).glassCard(cornerRadius: 16)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: sections
@@ -299,20 +328,6 @@ struct WorkTaskDetailView: View {
         .padding(14).glassCard(cornerRadius: 16)
     }
 
-    private func discussionLink(_ conversationId: Int) -> some View {
-        NavigationLink {
-            ConversationView(conversationId: conversationId)
-        } label: {
-            HStack {
-                Label(t("work.discussion", "Обсуждение"), systemImage: "bubble.left.and.bubble.right.fill")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(14).glassCard(cornerRadius: 16)
-        }
-        .buttonStyle(.plain)
-    }
 
     private var commentsSection: some View {
         VStack(alignment: .leading, spacing: 10) {

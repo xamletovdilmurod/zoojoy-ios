@@ -112,6 +112,8 @@ struct HomeFeedView: View {
     @State private var route: HomeRoute?
     @State private var showThanks = false
     @State private var isCreating = false
+    /// Staff-only: launches the Работа mini-app full-screen from the home feed.
+    @State private var showWork = false
     @Namespace private var heroNS
     @Namespace private var carouselNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -140,12 +142,37 @@ struct HomeFeedView: View {
     private var scopedHero: [Animal] { Array(scopedFeed.prefix(5)) }
     private var scopedFresh: [Animal] { Array(scopedFeed.prefix(8)) }
 
+    /// Staff-only launcher for the Работа mini-app — its own icon, opens the
+    /// full-screen mini-app. Shown on the home feed for admins + moderators.
+    private var staffWorkLauncher: some View {
+        Button { showWork = true } label: {
+            HStack(spacing: 12) {
+                WorkAppIcon(size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t("work.title", "Работа"))
+                        .font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                    Text(t("work.tagline", "Рабочее пространство команды"))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .glassCard(cornerRadius: 18)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+    }
+
     var body: some View {
             ScrollView {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
 
                     StoriesBarView()
+
+                    if currentUser?.isStaff == true { staffWorkLauncher }
 
                     if isColdLoad {
                         HomeSkeleton()
@@ -206,6 +233,7 @@ struct HomeFeedView: View {
             NewAnimalView(onCreated: { handleCreated($0) })
                 .environment(\.router, nil)
         }
+        .fullScreenCover(isPresented: $showWork) { WorkMiniAppView() }
         .sheet(item: $route) { r in
             // A modal is its own world: clear the router so any router-aware
             // view inside navigates within the sheet's own NavigationStack
