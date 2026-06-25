@@ -2276,5 +2276,21 @@
 "work.kudosGiven": "Maqtadingiz",
 "work.climate": "Jamoa iqlimi",
 "work.climateNote": "Ma'lumotlar anonim",
-"work.climateLow": "past energiyali"
+"work.climateLow": "past energiyali",
+"work.wellbeing": "G‘amxo‘rlik",
+"work.moodAsk": "Bugun kayfiyat qanday?",
+"work.moodThanks": "Rahmat — ertaga ko‘rishamiz",
+"work.moodRhythm": "Haftalik ritming",
+"work.quietHours": "Sokin soatlar",
+"work.quietActive": "Sokin rejim —",
+"work.quietFrom": "Boshlanish",
+"work.quietTo": "Tugash",
+"work.quietNote": "Bu vaqtda ilova eslatmalar bilan bezovta qilmaydi",
+"work.breathe": "Nafas ol — bir daqiqa tanaffus",
+"work.breatheIn": "Nafas oling",
+"work.breatheHold": "Ushlab turing",
+"work.breatheOut": "Nafas chiqaring",
+"work.windDown": "Kunni yakunlash",
+"work.windDownTitle": "Xayrli kech 🌙",
+"work.windDownLine": "Bugun yaxshi ishladingiz. Dam oling."
 }

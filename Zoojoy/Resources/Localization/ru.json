@@ -2276,5 +2276,21 @@
 "work.kudosGiven": "Вы похвалили",
 "work.climate": "Климат команды",
 "work.climateNote": "Данные анонимны",
-"work.climateLow": "с низкой энергией"
+"work.climateLow": "с низкой энергией",
+"work.wellbeing": "Забота",
+"work.moodAsk": "Как настрой сегодня?",
+"work.moodThanks": "Спасибо — увидимся завтра",
+"work.moodRhythm": "Твой ритм за неделю",
+"work.quietHours": "Тихие часы",
+"work.quietActive": "Тихий режим до",
+"work.quietFrom": "С",
+"work.quietTo": "До",
+"work.quietNote": "В это время приложение не беспокоит напоминаниями",
+"work.breathe": "Дыши — минутная пауза",
+"work.breatheIn": "Вдох",
+"work.breatheHold": "Задержка",
+"work.breatheOut": "Выдох",
+"work.windDown": "Завершить день",
+"work.windDownTitle": "Хорошего вечера 🌙",
+"work.windDownLine": "Сегодня ты хорошо поработал(а). Отдыхай."
 }

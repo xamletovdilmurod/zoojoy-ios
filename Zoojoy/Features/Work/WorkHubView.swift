@@ -69,6 +69,9 @@ struct WorkHubView: View {
     @AppStorage("work.lastSeenActivityTs") private var lastSeen: Double = 0
     @State private var sinceTs: Double = 0
     @State private var digestExpanded = false
+    @ObservedObject private var mood = WorkMoodStore.shared
+    @State private var showWellbeing = false
+    @State private var moodJustLogged = false
 
     private var counts: WorkDashboard.Counts? { model.dash?.counts }
     private var pinnedTasks: [WorkTask] {
@@ -88,7 +91,9 @@ struct WorkHubView: View {
             } else {
                 LazyVStack(spacing: 18) {
                     brandedHeader
+                    quietBanner
                     digestBanner
+                    moodCard
                     hero
                     dayRing
                     workloadGauge
@@ -108,6 +113,11 @@ struct WorkHubView: View {
         .navigationTitle(t("work.title", "Работа"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { showWellbeing = true } label: {
+                    Image(systemName: "heart.text.square").foregroundStyle(WorkPalette.violet)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { nav.push("today") } label: {
                     Image(systemName: "calendar.day.timeline.left").foregroundStyle(.primary)
                 }
@@ -126,6 +136,9 @@ struct WorkHubView: View {
         }
         .sheet(isPresented: $showComposer) {
             WorkTaskComposerView { Task { await model.load() } }
+        }
+        .sheet(isPresented: $showWellbeing) {
+            NavigationStack { WorkWellbeingView() }
         }
         .refreshable { await model.load() }
         .task {
@@ -354,6 +367,51 @@ struct WorkHubView: View {
             }
         }
         .padding(.vertical, 3)
+    }
+
+    // MARK: Batch 5 — quiet-hours banner, mood check-in
+
+    @ViewBuilder private var quietBanner: some View {
+        if QuietHours.isActive {
+            HStack(spacing: 10) {
+                Image(systemName: "moon.fill").foregroundStyle(WorkPalette.violet)
+                Text(t("work.quietActive", "Тихий режим до") + " " + QuietHours.endLabel)
+                    .font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                Spacer()
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .glassRow(cornerRadius: 14)
+        }
+    }
+
+    @ViewBuilder private var moodCard: some View {
+        if moodJustLogged {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(WorkPalette.status(.done))
+                Text(t("work.moodThanks", "Спасибо — увидимся завтра"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(16).glassCard(cornerRadius: 20)
+        } else if !mood.loggedToday {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(t("work.moodAsk", "Как настрой сегодня?"))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                HStack(spacing: 10) {
+                    ForEach(Array(["😴", "😕", "🙂", "😀", "🤩"].enumerated()), id: \.offset) { idx, emoji in
+                        Button {
+                            mood.log(energy: idx + 1)
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { moodJustLogged = true }
+                        } label: {
+                            Text(emoji).font(.system(size: 30)).frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(16).glassCard(cornerRadius: 20)
+        }
     }
 
     // MARK: Batch 4 — since-last-visit digest, workload gauge
