@@ -159,6 +159,8 @@ struct CircleVideoBubble: View {
     var posterURL: URL? = nil
     var senderName: String? = nil
     var sentAt: Date? = nil
+    /// Message id so the floating mini-player can scroll back to this round.
+    var messageID: Int? = nil
     /// My own circle is uploading — overlay the send-side filling ring on
     /// the captured first frame so it shows instantly while bytes fly.
     var uploading: Bool = false
@@ -219,13 +221,14 @@ struct CircleVideoBubble: View {
         // Inline playback progress ring (Telegram): a white 60% arc sweeping
         // clockwise from 12 o'clock, just inside the edge, while autoplaying.
         .overlay {
-            if autoplayInline {
+            if autoplayInline || isSounding {
+                let ringProgress = isSounding ? playback.progress : inlineProgress
                 Circle()
-                    .trim(from: 0, to: inlineProgress)
-                    .stroke(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .trim(from: 0, to: ringProgress)
+                    .stroke(Color.white.opacity(isSounding ? 0.95 : 0.6), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .padding(1.5)
-                    .animation(.linear(duration: 0.1), value: inlineProgress)
+                    .animation(.linear(duration: 0.1), value: ringProgress)
             }
         }
         .shadow(color: .black.opacity(isSounding ? 0.45 : 0),
@@ -257,6 +260,7 @@ struct CircleVideoBubble: View {
             visibilityWork?.cancel()
             isVisible = true
             autoDownloadIfNeeded()
+            if isSounding { playback.sourceVisible = true }   // in-feed takes the video back
         }
         .onDisappear {
             // Debounce the hide so a fast flick past the round doesn't thrash
@@ -265,6 +269,9 @@ struct CircleVideoBubble: View {
             let work = DispatchWorkItem { isVisible = false }
             visibilityWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+            // Sounding round scrolled off → hand the video to the floating mini
+            // (audio never stops — the player is bus-owned).
+            if isSounding { playback.sourceVisible = false }
         }
         .onChange(of: url) { _, new in
             loadDiskPosterInstantly(remote: new)
@@ -340,14 +347,19 @@ struct CircleVideoBubble: View {
             } else {
                 Circle().fill(Color.black.opacity(0.9))
             }
-            // ON TOP, only while on-screen + ready: the muted looping player. It
-            // starts at alpha 0 and fades in only once it can draw, so the poster
-            // is never covered by a black/blank layer. Unmounted off-screen.
-            if autoplayInline, let playableURL {
-                InlineCirclePlayer(url: playableURL,
-                                   soundOn: isSounding,
-                                   paused: isSounding && playback.paused,
-                                   rate: playback.rate) { p in inlineProgress = p }
+            // SOUNDING (tapped): render the bus-OWNED player — its audio lives in
+            // the bus, so when this bubble scrolls off the same player reparents
+            // into the floating mini-player and keeps playing.
+            if isSounding, let p = playback.player {
+                CirclePlayerLayerView(player: p)
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+                    .allowsHitTesting(false)
+            } else if autoplayInline, let playableURL {
+                // Muted looping preview while on-screen. Starts at alpha 0 and
+                // fades in only once it can draw, so the poster is never covered
+                // by a black/blank layer. Unmounted off-screen.
+                InlineCirclePlayer(url: playableURL) { p in inlineProgress = p }
                     .frame(width: size, height: size)
                     .clipShape(Circle())
                     .allowsHitTesting(false)
@@ -433,11 +445,12 @@ struct CircleVideoBubble: View {
         // Telegram: tapping a round plays it WITH SOUND in place (no separate
         // page). Hand it to the shared bus — it unmutes this round's inline
         // player, shows the now-playing bar, and stops any other sounding round.
+        guard let url = playableURL else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         VoicePlayer.shared.stop()   // one media at a time — stop any sounding voice
-        playback.play(key: playKey,
+        playback.play(key: playKey, url: url,
                       name: senderName ?? t("circle.videoMessage", "Видеосообщение"),
-                      duration: duration)
+                      duration: duration, messageID: messageID)
     }
 
     /// React to the download model's phase. A `.loading → .initial` drop means

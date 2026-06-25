@@ -208,6 +208,7 @@ struct MessageBubble: View {
                               posterURL: message.circlePosterURL,
                               senderName: message.sender?.name,
                               sentAt: message.createdAt,
+                              messageID: message.id,
                               uploading: isUploading,
                               uploadProgress: message.uploadProgress ?? 0)
 
