@@ -203,5 +203,21 @@ struct WorkTaskRow: View {
         .padding(14)
         .glassCard(cornerRadius: 16)
         .contentShape(Rectangle())
+        .contextMenu {
+            Button {
+                WorkMyDayStore.shared.toggle(task.id)
+            } label: {
+                Label(WorkMyDayStore.shared.contains(task.id) ? t("work.removeFromDay", "Убрать из дня")
+                                                              : t("work.addToDay", "В мой день"),
+                      systemImage: "sun.max")
+            }
+            Button {
+                WorkPinStore.shared.toggle(task.id)
+            } label: {
+                Label(WorkPinStore.shared.isPinned(task.id) ? t("work.unpin", "Открепить")
+                                                            : t("work.pin", "Закрепить"),
+                      systemImage: "pin")
+            }
+        }
     }
 }

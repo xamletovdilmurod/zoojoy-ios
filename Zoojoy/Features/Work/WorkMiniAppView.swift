@@ -49,8 +49,9 @@ final class WorkNavLock: ObservableObject {
 
 /// The Работа mini-app shell. Launched full-screen (a fullScreenCover) from the
 /// «Ещё» menu and the home feed — its own bottom tab bar + ✕ close, like a
-/// Telegram/WeChat mini-app. The tab bar is laid out BELOW the content in a
-/// VStack, so pages never hide behind it and content never bleeds through it.
+/// Telegram/WeChat mini-app. Uses a native TabView — on iOS 26 the tab bar
+/// renders as Liquid Glass and pages scroll UNDER it (it floats over content),
+/// matching the main Zoojoy app. Each tab owns its own NavigationStack + ✕.
 struct WorkMiniAppView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,20 +66,17 @@ struct WorkMiniAppView: View {
         ZStack {
             Color.zjBackground.ignoresSafeArea()
 
-            ZStack(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    Group {
-                        switch tab {
-                        case 0:  WorkHubView()
-                        case 1:  WorkBoardView()
-                        case 2:  WorkTeamView()
-                        default: WorkChatListView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    WorkMiniTabBar(tab: $tab)
-                }
+            TabView(selection: $tab) {
+                WorkHubView()
+                    .tabItem { Label(t("work.tabHome", "Главная"), systemImage: "house.fill") }.tag(0)
+                WorkBoardView()
+                    .tabItem { Label(t("work.board", "Доска"), systemImage: "square.grid.2x2.fill") }.tag(1)
+                WorkTeamView()
+                    .tabItem { Label(t("work.team", "Команда"), systemImage: "person.3.fill") }.tag(2)
+                WorkChatListView()
+                    .tabItem { Label(t("work.chat", "Чаты"), systemImage: "bubble.left.and.bubble.right.fill") }.tag(3)
             }
+            .tint(WorkPalette.coral)
             .opacity(revealed ? 1 : 0)
             .scaleEffect(revealed ? 1 : 0.96)
             .blur(radius: revealed ? 0 : 6)
@@ -107,45 +105,6 @@ struct WorkMiniAppView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) {
             withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) { revealed = true }
         }
-    }
-}
-
-/// Solid bottom tab bar. Lives below the content (not floating over it); its
-/// material extends into the home-indicator area while the buttons sit above it.
-private struct WorkMiniTabBar: View {
-    @Binding var tab: Int
-
-    private var items: [(Int, String, String)] {
-        [(0, t("work.tabHome", "Главная"), "house.fill"),
-         (1, t("work.board", "Доска"), "square.grid.2x2.fill"),
-         (2, t("work.team", "Команда"), "person.3.fill"),
-         (3, t("work.chat", "Чаты"), "bubble.left.and.bubble.right.fill")]
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(items, id: \.0) { item in
-                Button { tab = item.0 } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: item.2).font(.system(size: 18, weight: .semibold))
-                        Text(item.1).font(.system(size: 10, weight: .semibold))
-                    }
-                    .foregroundStyle(tab == item.0 ? WorkPalette.coral : Color.secondary)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.top, 9)
-        .padding(.bottom, 3)
-        .background(
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-                .overlay(Color.white.opacity(0.06).frame(height: 0.5), alignment: .top)
-                .ignoresSafeArea(edges: .bottom)
-        )
     }
 }
 

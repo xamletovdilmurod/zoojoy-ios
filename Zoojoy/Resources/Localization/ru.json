@@ -2246,5 +2246,18 @@
 "work.focus": "Сфокусироваться",
 "work.exitFocus": "Выйти",
 "work.saveView": "Сохранить вид",
-"work.viewName": "Название"
+"work.viewName": "Название",
+"work.dayProgress": "Прогресс дня",
+"work.dayClosed": "День закрыт 🎉",
+"work.dayKeepGoing": "Так держать!",
+"work.dayRecap": "Итоги дня",
+"work.recapGreat": "Отличный день — так держать!",
+"work.recapGood": "Хорошая работа сегодня 👏",
+"work.myDay": "Мой день",
+"work.myDayEmpty": "Выберите 1–3 задачи на сегодня — долгим нажатием на карточке",
+"work.myDayAllDone": "Все задачи дня закрыты 🎉",
+"work.addToDay": "В мой день",
+"work.removeFromDay": "Убрать из дня",
+"work.pin": "Закрепить",
+"work.unpin": "Открепить"
 }

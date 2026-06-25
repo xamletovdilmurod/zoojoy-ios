@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 final class WorkHubViewModel: ObservableObject {
     @Published var dash: WorkDashboard?
+    @Published var myToday: WorkProductivity.Member?
     @Published var loading = false
     @Published var error: String?
 
@@ -23,6 +24,23 @@ final class WorkHubViewModel: ObservableObject {
         loading = false
     }
 
+    /// My own last-24h activity (closed/comments) for the recap card + day ring.
+    func loadToday(myId: Int?) async {
+        guard let myId else { return }
+        if let p = try? await WorkAPI.productivity(days: 1, cacheKey: "work.hub.today") {
+            myToday = p.members?.first { $0.user.id == myId }
+        }
+    }
+
+    /// Complete a task from the Мой день shelf (optimistic reload).
+    func complete(_ id: Int) async {
+        if (try? await WorkAPI.setStatus(id, WorkStatus.done.rawValue)) != nil {
+            WorkStreakStore.shared.registerCompletion()
+            await load()
+            await loadToday(myId: myToday?.user.id)
+        }
+    }
+
     func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
@@ -41,9 +59,13 @@ final class WorkHubViewModel: ObservableObject {
 struct WorkHubView: View {
     @StateObject private var model = WorkHubViewModel()
     @StateObject private var nav = WorkNavLock()
+    @EnvironmentObject private var profile: ProfileStore
     @ObservedObject private var streak = WorkStreakStore.shared
     @ObservedObject private var pins = WorkPinStore.shared
+    @ObservedObject private var myDay = WorkMyDayStore.shared
     @State private var showComposer = false
+    @State private var celebrate = 0
+    @AppStorage("work.recap.dismissedDay") private var recapDismissed = ""
 
     private var counts: WorkDashboard.Counts? { model.dash?.counts }
     private var pinnedTasks: [WorkTask] {
@@ -64,6 +86,9 @@ struct WorkHubView: View {
                 LazyVStack(spacing: 18) {
                     brandedHeader
                     hero
+                    dayRing
+                    recapCard
+                    myDayCard
                     pinnedStrip
                     createCTA
                     myTasks
@@ -100,6 +125,7 @@ struct WorkHubView: View {
         .task {
             streak.recompute()
             await model.load()
+            await model.loadToday(myId: profile.me?.id)
             model.startPolling()
         }
         .onDisappear { model.stop() }
@@ -182,6 +208,142 @@ struct WorkHubView: View {
         .padding(12)
         .frame(width: 150, height: 92, alignment: .topLeading)
         .glassCard(cornerRadius: 16)
+    }
+
+    // MARK: Batch 3 — day ring, recap, my day
+
+    private func isDueToday(_ t: WorkTask) -> Bool {
+        guard let d = t.dueAt else { return false }
+        return Calendar.current.isDateInToday(d)
+    }
+    private func hubDayString() -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
+    /// #10 — closed-today progress ring (closed vs an auto target).
+    private var dayRing: some View {
+        let closed = model.myToday?.completed ?? 0
+        let dueToday = (model.dash?.myTasks ?? []).filter { isDueToday($0) }.count
+        let target = max(1, closed + dueToday)
+        let frac = min(1, Double(closed) / Double(target))
+        return HStack(spacing: 16) {
+            ZStack {
+                Circle().stroke(Color.zjTertiary, lineWidth: 8).frame(width: 76, height: 76)
+                Circle().trim(from: 0, to: frac)
+                    .stroke(WorkPalette.coral, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).frame(width: 76, height: 76)
+                    .animation(.easeOut(duration: 0.6), value: frac)
+                VStack(spacing: 0) {
+                    Text("\(closed)/\(target)").font(.system(.title3, weight: .black)).foregroundStyle(.primary)
+                        .contentTransition(.numericText())
+                    Text(t("work.today", "Сегодня")).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(t("work.dayProgress", "Прогресс дня")).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text(frac >= 1 ? t("work.dayClosed", "День закрыт 🎉") : t("work.dayKeepGoing", "Так держать!"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(14).glassCard(cornerRadius: 20)
+    }
+
+    /// #9 — daily wins recap, dismissible-for-today, shown once there's activity.
+    private var recapVisible: Bool {
+        guard let m = model.myToday else { return false }
+        return ((m.completed ?? 0) + (m.comments ?? 0)) > 0 && recapDismissed != hubDayString()
+    }
+    @ViewBuilder private var recapCard: some View {
+        if recapVisible, let m = model.myToday {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(t("work.dayRecap", "Итоги дня")).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                    Spacer()
+                    Button { withAnimation { recapDismissed = hubDayString() } } label: {
+                        Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 10) {
+                    recapStat("\(m.completed ?? 0)", t("work.statDone", "Готово"), WorkPalette.status(.done))
+                    recapStat("\(m.comments ?? 0)", t("work.comments", "Комментарии"), WorkPalette.violet)
+                    recapStat("\(m.activityTotal ?? 0)", t("work.statActions", "Действий"), WorkPalette.coral)
+                }
+                Text((m.completed ?? 0) >= 5 ? t("work.recapGreat", "Отличный день — так держать!")
+                     : t("work.recapGood", "Хорошая работа сегодня 👏"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(16).glassCard(cornerRadius: 20)
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+    private func recapStat(_ v: String, _ l: String, _ c: Color) -> some View {
+        VStack(spacing: 3) {
+            Text(v).font(.system(size: 20, weight: .black)).foregroundStyle(c).contentTransition(.numericText())
+            Text(l).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// #8 — Мой день: the tasks you picked for today + a completion ring each.
+    private var myDayCard: some View {
+        let open = (model.dash?.myTasks ?? []).filter { myDay.contains($0.id) }
+        let total = myDay.ids.count
+        let done = max(0, total - open.count)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(t("work.myDay", "Мой день"), systemImage: "sun.max.fill")
+                    .font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                Spacer()
+                if total > 0 {
+                    Text("\(done)/\(total)").font(.caption.weight(.heavy)).foregroundStyle(WorkPalette.coral)
+                }
+            }
+            if total == 0 {
+                Text(t("work.myDayEmpty", "Выберите 1–3 задачи на сегодня — долгим нажатием на карточке"))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.zjTertiary).frame(height: 5)
+                        Capsule().fill(WorkPalette.coral)
+                            .frame(width: g.size.width * (total > 0 ? CGFloat(done) / CGFloat(total) : 0), height: 5)
+                            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: done)
+                    }
+                }
+                .frame(height: 5)
+                if open.isEmpty {
+                    Text(t("work.myDayAllDone", "Все задачи дня закрыты 🎉"))
+                        .font(.caption).foregroundStyle(WorkPalette.status(.done))
+                } else {
+                    ForEach(open) { myDayRow($0) }
+                }
+            }
+        }
+        .padding(16).glassCard(cornerRadius: 20)
+        .overlay { CelebrationBurst(trigger: celebrate, caption: t("work.doneCheer", "Готово!")) }
+    }
+
+    private func myDayRow(_ task: WorkTask) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                celebrate += 1
+                Task { await model.complete(task.id) }
+            } label: {
+                Image(systemName: "circle").font(.system(size: 20)).foregroundStyle(WorkPalette.status(task.statusKind))
+            }
+            .buttonStyle(.plain)
+            Button { nav.push(task) } label: {
+                Text(task.title).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            Button { myDay.remove(task.id) } label: {
+                Image(systemName: "xmark").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 3)
     }
 
     private var createCTA: some View {

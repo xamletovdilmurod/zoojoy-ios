@@ -2246,5 +2246,18 @@
 "work.focus": "Fokuslanish",
 "work.exitFocus": "Chiqish",
 "work.saveView": "Ko‘rinishni saqlash",
-"work.viewName": "Nomi"
+"work.viewName": "Nomi",
+"work.dayProgress": "Kun progressi",
+"work.dayClosed": "Kun yopildi 🎉",
+"work.dayKeepGoing": "Shu zayl davom eting!",
+"work.dayRecap": "Kun yakuni",
+"work.recapGreat": "Ajoyib kun — shu zayl!",
+"work.recapGood": "Bugun zo‘r ishladingiz 👏",
+"work.myDay": "Mening kunim",
+"work.myDayEmpty": "Bugunga 1–3 vazifa tanlang — kartani bosib turing",
+"work.myDayAllDone": "Kun vazifalari yopildi 🎉",
+"work.addToDay": "Mening kunimga",
+"work.removeFromDay": "Kundan olib tashlash",
+"work.pin": "Mahkamlash",
+"work.unpin": "Mahkamlashni olish"
 }
