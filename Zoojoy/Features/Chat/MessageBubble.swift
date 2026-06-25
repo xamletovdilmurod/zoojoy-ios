@@ -197,7 +197,8 @@ struct MessageBubble: View {
                              mine: mine,
                              remoteURL: message.voiceURL,
                              uploading: isUploading,
-                             uploadProgress: message.uploadProgress ?? 0)
+                             uploadProgress: message.uploadProgress ?? 0,
+                             senderName: message.sender?.name)
 
         case .circle:
             CircleVideoBubble(url: message.circleVideoURL,

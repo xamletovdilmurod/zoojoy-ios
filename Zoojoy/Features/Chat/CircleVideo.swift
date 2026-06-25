@@ -434,6 +434,7 @@ struct CircleVideoBubble: View {
         // page). Hand it to the shared bus — it unmutes this round's inline
         // player, shows the now-playing bar, and stops any other sounding round.
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        VoicePlayer.shared.stop()   // one media at a time — stop any sounding voice
         playback.play(key: playKey,
                       name: senderName ?? t("circle.videoMessage", "Видеосообщение"),
                       duration: duration)

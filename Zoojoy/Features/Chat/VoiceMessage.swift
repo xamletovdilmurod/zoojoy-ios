@@ -19,8 +19,13 @@ struct VoiceMessageView: View {
     /// send-side filling ring until the upload lands.
     var uploading: Bool = false
     var uploadProgress: Double = 0
+    /// Sender name for the now-playing bar (Telegram shows it while a voice plays).
+    var senderName: String? = nil
 
-    @StateObject private var player = VoicePlayer()
+    /// Shared player (one voice at a time, audio survives scroll) + the round
+    /// bus, so starting a voice stops a sounding round and vice versa.
+    @ObservedObject private var player = VoicePlayer.shared
+    @EnvironmentObject private var media: CirclePlaybackBus
     @StateObject private var download = MediaDownloadModel(kind: .voice, autoDownload: true)
     @State private var dragRatio: CGFloat?
     /// Real decoded waveform (200 peaks), down-sampled to the bars that fit the
@@ -40,6 +45,11 @@ struct VoiceMessageView: View {
     /// it, else the (possibly local optimistic) `url`.
     private var sourceURL: URL? { download.localURL ?? url }
 
+    /// True only for the bubble whose clip is the one loaded in the shared
+    /// player — so other bubbles don't mirror the active clip's play state.
+    private var isActiveClip: Bool { player.loadedURL != nil && player.loadedURL == sourceURL }
+    private var playingHere: Bool { isActiveClip && player.isPlaying }
+
     var body: some View {
         HStack(spacing: 10) {
             playButton
@@ -56,7 +66,7 @@ struct VoiceMessageView: View {
                             .frame(width: 6, height: 6)
                     }
                     Spacer(minLength: 0)
-                    if player.isPlaying || player.position > 0 {
+                    if isActiveClip && (player.isPlaying || player.position > 0) {
                         speedToggle
                     }
                 }
@@ -78,7 +88,8 @@ struct VoiceMessageView: View {
             guard peaks == nil, let f = sourceURL, f.isFileURL else { return }
             peaks = await VoiceWaveform.decode(fileURL: f, key: waveKey)
         }
-        .onDisappear { player.stop() }
+        // No onDisappear stop: the shared player keeps the voice playing while you
+        // scroll (Telegram), driven from the top now-playing bar.
     }
 
     // MARK: Play / speed controls
@@ -93,7 +104,7 @@ struct VoiceMessageView: View {
                     .frame(width: 38, height: 38)
             } else if download.phase == .ready {
                 Button { toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    Image(systemName: playingHere ? "pause.fill" : "play.fill")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(mine ? .white : .pink)
                         .frame(width: 38, height: 38)
@@ -162,6 +173,7 @@ struct VoiceMessageView: View {
 
     private func filledBars(count: Int) -> Int {
         if let dragRatio { return Int(dragRatio * CGFloat(count)) }
+        guard isActiveClip else { return 0 }       // only the active clip shows progress
         let total = player.duration > 0 ? player.duration : Double(duration)
         guard total > 0 else { return 0 }
         return Int((player.position / total) * Double(count))
@@ -176,19 +188,26 @@ struct VoiceMessageView: View {
     }
 
     private var timeLabel: String {
-        let secs = player.isPlaying || player.position > 0 ? Int(player.position.rounded()) : duration
+        let secs = isActiveClip && (player.isPlaying || player.position > 0)
+            ? Int(player.position.rounded()) : duration
         return Self.fmt(secs)
     }
 
     private func toggle() {
         guard let url = sourceURL else { return }
         hasBeenHeard = true
-        player.toggle(url: url)
+        if isActiveClip {
+            player.togglePlayPause()
+        } else {
+            media.stop()   // starting a voice stops any sounding round (one media at a time)
+            player.toggle(url: url, name: senderName ?? "", duration: duration)
+        }
     }
 
     private func seek(to ratio: CGFloat) {
         guard let url = sourceURL else { return }
         hasBeenHeard = true
+        if !isActiveClip { media.stop() }
         player.seek(ratio: Double(ratio), url: url, fallbackDuration: duration)
     }
 
@@ -208,19 +227,41 @@ struct VoiceMessageView: View {
 
 @MainActor
 final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    /// One shared player for the whole chat — only ONE voice sounds at a time
+    /// (Telegram), and the top now-playing bar reads this single instance. Audio
+    /// lives here, not in the bubble view, so it keeps playing while you scroll.
+    static let shared = VoicePlayer()
+
     @Published var isPlaying = false
     @Published var position: Double = 0
     @Published var duration: Double = 0
     @Published var rate: Float = 1.0
+    /// Which clip is loaded (the active voice). Bubbles compare to know if THEY
+    /// are the active one; the now-playing bar shows while this is non-nil.
+    @Published private(set) var loadedURL: URL?
+    /// Sender + duration of the active clip, for the now-playing bar.
+    @Published var activeName = ""
+    @Published var activeDuration = 0
 
     private var avPlayer: AVAudioPlayer?
     private var timer: Timer?
-    private var loadedURL: URL?
 
-    func toggle(url: URL) {
-        if isPlaying { pause(); return }
-        if avPlayer != nil, loadedURL == url { resume(); return }
+    var isActive: Bool { loadedURL != nil }
+
+    func toggle(url: URL, name: String = "", duration: Int = 0) {
+        if loadedURL == url {
+            if isPlaying { pause() } else { resume() }
+            return
+        }
+        activeName = name
+        activeDuration = duration
         play(url: url, startAt: 0)
+    }
+
+    /// Drive play/pause from the now-playing bar (operates on the loaded clip).
+    func togglePlayPause() {
+        guard avPlayer != nil else { return }
+        if isPlaying { pause() } else { resume() }
     }
 
     /// Seek to a fraction of the clip; loads + starts the player if it
@@ -277,11 +318,14 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     func stop() {
         avPlayer?.stop(); avPlayer = nil; loadedURL = nil
         isPlaying = false; position = 0; timer?.invalidate(); timer = nil
+        activeName = ""; activeDuration = 0
     }
 
     private func startTimer() {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        // 0.1s: the shared player now drives every voice bubble's observation, so
+        // keep the tick modest (still smooth for the waveform fill + bar scrubber).
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let p = self.avPlayer else { return }
                 self.position = p.currentTime
@@ -291,6 +335,57 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in self.stop() }
+    }
+}
+
+// MARK: - Now-playing bar (voice)
+
+/// Top-of-chat now-playing bar for a VOICE message — the same control set
+/// Telegram shows (pause/play · sender + "Голосовое сообщение" · speed · close X
+/// · a 2pt scrubber), reading the shared `VoicePlayer`. Mirrors the round bar.
+struct VoiceNowPlayingBar: View {
+    @ObservedObject var player: VoicePlayer
+
+    var body: some View {
+        let total = player.duration > 0 ? player.duration : Double(player.activeDuration)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { player.togglePlayPause() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 16)).foregroundStyle(.white).frame(width: 32, height: 32)
+                }
+                VStack(spacing: 1) {
+                    Text(player.activeName.isEmpty ? t("circle.voiceMessage", "Голосовое сообщение") : player.activeName)
+                        .font(.subheadline.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text(t("circle.voiceMessage", "Голосовое сообщение"))
+                        .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                }
+                .frame(maxWidth: .infinity)
+                Button { player.cycleRate() } label: {
+                    Text(VoiceMessageView.rateLabel(player.rate))
+                        .font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                }
+                Button { player.stop() } label: {
+                    Image(systemName: "xmark").font(.system(size: 16)).foregroundStyle(.white).frame(width: 32, height: 32)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.15)).frame(height: 2)
+                    Capsule().fill(.pink)
+                        .frame(width: total > 0 ? g.size.width * CGFloat(min(1, player.position / total)) : 0, height: 2)
+                }
+            }
+            .frame(height: 2).padding(.horizontal, 12).padding(.bottom, 6)
+        }
+        .background(Color(red: 0.11, green: 0.13, blue: 0.15).opacity(0.96),
+                    in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.1), lineWidth: 0.5))
+        .padding(.horizontal, 8)
     }
 }
 

@@ -29,6 +29,9 @@ struct ConversationView: View {
     /// Round-video PLAYBACK session: tapping a round plays it with sound in place
     /// (Telegram) and drives the now-playing bar. Injected into the bubbles.
     @StateObject private var circlePlayback = CirclePlaybackBus()
+    /// Shared voice player — observed here so the top now-playing bar (the same
+    /// Telegram bar the round uses) shows + updates while a voice plays.
+    @ObservedObject private var voicePlayer = VoicePlayer.shared
     @State private var deleteCandidate: Message?
     /// Long-press → delete on a photo/video album (deletes every member).
     @State private var albumDeleteCandidate: [Message]?
@@ -195,9 +198,14 @@ struct ConversationView: View {
                 CircleNowPlayingBar(bus: circlePlayback)
                     .padding(.top, 6)
                     .transition(.move(edge: .top).combined(with: .opacity))
+            } else if voicePlayer.isActive {
+                VoiceNowPlayingBar(player: voicePlayer)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: circlePlayback.isActive)
+        .animation(.spring(response: 0.35, dampingFraction: 0.86), value: voicePlayer.isActive)
         .sheet(isPresented: $showGroupMembers) {
             groupMembersSheet
         }
