@@ -97,6 +97,30 @@ enum WorkAPI {
         try await api.request("work/tasks/\(id)/discussion/", method: .post)
     }
 
+    // MARK: Kudos · reactions · mood · climate (batch 6)
+
+    static func kudos(_ id: Int) async throws {
+        try await api.requestData("work/tasks/\(id)/kudos/", method: .post)
+    }
+
+    private struct ReactBody: Encodable { let emoji: String }
+    static func react(activityId: Int, emoji: String) async throws -> WorkActivity {
+        try await api.request("work/activity/\(activityId)/react/", method: .post,
+                              body: ReactBody(emoji: emoji))
+    }
+
+    private struct MoodBody: Encodable { let energy: Int; let note: String }
+    static func postMood(energy: Int, note: String) async throws {
+        try await api.requestData("work/mood/", method: .post,
+                                  body: MoodBody(energy: energy, note: note))
+    }
+    static func fetchMood() async throws -> [WorkMoodEntry] {
+        try await api.requestList("work/mood/")
+    }
+    static func climate(cacheKey: String = "work.climate") async throws -> WorkClimate {
+        try await api.requestObjectCached("work/climate/", cacheKey: cacheKey)
+    }
+
     // MARK: Team & productivity
 
     static func staff(cacheKey: String = "work.staff") async throws -> [WorkUser] {

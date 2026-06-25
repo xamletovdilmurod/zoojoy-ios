@@ -59,6 +59,8 @@ struct WorkAppIcon: View {
 struct WorkAvatar: View {
     let user: WorkUser?
     var size: CGFloat = 32
+    /// Show a live green online dot (bottom-right) when the user is online.
+    var presence: Bool = false
 
     var body: some View {
         let initial = (user?.name.first.map { String($0) } ?? "?").uppercased()
@@ -75,6 +77,13 @@ struct WorkAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
+        .overlay(alignment: .bottomTrailing) {
+            if presence, user?.isOnline == true {
+                Circle().fill(Color(red: 0.27, green: 0.82, blue: 0.45))
+                    .frame(width: size * 0.3, height: size * 0.3)
+                    .overlay(Circle().stroke(Color.zjElevated, lineWidth: size * 0.06))
+            }
+        }
     }
 }
 

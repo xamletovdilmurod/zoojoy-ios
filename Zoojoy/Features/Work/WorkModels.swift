@@ -12,6 +12,8 @@ struct WorkUser: Decodable, Identifiable, Hashable {
     var customTitle: String?
     var isStaff: Bool?
     var isModerator: Bool?
+    var isOnline: Bool?
+    var lastSeen: Date?
 
     var name: String {
         if let d = displayName, !d.isEmpty { return d }
@@ -19,6 +21,25 @@ struct WorkUser: Decodable, Identifiable, Hashable {
     }
     /// Staff who are NOT moderators are admins (full work access).
     var isAdmin: Bool { isStaff == true && isModerator != true }
+}
+
+struct WorkReaction: Decodable, Hashable {
+    let emoji: String
+    var count: Int
+    var mine: Bool
+}
+
+struct WorkClimate: Decodable {
+    var avg: Double?
+    var responses: Int?
+    var lowCount: Int?
+    var trend: [Double]?
+}
+
+struct WorkMoodEntry: Decodable, Hashable {
+    let day: String
+    let energy: Int
+    var note: String?
 }
 
 struct WorkAssignment: Decodable, Identifiable, Hashable {
@@ -44,6 +65,7 @@ struct WorkActivity: Decodable, Identifiable, Hashable {
     var toValue: String?
     var note: String?
     var createdAt: Date?
+    var reactions: [WorkReaction]?
 }
 
 struct WorkTask: Decodable, Identifiable, Hashable {

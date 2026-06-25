@@ -28,15 +28,11 @@ final class WorkChatViewModel: ObservableObject {
 /// (opens the normal ConversationView) but lives only here.
 struct WorkChatListView: View {
     @StateObject private var model = WorkChatViewModel()
+    @StateObject private var nav = WorkNavLock()
     @State private var showComposer = false
-    /// The chat opens as a full-screen page that FLOATS OVER the tab bar (the
-    /// menu isn't shown inside a chat because the page covers it — it's never
-    /// "hidden"). fullScreenCover is the only thing that reliably covers a
-    /// SwiftUI TabView bar (.toolbar(.hidden,for:.tabBar) is a no-op here).
-    @State private var openChannel: Conversation?
 
     var body: some View {
-      NavigationStack {
+      NavigationStack(path: $nav.path) {
         ScrollView {
             if model.loading && model.channels.isEmpty {
                 SkeletonList().padding(.horizontal, 16).padding(.top, 12)
@@ -56,10 +52,7 @@ struct WorkChatListView: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(model.channels) { ch in
-                        Button {
-                            var tx = Transaction(); tx.disablesAnimations = true
-                            withTransaction(tx) { openChannel = ch }
-                        } label: { channelRow(ch) }
+                        Button { nav.push(ch) } label: { channelRow(ch) }
                             .buttonStyle(.plain)
                     }
                 }
@@ -76,11 +69,13 @@ struct WorkChatListView: View {
         .sheet(isPresented: $showComposer) {
             WorkChannelComposerView { Task { await model.load() } }
         }
-        .fullScreenCover(item: $openChannel) { ch in
-            WorkChatCover(conversation: ch) {
-                var tx = Transaction(); tx.disablesAnimations = true
-                withTransaction(tx) { openChannel = nil }
-            }
+        .navigationDestination(for: Conversation.self) { ch in
+            // Native push (list slides left, chat slides in from the right, edge
+            // swipe-back) + hide the tab bar so the chat floats over the menu —
+            // exactly like the main Zoojoy app. Works now that the shell is a
+            // real TabView (this modifier was a no-op under the old custom bar).
+            ConversationView(conversationId: ch.id, seed: ch)
+                .toolbar(.hidden, for: .tabBar)
         }
         .refreshable { await model.load() }
         .task { await model.load() }
@@ -191,39 +186,5 @@ struct WorkChannelComposerView: View {
                 saving = false
             }
         }
-    }
-}
-
-/// Wraps the staff chat so it SLIDES in from the side (Telegram-style push) and
-/// floats over the tab bar. The cover's own bottom-slide is disabled at the call
-/// site; this drives the horizontal transition + a back chevron that slides out.
-private struct WorkChatCover: View {
-    let conversation: Conversation
-    var onClose: () -> Void
-    @State private var shown = false
-
-    var body: some View {
-        ZStack {
-            Color.zjBackground.ignoresSafeArea()
-            if shown {
-                NavigationStack {
-                    ConversationView(conversationId: conversation.id, seed: conversation)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { close() } label: {
-                                    Image(systemName: "chevron.backward").font(.body.weight(.semibold))
-                                }
-                            }
-                        }
-                }
-                .transition(.move(edge: .trailing))
-            }
-        }
-        .onAppear { withAnimation(.easeOut(duration: 0.32)) { shown = true } }
-    }
-
-    private func close() {
-        withAnimation(.easeIn(duration: 0.26)) { shown = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.27) { onClose() }
     }
 }

@@ -485,16 +485,33 @@ struct WorkHubView: View {
 /// One row in a task activity feed (who did what, when).
 struct WorkActivityRow: View {
     let activity: WorkActivity
+    @State private var reactions: [WorkReaction] = []
+    @State private var seeded = false
+    private let choices = ["👍", "🔥", "❤️", "🎉"]
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             WorkAvatar(user: activity.actor, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 (Text(activity.actor?.name ?? "—").font(.caption.weight(.bold))
                  + Text("  \(activity.verbDisplay ?? activity.verb)").font(.caption).foregroundColor(.secondary))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                 if let to = activity.toValue, !to.isEmpty {
                     Text(to).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if !reactions.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(reactions, id: \.emoji) { r in
+                            HStack(spacing: 3) {
+                                Text(r.emoji).font(.caption2)
+                                Text("\(r.count)").font(.caption2.weight(.bold))
+                            }
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(r.mine ? WorkPalette.violet.opacity(0.22) : Color.zjTertiary, in: Capsule())
+                            .onTapGesture { react(r.emoji) }
+                        }
+                    }
                 }
             }
             Spacer()
@@ -503,5 +520,21 @@ struct WorkActivityRow: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .contextMenu {
+            ForEach(choices, id: \.self) { e in
+                Button { react(e) } label: { Text(e).font(.title2) }
+            }
+        }
+        .task { if !seeded { reactions = activity.reactions ?? []; seeded = true } }
+    }
+
+    private func react(_ emoji: String) {
+        Task {
+            if let updated = try? await WorkAPI.react(activityId: activity.id, emoji: emoji) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { reactions = updated.reactions ?? [] }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        }
     }
 }

@@ -2270,5 +2270,11 @@
 "work.loadCalm": "Sokin kun",
 "work.loadBusy": "Zich kun",
 "work.loadHeavy": "Katta yuk",
-"work.loadSuggest": "Bugungi rejani ko‘rish"
+"work.loadSuggest": "Bugungi rejani ko‘rish",
+"work.presence": "Kim onlayn",
+"work.kudos": "Barakalla 👏",
+"work.kudosGiven": "Maqtadingiz",
+"work.climate": "Jamoa iqlimi",
+"work.climateNote": "Ma'lumotlar anonim",
+"work.climateLow": "past energiyali"
 }

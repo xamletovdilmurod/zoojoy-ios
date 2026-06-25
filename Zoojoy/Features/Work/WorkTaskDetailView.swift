@@ -96,6 +96,7 @@ struct WorkTaskDetailView: View {
     @State private var openingDiscussion = false
     @State private var celebrate = 0
     @State private var showFocus = false
+    @State private var kudosGiven = false
 
     init(seed: WorkTask? = nil) {
         _vm = StateObject(wrappedValue: WorkTaskDetailViewModel(seed: seed))
@@ -124,6 +125,7 @@ struct WorkTaskDetailView: View {
                     assigneesCard(task)
                     if canAct { statusChanger(task) }
                     if task.isOpen { focusButton(task) }
+                    if task.statusKind == .done { kudosButton(task) }
                     if let d = task.description, !d.isEmpty { descriptionCard(d) }
                     discussionButton
                     commentsSection
@@ -204,6 +206,24 @@ struct WorkTaskDetailView: View {
                 .foregroundStyle(WorkPalette.violet)
         }
         .buttonStyle(.plain)
+    }
+
+    private func kudosButton(_ task: WorkTask) -> some View {
+        Button {
+            guard !kudosGiven else { return }
+            kudosGiven = true
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            Task { try? await WorkAPI.kudos(task.id) }
+        } label: {
+            Label(kudosGiven ? t("work.kudosGiven", "Вы похвалили") : t("work.kudos", "Молодец 👏"),
+                  systemImage: kudosGiven ? "checkmark" : "hands.clap.fill")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .background(WorkPalette.gold.opacity(0.18), in: Capsule())
+                .foregroundStyle(kudosGiven ? .secondary : Color(red: 0.82, green: 0.62, blue: 0))
+        }
+        .buttonStyle(.plain)
+        .disabled(kudosGiven)
     }
 
     private var discussionButton: some View {

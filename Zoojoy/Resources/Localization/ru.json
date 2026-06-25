@@ -2270,5 +2270,11 @@
 "work.loadCalm": "Спокойный день",
 "work.loadBusy": "Плотный день",
 "work.loadHeavy": "Большая нагрузка",
-"work.loadSuggest": "Посмотреть повестку на сегодня"
+"work.loadSuggest": "Посмотреть повестку на сегодня",
+"work.presence": "Кто на связи",
+"work.kudos": "Молодец 👏",
+"work.kudosGiven": "Вы похвалили",
+"work.climate": "Климат команды",
+"work.climateNote": "Данные анонимны",
+"work.climateLow": "с низкой энергией"
 }

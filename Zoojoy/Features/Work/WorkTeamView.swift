@@ -39,6 +39,30 @@ struct WorkTeamView: View {
 
     private var members: [WorkProductivity.Member] { model.prod?.members ?? [] }
 
+    @ViewBuilder private var presenceRail: some View {
+        let users = members.map(\.user)
+        let ordered = users.filter { $0.isOnline == true } + users.filter { $0.isOnline != true }
+        if !ordered.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(t("work.presence", "Кто на связи").uppercased())
+                    .font(.caption.weight(.heavy)).foregroundStyle(.secondary).tracking(0.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(ordered) { u in
+                            VStack(spacing: 4) {
+                                WorkAvatar(user: u, size: 46, presence: true)
+                                    .opacity(u.isOnline == true ? 1 : 0.5)
+                                Text(u.name).font(.caption2).foregroundStyle(.secondary)
+                                    .lineLimit(1).frame(maxWidth: 58)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
       NavigationStack(path: $nav.path) {
         ScrollView {
@@ -48,6 +72,7 @@ struct WorkTeamView: View {
                 LoadFailureView(message: e) { Task { await model.load() } }.padding(.top, 60)
             } else {
                 LazyVStack(spacing: 12) {
+                    presenceRail
                     Text(t("work.periodNote", "За последние 14 дней"))
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,9 +138,14 @@ struct WorkTeamView: View {
 /// Analytics — period totals + a ranked activity bar list (who's pulling weight).
 struct WorkProductivityView: View {
     @StateObject private var model = WorkTeamViewModel()
+    @EnvironmentObject private var profile: ProfileStore
+    @State private var climate: WorkClimate?
 
     private var members: [WorkProductivity.Member] { model.prod?.members ?? [] }
     private var maxActivity: Int { Swift.max(1, members.map { $0.activityTotal ?? 0 }.max() ?? 1) }
+    private var isAdmin: Bool {
+        (profile.me?.isStaff == true && profile.me?.isModerator != true) || profile.me?.isSuperuser == true
+    }
 
     var body: some View {
         ScrollView {
@@ -126,6 +156,7 @@ struct WorkProductivityView: View {
             } else {
                 LazyVStack(spacing: 16) {
                     totals
+                    if isAdmin, let c = climate { climateCard(c) }
                     VStack(alignment: .leading, spacing: 10) {
                         WorkSectionHeader(title: t("work.leaderboard", "Рейтинг активности"))
                         VStack(spacing: 10) {
@@ -140,7 +171,43 @@ struct WorkProductivityView: View {
         .zjScreen()
         .navigationTitle(t("work.analytics", "Аналитика"))
         .refreshable { await model.load() }
-        .task { await model.load() }
+        .task {
+            await model.load()
+            if isAdmin { climate = try? await WorkAPI.climate() }
+        }
+    }
+
+    private func climateCard(_ c: WorkClimate) -> some View {
+        let maxTrend = Swift.max(1.0, (c.trend ?? []).max() ?? 1)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(t("work.climate", "Климат команды"), systemImage: "heart.text.square.fill")
+                    .font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                Spacer()
+                Text("\(c.avg ?? 0, specifier: "%.1f")/5").font(.headline.weight(.black))
+                    .foregroundStyle(WorkPalette.violet).contentTransition(.numericText())
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(Array((c.trend ?? []).enumerated()), id: \.offset) { _, v in
+                    Capsule()
+                        .fill(LinearGradient(colors: [WorkPalette.violet, WorkPalette.coral, WorkPalette.gold],
+                                             startPoint: .bottom, endPoint: .top))
+                        .frame(height: Swift.max(4, 46 * v / maxTrend))
+                        .frame(maxWidth: .infinity)
+                        .opacity(v > 0 ? 1 : 0.2)
+                }
+            }
+            .frame(height: 46)
+            HStack {
+                Text(t("work.climateNote", "Данные анонимны")).font(.caption2).foregroundStyle(.tertiary)
+                Spacer()
+                if (c.lowCount ?? 0) > 0 {
+                    Text("\(c.lowCount ?? 0) " + t("work.climateLow", "с низкой энергией"))
+                        .font(.caption2).foregroundStyle(WorkPalette.coral)
+                }
+            }
+        }
+        .padding(16).glassCard(cornerRadius: 20)
     }
 
     private var totals: some View {
