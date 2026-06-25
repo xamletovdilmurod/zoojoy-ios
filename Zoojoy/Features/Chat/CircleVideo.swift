@@ -192,7 +192,10 @@ struct CircleVideoBubble: View {
     @State private var visibilityWork: DispatchWorkItem?
     @State private var inlineProgress: Double = 0
 
-    private let size: CGFloat = 220
+    /// Resting rounds are 220; the round playing WITH SOUND grows to ~82% of
+    /// the screen width (Telegram) — a real size change so the feed reflows
+    /// around it, not a scaleEffect that overlaps neighbours.
+    private var size: CGFloat { isSounding ? min(UIScreen.main.bounds.width * 0.82, 340) : 220 }
 
     private var ready: Bool { download.phase == .ready }
     private var playableURL: URL? { download.localURL ?? localURL }
@@ -231,12 +234,9 @@ struct CircleVideoBubble: View {
                     .animation(.linear(duration: 0.1), value: ringProgress)
             }
         }
-        .shadow(color: .black.opacity(isSounding ? 0.45 : 0),
-                radius: isSounding ? 18 : 0, y: isSounding ? 10 : 0)
-        // Enlarge + lift above neighbours while it's the round playing with sound.
-        .scaleEffect(isSounding ? 1.3 : 1)
-        .zIndex(isSounding ? 1 : 0)
-        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: isSounding)
+        // Grows in place to the large size when it's the sounding round; the
+        // feed reflows around it (Telegram). No scaleEffect/shadow/plate.
+        .animation(.spring(response: 0.42, dampingFraction: 0.85), value: isSounding)
         .padding(6)
         .contentShape(Circle())
         .onTapGesture { handleTap() }
