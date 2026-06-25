@@ -63,6 +63,7 @@ struct WorkChatListView: View {
         .navigationTitle(t("work.chat", "Рабочие чаты"))
         .navigationDestination(for: Conversation.self) { ch in
             ConversationView(conversationId: ch.id, seed: ch)
+                .toolbar(.hidden, for: .tabBar)
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
