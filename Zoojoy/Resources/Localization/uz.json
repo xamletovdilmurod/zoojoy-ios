@@ -2259,5 +2259,16 @@
 "work.addToDay": "Mening kunimga",
 "work.removeFromDay": "Kundan olib tashlash",
 "work.pin": "Mahkamlash",
-"work.unpin": "Mahkamlashni olish"
+"work.unpin": "Mahkamlashni olish",
+"work.updatesSince": "tashrifdan beri yangilanish",
+"work.markRead": "O‘qilgan deb belgilash",
+"work.pomodoro": "Pomodoro",
+"work.pomoStart": "25 daqiqalik fokus",
+"work.pomoWork": "Fokus",
+"work.pomoRest": "Tanaffus — dam oling",
+"work.workload": "Mening yukim",
+"work.loadCalm": "Sokin kun",
+"work.loadBusy": "Zich kun",
+"work.loadHeavy": "Katta yuk",
+"work.loadSuggest": "Bugungi rejani ko‘rish"
 }

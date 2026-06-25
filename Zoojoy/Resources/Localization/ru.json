@@ -2259,5 +2259,16 @@
 "work.addToDay": "В мой день",
 "work.removeFromDay": "Убрать из дня",
 "work.pin": "Закрепить",
-"work.unpin": "Открепить"
+"work.unpin": "Открепить",
+"work.updatesSince": "обновлений с прошлого визита",
+"work.markRead": "Отметить прочитанным",
+"work.pomodoro": "Помодоро",
+"work.pomoStart": "Сессия фокуса 25 мин",
+"work.pomoWork": "Фокус",
+"work.pomoRest": "Перерыв — отдохни",
+"work.workload": "Моя нагрузка",
+"work.loadCalm": "Спокойный день",
+"work.loadBusy": "Плотный день",
+"work.loadHeavy": "Большая нагрузка",
+"work.loadSuggest": "Посмотреть повестку на сегодня"
 }

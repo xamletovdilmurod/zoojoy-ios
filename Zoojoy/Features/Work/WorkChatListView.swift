@@ -56,7 +56,10 @@ struct WorkChatListView: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(model.channels) { ch in
-                        Button { openChannel = ch } label: { channelRow(ch) }
+                        Button {
+                            var tx = Transaction(); tx.disablesAnimations = true
+                            withTransaction(tx) { openChannel = ch }
+                        } label: { channelRow(ch) }
                             .buttonStyle(.plain)
                     }
                 }
@@ -74,15 +77,9 @@ struct WorkChatListView: View {
             WorkChannelComposerView { Task { await model.load() } }
         }
         .fullScreenCover(item: $openChannel) { ch in
-            NavigationStack {
-                ConversationView(conversationId: ch.id, seed: ch)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button { openChannel = nil } label: {
-                                Image(systemName: "chevron.backward").font(.body.weight(.semibold))
-                            }
-                        }
-                    }
+            WorkChatCover(conversation: ch) {
+                var tx = Transaction(); tx.disablesAnimations = true
+                withTransaction(tx) { openChannel = nil }
             }
         }
         .refreshable { await model.load() }
@@ -194,5 +191,39 @@ struct WorkChannelComposerView: View {
                 saving = false
             }
         }
+    }
+}
+
+/// Wraps the staff chat so it SLIDES in from the side (Telegram-style push) and
+/// floats over the tab bar. The cover's own bottom-slide is disabled at the call
+/// site; this drives the horizontal transition + a back chevron that slides out.
+private struct WorkChatCover: View {
+    let conversation: Conversation
+    var onClose: () -> Void
+    @State private var shown = false
+
+    var body: some View {
+        ZStack {
+            Color.zjBackground.ignoresSafeArea()
+            if shown {
+                NavigationStack {
+                    ConversationView(conversationId: conversation.id, seed: conversation)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button { close() } label: {
+                                    Image(systemName: "chevron.backward").font(.body.weight(.semibold))
+                                }
+                            }
+                        }
+                }
+                .transition(.move(edge: .trailing))
+            }
+        }
+        .onAppear { withAnimation(.easeOut(duration: 0.32)) { shown = true } }
+    }
+
+    private func close() {
+        withAnimation(.easeIn(duration: 0.26)) { shown = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.27) { onClose() }
     }
 }

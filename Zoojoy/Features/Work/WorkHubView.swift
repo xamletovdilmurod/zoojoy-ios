@@ -66,6 +66,9 @@ struct WorkHubView: View {
     @State private var showComposer = false
     @State private var celebrate = 0
     @AppStorage("work.recap.dismissedDay") private var recapDismissed = ""
+    @AppStorage("work.lastSeenActivityTs") private var lastSeen: Double = 0
+    @State private var sinceTs: Double = 0
+    @State private var digestExpanded = false
 
     private var counts: WorkDashboard.Counts? { model.dash?.counts }
     private var pinnedTasks: [WorkTask] {
@@ -85,8 +88,11 @@ struct WorkHubView: View {
             } else {
                 LazyVStack(spacing: 18) {
                     brandedHeader
+                    digestBanner
                     hero
                     dayRing
+                    workloadGauge
+                    PomodoroTile()
                     recapCard
                     myDayCard
                     pinnedStrip
@@ -123,6 +129,10 @@ struct WorkHubView: View {
         }
         .refreshable { await model.load() }
         .task {
+            if sinceTs == 0 {
+                sinceTs = lastSeen == 0 ? Date().timeIntervalSince1970 : lastSeen
+                lastSeen = Date().timeIntervalSince1970
+            }
             streak.recompute()
             await model.load()
             await model.loadToday(myId: profile.me?.id)
@@ -344,6 +354,89 @@ struct WorkHubView: View {
             }
         }
         .padding(.vertical, 3)
+    }
+
+    // MARK: Batch 4 — since-last-visit digest, workload gauge
+
+    private var unseenActivity: [WorkActivity] {
+        (model.dash?.recentActivity ?? []).filter { ($0.createdAt?.timeIntervalSince1970 ?? 0) > sinceTs }
+    }
+
+    /// #11 — what changed since you were last here.
+    @ViewBuilder private var digestBanner: some View {
+        let unseen = unseenActivity
+        if !unseen.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { digestExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles").foregroundStyle(WorkPalette.violet)
+                        Text("\(unseen.count) \(t("work.updatesSince", "обновлений с прошлого визита"))")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: digestExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                if digestExpanded {
+                    VStack(spacing: 0) { ForEach(unseen.prefix(8)) { WorkActivityRow(activity: $0) } }
+                    Button {
+                        withAnimation { sinceTs = Date().timeIntervalSince1970; digestExpanded = false }
+                    } label: {
+                        Text(t("work.markRead", "Отметить прочитанным"))
+                            .font(.caption.weight(.semibold)).foregroundStyle(WorkPalette.coral)
+                    }
+                }
+            }
+            .padding(14).glassCard(cornerRadius: 18)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(WorkPalette.violet.opacity(0.3), lineWidth: 1))
+        }
+    }
+
+    /// #14 — gentle workload read (calm / busy / heavy) + a soft agenda nudge.
+    private var workloadScore: Int { (counts?.myOpen ?? 0) + (counts?.myOverdue ?? 0) * 2 }
+    private var workloadZone: (String, Color, Double) {
+        let s = workloadScore
+        if s <= 4 { return (t("work.loadCalm", "Спокойный день"), WorkPalette.status(.done), 0.2) }
+        if s <= 9 { return (t("work.loadBusy", "Плотный день"), WorkPalette.gold, 0.6) }
+        return (t("work.loadHeavy", "Большая нагрузка"), WorkPalette.coral, 0.92)
+    }
+    @ViewBuilder private var workloadGauge: some View {
+        if (counts?.myOpen ?? 0) > 0 {
+            let z = workloadZone
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label(t("work.workload", "Моя нагрузка"), systemImage: "gauge.with.dots.needle.50percent")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Spacer()
+                    Text(z.0).font(.caption.weight(.bold)).foregroundStyle(z.1)
+                }
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        LinearGradient(colors: [WorkPalette.status(.done), WorkPalette.gold, WorkPalette.coral],
+                                       startPoint: .leading, endPoint: .trailing)
+                            .frame(height: 7).clipShape(Capsule()).opacity(0.35)
+                        Circle().fill(z.1).frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                            .offset(x: max(0, g.size.width * z.2 - 7))
+                            .animation(.spring(response: 0.5, dampingFraction: 0.8), value: workloadScore)
+                    }
+                }
+                .frame(height: 14)
+                if workloadScore > 4 {
+                    Button { nav.push("today") } label: {
+                        Label(t("work.loadSuggest", "Посмотреть повестку на сегодня"),
+                              systemImage: "calendar.day.timeline.left")
+                            .font(.caption.weight(.semibold)).foregroundStyle(WorkPalette.coral)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(14).glassCard(cornerRadius: 20)
+        }
     }
 
     private var createCTA: some View {
