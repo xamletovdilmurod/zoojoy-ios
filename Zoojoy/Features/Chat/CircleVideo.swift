@@ -1058,10 +1058,12 @@ private struct BackdropClearColor: UIViewRepresentable {
 /// no server concat, no upload race — which is the whole class of "only the
 /// pre-flip footage survives" / "circle disappears on re-enter" bug, gone.
 ///
-/// Layout (mirrors `components/chat/CircleRecorderUI.tsx`):
-///   round preview with a pulsing halo while recording + a timer pill
-///   inside the top of the circle, and a three-button bottom row:
-///   Cancel (✕) · Record/Send (●→↑) · Flip (⟳).
+/// Layout: a large round preview (~82% width) with a white progress ring that
+/// sweeps over 60s. Held + unlocked shows the slide-to-cancel rail and the
+/// slide-up lock chip. Locked (hands-free) shows the bottom bar — flip + torch
+/// on the left, a dark pill with a red dot · live M:SS,CC timer · Cancel in the
+/// center, and pause/resume above the blue SEND (↑) on the right. SEND ships the
+/// take immediately; there is no separate review step.
 struct CircleRecorderView: View {
     let conversationId: Int
     /// Shared record session driven by the composer's hold gesture (begin /
@@ -1079,10 +1081,11 @@ struct CircleRecorderView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = CircleCameraController()
     @State private var uploading = false
-    @State private var elapsed = 0
+    /// Recording elapsed seconds as a Double so the bottom pill can show the
+    /// centisecond timer (M:SS,CC) and the ring sweeps smoothly. Frozen while
+    /// paused.
+    @State private var recTime: Double = 0
     @State private var timer: Timer?
-    @State private var recordedURL: URL?
-    @State private var halo = false
     /// Zoom factor displayed in the indicator pill, kept in sync with the
     /// controller's live `videoZoomFactor` as the pinch changes it.
     @State private var zoomDisplay: CGFloat = 1.0
@@ -1109,18 +1112,17 @@ struct CircleRecorderView: View {
     /// One-shot guard: capture begins exactly once, the moment the camera is
     /// live and the session is active (held or locked).
     @State private var recordingStarted = false
-    /// Looping muted playback of the just-recorded clip in the review state
-    /// (locked → STOP), so you see the recording, not the live camera.
-    @State private var previewPlayer: AVPlayer?
-    @State private var previewObserver: NSObjectProtocol?
 
     private static let sendBlue = Color(red: 0x22 / 255, green: 0x9E / 255, blue: 0xD9 / 255)
+    /// Round preview diameter — ~82% of the screen width (capped), matching
+    /// Telegram's locked-recording circle.
+    private var circleD: CGFloat { min(UIScreen.main.bounds.width * 0.82, 340) }
 
-    private var hasClip: Bool { recordedURL != nil }
-    /// Telegram phases: held (recording, unlocked) shows hints; locked shows a
-    /// STOP button; a captured clip (hasClip) shows the review (send / delete).
+    /// Telegram phases: held (recording, unlocked) shows the slide-to-cancel /
+    /// slide-up-to-lock hints; locked shows the hands-free bar (flip · torch ·
+    /// timer+Cancel · pause · send).
     private var isLocked: Bool { bus.phase == .locked }
-    private var isHeldRecording: Bool { bus.phase == .recording && !hasClip }
+    private var isHeldRecording: Bool { bus.phase == .recording }
 
     var body: some View {
         ZStack {
@@ -1139,14 +1141,8 @@ struct CircleRecorderView: View {
             VStack(spacing: 0) {
                 Spacer()
                 cameraCircle
-                if camera.isRecording {
-                    Text(VoiceMessageView.fmt(elapsed))
-                        .font(.title3.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.top, 16)
-                }
                 Spacer()
-                controls.padding(.bottom, 30)
+                controls.padding(.bottom, 24)
                 if uploading { ProgressView().tint(.white).padding(.bottom, 8) }
             }
             // Springs up from fully below the screen (Telegram's animateIn);
@@ -1193,8 +1189,7 @@ struct CircleRecorderView: View {
         // The composer's hold drives the finish (release-to-send / slide-to-cancel).
         .onChange(of: bus.finish) { _, f in handleFinish(f) }
         .onDisappear {
-            camera.teardown(); timer?.invalidate(); previewPlayer?.pause()
-            if let previewObserver { NotificationCenter.default.removeObserver(previewObserver) }
+            camera.teardown(); timer?.invalidate()
         }
         .presentationBackground(.clear)
     }
@@ -1221,40 +1216,21 @@ struct CircleRecorderView: View {
 
     private var cameraCircle: some View {
         ZStack {
-            // Soft pulsing halo while recording — a translucent red ring that
-            // breathes outward behind the preview (Telegram's recording glow).
-            // Sits OUTSIDE the clipped preview so it reads as a halo, not a
-            // border.
-            if camera.isRecording {
-                Circle()
-                    .stroke(Color.red.opacity(0.45), lineWidth: 10)
-                    .frame(width: 300, height: 300)
-                    .scaleEffect(halo ? 1.08 : 1.0)
-                    .opacity(halo ? 0.25 : 0.7)
-                    .blur(radius: 3)
-            }
-
-            // Dark placeholder under everything — Telegram shows a dark/blur
-            // circle until the live preview's first frame; it also covers the
-            // brief deferred-configuration gap so nothing flashes.
+            // Dark placeholder under everything — a dark circle until the live
+            // preview's first frame; it also covers the brief deferred-
+            // configuration gap so nothing flashes.
             Circle()
                 .fill(Color(white: 0.08))
-                .frame(width: 300, height: 300)
+                .frame(width: circleD, height: circleD)
                 .overlay {
                     if !camera.available && configuring {
                         ProgressView().tint(.white.opacity(0.6))
                     }
                 }
 
-            if hasClip, let previewPlayer {
-                // Review state: loop the just-recorded clip (not the live camera).
-                CirclePlayerLayerView(player: previewPlayer)
-                    .frame(width: 300, height: 300)
-                    .clipShape(Circle())
-                    .transition(.opacity)
-            } else if camera.available {
+            if camera.available {
                 CircleCameraPreview(controller: camera)
-                    .frame(width: 300, height: 300)
+                    .frame(width: circleD, height: circleD)
                     .clipShape(Circle())
                     .transition(.opacity)
             } else if !configuring {
@@ -1262,23 +1238,7 @@ struct CircleRecorderView: View {
                     Image(systemName: "video.slash").font(.system(size: 44)).foregroundStyle(.white)
                     Text(t("circle.cameraUnavailable", "Камера недоступна")).foregroundStyle(.white)
                 }
-                .frame(width: 300, height: 300)
-            }
-
-            if camera.isRecording {
-                VStack {
-                    HStack(spacing: 6) {
-                        Circle().fill(.red).frame(width: 7, height: 7)
-                        Text(VoiceMessageView.fmt(elapsed))
-                            .font(.caption.monospacedDigit().weight(.bold))
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(.black.opacity(0.55), in: Capsule())
-                    .padding(.top, 16)
-                    Spacer()
-                }
-                .frame(width: 300, height: 300)
+                .frame(width: circleD, height: circleD)
             }
 
             // Zoom indicator pill near the top of the preview — appears while
@@ -1290,12 +1250,12 @@ struct CircleRecorderView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(.black.opacity(0.6), in: Capsule())
-                        .padding(.top, camera.isRecording ? 46 : 16)
+                        .padding(.top, 18)
                         .opacity(zoomDisplay > 1.01 ? 1 : 0)
                         .animation(.easeOut(duration: 0.18), value: zoomDisplay > 1.01)
                     Spacer()
                 }
-                .frame(width: 300, height: 300)
+                .frame(width: circleD, height: circleD)
                 .allowsHitTesting(false)
             }
         }
@@ -1307,29 +1267,25 @@ struct CircleRecorderView: View {
         .contentShape(Circle())
         .gesture(zoomGesture)
         .onChange(of: camera.zoom) { _, z in zoomDisplay = z }
-        // Border / progress ring. Idle: thin white border. Recording: a faint
-        // white TRACK plus a filling accent arc that sweeps 0→full over 60s
-        // (Telegram's round-video progress ring; the red glow comes from the halo).
+        // Telegram's round-video recording ring: a faint full white TRACK plus a
+        // brighter white arc that sweeps 0→full over 60s (clockwise from 12
+        // o'clock). Idle shows just a thin white rim.
         .overlay(
-            Circle().stroke(camera.isRecording ? Color.white.opacity(0.22) : Color.white.opacity(0.55),
-                            lineWidth: camera.isRecording ? 4 : 2)
-                .frame(width: 300, height: 300)
+            Circle().stroke(camera.isRecording ? Color.white.opacity(0.25) : Color.white.opacity(0.55),
+                            lineWidth: camera.isRecording ? 3 : 2)
+                .frame(width: circleD, height: circleD)
         )
         .overlay(
             Circle()
-                .trim(from: 0, to: min(1, CGFloat(elapsed) / 60))
-                .stroke(Self.sendBlue, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .trim(from: 0, to: min(1, CGFloat(recTime) / 60))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .frame(width: 300, height: 300)
+                .frame(width: circleD, height: circleD)
                 .opacity(camera.isRecording ? 1 : 0)
-                .animation(.linear(duration: 0.4), value: elapsed)
+                .animation(.linear(duration: 0.05), value: recTime)
         )
-        .scaleEffect(camera.isRecording && halo ? 1.02 : 1)
-        .animation(camera.isRecording ? .easeInOut(duration: 0.95).repeatForever(autoreverses: true) : .spring(response: 0.4, dampingFraction: 0.82),
-                   value: halo)
-        .onChange(of: camera.isRecording) { _, rec in halo = rec }
         // Live preview fades in over the dark placeholder once the session is
-        // running (Telegram fades its blur out as the first frame arrives).
+        // running (the dark circle dissolves as the first frame arrives).
         .animation(.easeOut(duration: 0.35), value: camera.available)
     }
 
@@ -1364,61 +1320,73 @@ struct CircleRecorderView: View {
 
     // MARK: Controls
 
-    /// Bottom row is phase-conditional (Telegram): held+unlocked shows NO row
-    /// (the finger is on the composer button; the hint rail/lock chip drive it);
-    /// locked shows STOP; a captured clip shows the review (delete / send).
+    /// Bottom controls are phase-conditional (Telegram): held+unlocked shows NO
+    /// row (the finger is on the composer button; the hint rail/lock chip drive
+    /// it); locked shows the hands-free bar.
     @ViewBuilder private var controls: some View {
-        if hasClip {
-            reviewControls
-        } else if isLocked {
+        if isLocked {
             lockedControls
         }
         // held-recording / configuring: nothing here (hints overlay only).
     }
 
-    /// Locked (hands-free) recording: trash · STOP · torch · flip, with a
-    /// "Зафиксировано" caption above.
+    /// Locked (hands-free) recording — Telegram's exact layout:
+    ///   • bottom-left: flip + torch (small chips)
+    ///   • bottom-center: a dark pill with a red dot · live timer · Cancel
+    ///   • bottom-right: pause/resume above the blue SEND (↑)
+    /// SEND ships the take immediately (no separate review step); Cancel
+    /// discards; pause freezes the writer (and the timer/ring) until resumed.
     private var lockedControls: some View {
-        VStack(spacing: 12) {
-            Text(t("composer.locked", "Зафиксировано"))
-                .font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
-            HStack(spacing: 26) {
-                controlButton(systemName: "trash", bg: Color(white: 0.16)) { discardAndClose() }
-                Button { stopToPreview() } label: {
+        VStack(spacing: 14) {
+            HStack(spacing: 14) {
+                roundChip(systemName: "arrow.triangle.2.circlepath") { flipAction() }
+                    .disabled(!camera.available)
+                torchChip
+                Spacer()
+                Button { togglePause() } label: {
+                    Image(systemName: camera.isPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 46, height: 46)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .environment(\.colorScheme, .dark)
+                        .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 7)
+            }
+            .padding(.horizontal, 18)
+
+            HStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    Circle().fill(.red).frame(width: 9, height: 9)
+                    Text(fmtCenti(recTime))
+                        .font(.callout.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.white)
+                    Spacer(minLength: 8)
+                    Button { discardAndClose() } label: {
+                        Text(t("common.cancel", "Отмена"))
+                            .font(.callout)
+                            .foregroundStyle(Self.sendBlue)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(.ultraThinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
+                .overlay(Capsule().stroke(.white.opacity(0.08), lineWidth: 0.5))
+
+                Button { stopAndSend() } label: {
                     ZStack {
-                        Circle().fill(Color.white).frame(width: 76, height: 76)
-                            .shadow(color: .red.opacity(0.5), radius: 14, y: 6)
-                        RoundedRectangle(cornerRadius: 6).fill(.red).frame(width: 28, height: 28)
+                        Circle().fill(Self.sendBlue).frame(width: 60, height: 60)
+                            .shadow(color: Self.sendBlue.opacity(0.45), radius: 12, y: 5)
+                        Image(systemName: "arrow.up").font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
                     }
                 }
                 .buttonStyle(.plain)
-                HStack(spacing: 14) {
-                    torchButton
-                    controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) { flipAction() }
-                        .disabled(!camera.available)
-                }
+                .disabled(uploading)
             }
-        }
-    }
-
-    /// Review a captured clip: delete (discard) · blue SEND · torch · flip(off).
-    private var reviewControls: some View {
-        HStack(spacing: 26) {
-            controlButton(systemName: "trash", bg: Color(white: 0.16)) { discardAndClose() }
-            Button { send() } label: {
-                ZStack {
-                    Circle().fill(Self.sendBlue).frame(width: 76, height: 76)
-                        .shadow(color: Self.sendBlue.opacity(0.5), radius: 14, y: 6)
-                    Image(systemName: "arrow.up").font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(uploading)
-            HStack(spacing: 14) {
-                torchButton
-                controlButton(systemName: "arrow.triangle.2.circlepath", bg: Color(white: 0.16)) { flipAction() }
-                    .disabled(true).opacity(0.4)
-            }
+            .padding(.horizontal, 16)
         }
     }
 
@@ -1459,20 +1427,25 @@ struct CircleRecorderView: View {
         .allowsHitTesting(false)
     }
 
-    /// Torch toggle. Back lens lights the real LED; front lens flips on the
-    /// near-white screen-flash overlay. Tinted gold when armed.
-    private var torchButton: some View {
+    /// Torch toggle as a small dark chip (Telegram's bottom-left flash button).
+    /// Back lens lights the real LED; front lens flips on the near-white
+    /// screen-flash overlay. Tinted gold when armed.
+    private var torchChip: some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             camera.toggleTorch()
         } label: {
             Image(systemName: camera.torchOn ? "bolt.fill" : "bolt.slash.fill")
-                .font(.title3)
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(camera.torchOn ? Color(red: 1, green: 0.84, blue: 0) : .white)
-                .frame(width: 56, height: 56)
-                .background(camera.torchOn ? Color(red: 1, green: 0.84, blue: 0).opacity(0.18)
-                                           : Color(white: 0.16),
-                            in: Circle())
+                .frame(width: 46, height: 46)
+                .background {
+                    if camera.torchOn {
+                        Circle().fill(Color(red: 1, green: 0.84, blue: 0).opacity(0.18))
+                    } else {
+                        Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                    }
+                }
                 .overlay(Circle().stroke(camera.torchOn ? Color(red: 1, green: 0.84, blue: 0).opacity(0.55)
                                                          : .white.opacity(0.12),
                                          lineWidth: 0.5))
@@ -1481,13 +1454,15 @@ struct CircleRecorderView: View {
         .disabled(!camera.available)
     }
 
-    private func controlButton(systemName: String, bg: Color, action: @escaping () -> Void) -> some View {
+    /// Small dark circular chip used for flip (and the like) in the locked bar.
+    private func roundChip(systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.title2)
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .background(bg, in: Circle())
+                .frame(width: 46, height: 46)
+                .background(.ultraThinMaterial, in: Circle())
+                .environment(\.colorScheme, .dark)
                 .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
@@ -1495,24 +1470,35 @@ struct CircleRecorderView: View {
 
     // MARK: Actions
 
+    /// M:SS,CC timer (minutes:seconds,centiseconds) — Telegram's recording
+    /// readout (e.g. "0:07,30").
+    private func fmtCenti(_ t: Double) -> String {
+        let total = max(0, t)
+        let m = Int(total) / 60
+        let s = Int(total) % 60
+        let cc = Int((total - floor(total)) * 100)
+        return String(format: "%d:%02d,%02d", m, s, cc)
+    }
+
     /// Begin capture exactly once, the moment the camera is live AND the session
-    /// is active (held or locked) — the recorder opens already recording.
+    /// is active (held or locked) — the recorder opens already recording. A
+    /// 0.03s tick advances the centisecond timer + the progress ring; it stops
+    /// counting while paused and caps the take at 60s.
     private func maybeStartRecording() {
-        guard !recordingStarted, camera.available, bus.phase != .idle, recordedURL == nil else { return }
+        guard !recordingStarted, camera.available, bus.phase != .idle else { return }
         recordingStarted = true
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        elapsed = 0
+        recTime = 0
         camera.startRecording()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            elapsed += 1
-            if elapsed >= 60 {                       // 60s cap (Telegram)
-                if bus.phase == .locked { stopToPreview() } else { stopAndSend() }
-            }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { _ in
+            guard !camera.isPaused else { return }
+            recTime = min(60, recTime + 0.03)
+            if recTime >= 60 { stopAndSend() }       // 60s cap (Telegram)
         }
     }
 
     /// The composer released the hold: send (unlocked) or discard (slid left).
-    /// A locked release does nothing here — the STOP button drives that path.
+    /// A locked release does nothing here — the locked bar's SEND drives that.
     private func handleFinish(_ finish: CircleRecordBus.Finish?) {
         guard let finish else { return }
         bus.finish = nil
@@ -1533,29 +1519,25 @@ struct CircleRecorderView: View {
         zoomPinching = false
     }
 
-    /// Locked STOP: stop the writer, show the recorded clip looping for review.
-    private func stopToPreview() {
-        timer?.invalidate(); timer = nil
-        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-        camera.stopRecording { url in
-            if let url {
-                recordedURL = url
-                startPreviewLoop(url)
-            } else {
-                discardAndClose()        // no frames captured
-            }
-        }
+    /// Pause / resume the locked recording (Telegram's pause button). The writer
+    /// stops taking frames while paused and stitches the timeline back together
+    /// on resume, so the take has no gap. The timer + ring freeze with it.
+    private func togglePause() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if camera.isPaused { camera.resumeRecording() } else { camera.pauseRecording() }
     }
 
-    /// Release-to-send (unlocked): stop the writer and send immediately, no
-    /// review step — Telegram's most common path.
+    /// Stop the writer and send the take immediately — both the unlocked
+    /// release-to-send path and the locked SEND button land here (Telegram has
+    /// no separate review step).
     private func stopAndSend() {
         guard recordingStarted else { discardAndClose(); return }   // released before capture began
         timer?.invalidate(); timer = nil
+        let secs = Int(recTime.rounded())
         camera.stopRecording { url in
             if let url {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                onRecorded(url, elapsed)
+                onRecorded(url, secs)
                 closeRecorder()
             } else {
                 discardAndClose()
@@ -1566,33 +1548,13 @@ struct CircleRecorderView: View {
     private func discardAndClose() {
         timer?.invalidate(); timer = nil
         if camera.isRecording { camera.stopRecording { _ in } }
-        recordedURL = nil
         closeRecorder()
     }
 
-    /// Send the reviewed (locked → stopped) clip.
-    private func send() {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        onRecorded(recordedURL, elapsed)
-        closeRecorder()
-    }
-
-    /// Fade out (Telegram animateOut) then tear down the shared session — the
-    /// cover is bound to `bus.isActive`, so resetting it dismisses the cover.
+    /// Fade out (animateOut) then tear down the shared session — the cover is
+    /// bound to `bus.isActive`, so resetting it dismisses the cover.
     private func closeRecorder() {
-        previewPlayer?.pause()
         animateOut { bus.reset() }
-    }
-
-    private func startPreviewLoop(_ url: URL) {
-        let p = AVPlayer(url: url)
-        p.isMuted = true
-        p.actionAtItemEnd = .none
-        previewObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main
-        ) { _ in p.seek(to: .zero); p.play() }
-        previewPlayer = p
-        p.play()
     }
 }
 
@@ -1620,6 +1582,9 @@ struct CircleRecorderView: View {
 final class CircleCameraController: NSObject, ObservableObject {
     @Published var available = false
     @Published var isRecording = false
+    /// True while a locked recording is paused (writer stops taking frames; the
+    /// take's timeline is stitched back together on resume).
+    @Published private(set) var isPaused = false
     @Published private(set) var position: AVCaptureDevice.Position = .front
     /// Torch UI state. For the BACK lens this drives the real LED via
     /// `AVCaptureDevice.torchMode`; for the FRONT lens (no LED) the view
@@ -1658,8 +1623,38 @@ final class CircleCameraController: NSObject, ObservableObject {
     nonisolated(unsafe) private var recording = false
     nonisolated(unsafe) private var outputURL: URL?
 
+    // Pause/resume bookkeeping — touched ONLY on `sampleQueue`. While `paused`
+    // is set, captured buffers are dropped; on resume the gap is folded into
+    // `timeOffset`, which is subtracted from every buffer's timestamps so the
+    // written timeline is continuous (no paused dead-air). `lastSourcePTS` is
+    // the source-clock end time of the last appended buffer; `resuming` flags
+    // the first buffer after a resume so the offset is recomputed once.
+    nonisolated(unsafe) private var paused = false
+    nonisolated(unsafe) private var resuming = false
+    nonisolated(unsafe) private var timeOffset = CMTime.zero
+    nonisolated(unsafe) private var lastSourcePTS = CMTime.invalid
+
     /// The front camera has no LED — its "torch" is a bright screen overlay.
     var torchIsScreenFlash: Bool { position == .front }
+
+    /// Pause the in-flight recording (locked mode). Frames stop being written;
+    /// the capture session keeps running so the live preview continues.
+    func pauseRecording() {
+        guard isRecording, !isPaused else { return }
+        isPaused = true
+        sampleQueue.async { [weak self] in self?.paused = true }
+    }
+
+    /// Resume after a pause. The next captured buffer recomputes `timeOffset` so
+    /// the written timeline picks up right where it left off.
+    func resumeRecording() {
+        guard isRecording, isPaused else { return }
+        isPaused = false
+        sampleQueue.async { [weak self] in
+            self?.paused = false
+            self?.resuming = true
+        }
+    }
 
     func configure() async {
         let videoOK = await AVCaptureDevice.requestAccess(for: .video)
@@ -1814,6 +1809,7 @@ final class CircleCameraController: NSObject, ObservableObject {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString + ".mp4")
         isRecording = true
+        isPaused = false
         sampleQueue.async { [weak self] in
             guard let self else { return }
             self.outputURL = url
@@ -1822,6 +1818,10 @@ final class CircleCameraController: NSObject, ObservableObject {
             self.writerAudioInput = nil
             self.sessionStarted = false
             self.recording = true
+            self.paused = false
+            self.resuming = false
+            self.timeOffset = .zero
+            self.lastSourcePTS = .invalid
         }
     }
 
@@ -1863,6 +1863,10 @@ final class CircleCameraController: NSObject, ObservableObject {
         sessionStarted = false
         recording = false
         outputURL = nil
+        paused = false
+        resuming = false
+        timeOffset = .zero
+        lastSourcePTS = .invalid
     }
 
     func teardown() {
@@ -1933,27 +1937,71 @@ extension CircleCameraController: AVCaptureVideoDataOutputSampleBufferDelegate,
     nonisolated func captureOutput(_ output: AVCaptureOutput,
                                    didOutput sampleBuffer: CMSampleBuffer,
                                    from connection: AVCaptureConnection) {
-        guard recording, CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        guard recording, !paused, CMSampleBufferDataIsReady(sampleBuffer) else { return }
         let isVideo = (output === videoOutput)
 
+        // First buffer after a resume: fold the paused gap into `timeOffset` so
+        // the written timeline continues seamlessly from the last frame.
+        let srcPTS = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        if resuming {
+            if lastSourcePTS.isValid {
+                timeOffset = CMTimeAdd(timeOffset, CMTimeSubtract(srcPTS, lastSourcePTS))
+            }
+            resuming = false
+        }
+        // Shift this buffer's timestamps back by the accumulated paused time.
+        let buffer = (timeOffset == .zero) ? sampleBuffer
+                                           : Self.adjustTiming(sampleBuffer, by: timeOffset)
+
         if isVideo {
-            guard ensureWriter(forVideo: sampleBuffer) else { return }
-            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            guard ensureWriter(forVideo: buffer) else { return }
             if !sessionStarted {
-                writer?.startSession(atSourceTime: pts)
+                writer?.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(buffer))
                 sessionStarted = true
             }
             if let input = writerVideoInput, input.isReadyForMoreMediaData {
-                input.append(sampleBuffer)
+                input.append(buffer)
             }
         } else {
             // Audio: only append once the writer exists AND its clock has been
             // started by a video frame.
             guard sessionStarted, writer?.status == .writing else { return }
             if let input = writerAudioInput, input.isReadyForMoreMediaData {
-                input.append(sampleBuffer)
+                input.append(buffer)
             }
         }
+
+        // Track the SOURCE-clock end of the last buffer we took, so a later
+        // resume can measure the paused gap against real time.
+        let dur = CMSampleBufferGetDuration(sampleBuffer)
+        lastSourcePTS = (dur.isValid && dur.isNumeric) ? CMTimeAdd(srcPTS, dur) : srcPTS
+    }
+
+    /// Return a copy of `sample` with every timestamp shifted earlier by
+    /// `offset` (used to remove paused dead-air from the written timeline).
+    nonisolated private static func adjustTiming(_ sample: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer {
+        var count: CMItemCount = 0
+        CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
+        guard count > 0 else { return sample }
+        var info = [CMSampleTimingInfo](
+            repeating: CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: .invalid, decodeTimeStamp: .invalid),
+            count: Int(count))
+        CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: count, arrayToFill: &info, entriesNeededOut: &count)
+        for i in 0..<Int(count) {
+            if info[i].presentationTimeStamp.isValid {
+                info[i].presentationTimeStamp = CMTimeSubtract(info[i].presentationTimeStamp, offset)
+            }
+            if info[i].decodeTimeStamp.isValid {
+                info[i].decodeTimeStamp = CMTimeSubtract(info[i].decodeTimeStamp, offset)
+            }
+        }
+        var out: CMSampleBuffer?
+        CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault,
+                                              sampleBuffer: sample,
+                                              sampleTimingEntryCount: count,
+                                              sampleTimingArray: &info,
+                                              sampleBufferOut: &out)
+        return out ?? sample
     }
 }
 
