@@ -2282,7 +2282,7 @@
 "work.moodThanks": "Спасибо — увидимся завтра",
 "work.moodRhythm": "Твой ритм за неделю",
 "work.quietHours": "Тихие часы",
-"work.quietActive": "Тихий режим до",
+"work.quietActive": "Тихий режим до {t}",
 "work.quietFrom": "С",
 "work.quietTo": "До",
 "work.quietNote": "В это время приложение не беспокоит напоминаниями",

@@ -375,7 +375,8 @@ struct WorkHubView: View {
         if QuietHours.isActive {
             HStack(spacing: 10) {
                 Image(systemName: "moon.fill").foregroundStyle(WorkPalette.violet)
-                Text(t("work.quietActive", "Тихий режим до") + " " + QuietHours.endLabel)
+                Text(t("work.quietActive", "Тихий режим до {t}")
+                        .replacingOccurrences(of: "{t}", with: QuietHours.endLabel))
                     .font(.caption.weight(.semibold)).foregroundStyle(.primary)
                 Spacer()
             }
