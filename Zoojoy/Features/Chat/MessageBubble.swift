@@ -84,15 +84,29 @@ struct MessageBubble: View {
 
     // MARK: - Bubble
 
-    private var bubble: some View {
+    @ViewBuilder
+    private var bubbleInner: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let fwd = message.forwardedFrom, !fwd.name.isEmpty { forwardedHeader(fwd) }
             if let reply = replyPreview { replyQuote(reply) }
             content
         }
-        .padding(bubblePadding)
-        .background(bubbleBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var bubble: some View {
+        Group {
+            if message.kind == .circle {
+                // A round video has NO bubble — it sits bare on the chat
+                // background (Telegram). No colored plate, and no rounded-rect
+                // clip (which would crop the round's enlarge + shadow on play).
+                bubbleInner.padding(bubblePadding)
+            } else {
+                bubbleInner
+                    .padding(bubblePadding)
+                    .background(bubbleBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
         .contextMenu { menu }
         .offset(x: swipeOffset)
         .overlay(alignment: .trailing) { swipeReplyArrow }
@@ -151,7 +165,8 @@ struct MessageBubble: View {
     private var bubblePadding: EdgeInsets {
         if showsBareJumbo { return EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2) }
         switch message.kind {
-        case .image, .video, .circle, .location: return EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        case .circle: return EdgeInsets()   // bare round, no plate gap
+        case .image, .video, .location: return EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
         default: return EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         }
     }
