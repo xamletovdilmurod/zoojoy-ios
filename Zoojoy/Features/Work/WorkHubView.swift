@@ -41,9 +41,15 @@ final class WorkHubViewModel: ObservableObject {
 struct WorkHubView: View {
     @StateObject private var model = WorkHubViewModel()
     @StateObject private var nav = WorkNavLock()
+    @ObservedObject private var streak = WorkStreakStore.shared
+    @ObservedObject private var pins = WorkPinStore.shared
     @State private var showComposer = false
 
     private var counts: WorkDashboard.Counts? { model.dash?.counts }
+    private var pinnedTasks: [WorkTask] {
+        let mine = model.dash?.myTasks ?? []
+        return pins.ids.compactMap { id in mine.first { $0.id == id } }
+    }
 
     var body: some View {
       NavigationStack(path: $nav.path) {
@@ -58,6 +64,7 @@ struct WorkHubView: View {
                 LazyVStack(spacing: 18) {
                     brandedHeader
                     hero
+                    pinnedStrip
                     createCTA
                     myTasks
                     recent
@@ -83,6 +90,7 @@ struct WorkHubView: View {
         }
         .refreshable { await model.load() }
         .task {
+            streak.recompute()
             await model.load()
             model.startPolling()
         }
@@ -115,7 +123,57 @@ struct WorkHubView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            if streak.streak > 0 { streakPill }
         }
+    }
+
+    private var streakPill: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "flame.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(LinearGradient(colors: [WorkPalette.coral, WorkPalette.gold],
+                                                startPoint: .top, endPoint: .bottom))
+            Text("\(streak.streak) \(t("work.streakSuffix", "дн"))")
+                .font(.caption.weight(.heavy)).foregroundStyle(.primary)
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .glassRow(cornerRadius: 11)
+        .scaleEffect(streak.bumped ? 1.12 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.5), value: streak.bumped)
+    }
+
+    @ViewBuilder private var pinnedStrip: some View {
+        if !pinnedTasks.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                WorkSectionHeader(title: t("work.pinned", "Закреплённое"))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(pinnedTasks) { task in
+                            Button { nav.push(task) } label: { pinnedTile(task) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func pinnedTile(_ task: WorkTask) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(WorkPalette.status(task.statusKind)).frame(width: 7, height: 7)
+                Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(WorkPalette.coral)
+                Spacer()
+            }
+            Text(task.title).font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                .lineLimit(2).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Capsule().fill(WorkPalette.priority(task.priorityKind)).frame(width: 26, height: 3)
+        }
+        .padding(12)
+        .frame(width: 150, height: 92, alignment: .topLeading)
+        .glassCard(cornerRadius: 16)
     }
 
     private var createCTA: some View {

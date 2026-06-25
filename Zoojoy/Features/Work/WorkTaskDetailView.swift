@@ -88,11 +88,13 @@ struct WorkTaskDetailView: View {
     @EnvironmentObject private var profile: ProfileStore
     @Environment(\.dismiss) private var dismiss
 
+    @ObservedObject private var pins = WorkPinStore.shared
     @State private var draft = ""
     @State private var showAssign = false
     @State private var showDeleteConfirm = false
     @State private var discussion: Conversation?
     @State private var openingDiscussion = false
+    @State private var celebrate = 0
 
     init(seed: WorkTask? = nil) {
         _vm = StateObject(wrappedValue: WorkTaskDetailViewModel(seed: seed))
@@ -136,13 +138,24 @@ struct WorkTaskDetailView: View {
         .navigationTitle(t("work.taskTitle", "Задача"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let task = vm.task, isAdmin || task.createdBy?.id == myId {
+            if let task = vm.task {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button(role: .destructive) { showDeleteConfirm = true } label: {
-                            Label(t("common.delete", "Удалить"), systemImage: "trash")
-                        }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pins.toggle(task.id) }
+                    } label: {
+                        Image(systemName: pins.isPinned(task.id) ? "pin.fill" : "pin")
+                            .foregroundStyle(pins.isPinned(task.id) ? WorkPalette.coral : .secondary)
+                    }
+                }
+                if isAdmin || task.createdBy?.id == myId {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button(role: .destructive) { showDeleteConfirm = true } label: {
+                                Label(t("common.delete", "Удалить"), systemImage: "trash")
+                            }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                    }
                 }
             }
         }
@@ -302,7 +315,16 @@ struct WorkTaskDetailView: View {
                 HStack(spacing: 8) {
                     ForEach(WorkStatus.allCases) { s in
                         let active = task.statusKind == s
-                        Button { Task { await vm.setStatus(s) } } label: {
+                        Button {
+                            let wasDone = vm.task?.statusKind == .done
+                            Task {
+                                await vm.setStatus(s)
+                                if !wasDone, vm.task?.statusKind == .done {
+                                    celebrate += 1
+                                    WorkStreakStore.shared.registerCompletion()
+                                }
+                            }
+                        } label: {
                             Text(s.title)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(active ? .white : WorkPalette.status(s))
@@ -317,6 +339,7 @@ struct WorkTaskDetailView: View {
             }
         }
         .padding(14).glassCard(cornerRadius: 16)
+        .overlay { CelebrationBurst(trigger: celebrate, caption: t("work.doneCheer", "Готово!")) }
     }
 
     private func descriptionCard(_ text: String) -> some View {

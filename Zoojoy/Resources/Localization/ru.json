@@ -2234,5 +2234,8 @@
 "work.status.todo": "К выполнению",
 "work.statusLabel": "Статус",
 "work.taskTitle": "Задача",
-"work.titlePlaceholder": "Что нужно сделать?"
+"work.titlePlaceholder": "Что нужно сделать?",
+"work.doneCheer": "Готово!",
+"work.streakSuffix": "дн",
+"work.pinned": "Закреплённое"
 }

@@ -2234,5 +2234,8 @@
 "work.status.todo": "Bajarish kerak",
 "work.statusLabel": "Holat",
 "work.taskTitle": "Vazifa",
-"work.titlePlaceholder": "Nima qilish kerak?"
+"work.titlePlaceholder": "Nima qilish kerak?",
+"work.doneCheer": "Tayyor!",
+"work.streakSuffix": "kun",
+"work.pinned": "Mahkamlangan"
 }
