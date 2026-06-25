@@ -28,11 +28,15 @@ final class WorkChatViewModel: ObservableObject {
 /// (opens the normal ConversationView) but lives only here.
 struct WorkChatListView: View {
     @StateObject private var model = WorkChatViewModel()
-    @StateObject private var nav = WorkNavLock()
     @State private var showComposer = false
+    /// The chat opens as a full-screen page that FLOATS OVER the tab bar (the
+    /// menu isn't shown inside a chat because the page covers it — it's never
+    /// "hidden"). fullScreenCover is the only thing that reliably covers a
+    /// SwiftUI TabView bar (.toolbar(.hidden,for:.tabBar) is a no-op here).
+    @State private var openChannel: Conversation?
 
     var body: some View {
-      NavigationStack(path: $nav.path) {
+      NavigationStack {
         ScrollView {
             if model.loading && model.channels.isEmpty {
                 SkeletonList().padding(.horizontal, 16).padding(.top, 12)
@@ -52,7 +56,7 @@ struct WorkChatListView: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(model.channels) { ch in
-                        Button { nav.push(ch) } label: { channelRow(ch) }
+                        Button { openChannel = ch } label: { channelRow(ch) }
                             .buttonStyle(.plain)
                     }
                 }
@@ -61,10 +65,6 @@ struct WorkChatListView: View {
         }
         .zjScreen()
         .navigationTitle(t("work.chat", "Рабочие чаты"))
-        .navigationDestination(for: Conversation.self) { ch in
-            ConversationView(conversationId: ch.id, seed: ch)
-                .toolbar(.hidden, for: .tabBar)
-        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showComposer = true } label: { Image(systemName: "square.and.pencil") }
@@ -72,6 +72,18 @@ struct WorkChatListView: View {
         }
         .sheet(isPresented: $showComposer) {
             WorkChannelComposerView { Task { await model.load() } }
+        }
+        .fullScreenCover(item: $openChannel) { ch in
+            NavigationStack {
+                ConversationView(conversationId: ch.id, seed: ch)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { openChannel = nil } label: {
+                                Image(systemName: "chevron.backward").font(.body.weight(.semibold))
+                            }
+                        }
+                    }
+            }
         }
         .refreshable { await model.load() }
         .task { await model.load() }
