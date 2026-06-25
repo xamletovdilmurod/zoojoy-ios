@@ -214,7 +214,8 @@ struct CircleVideoBubble: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+        // No border ring or resting plate — Telegram's round is a clean circular
+        // clip. A drop shadow appears ONLY while it's the enlarged, sounding round.
         // Inline playback progress ring (Telegram): a white 60% arc sweeping
         // clockwise from 12 o'clock, just inside the edge, while autoplaying.
         .overlay {
@@ -227,9 +228,11 @@ struct CircleVideoBubble: View {
                     .animation(.linear(duration: 0.1), value: inlineProgress)
             }
         }
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
-        // Subtle focus enlarge while it's the round playing with sound (Telegram).
-        .scaleEffect(isSounding ? 1.06 : 1)
+        .shadow(color: .black.opacity(isSounding ? 0.45 : 0),
+                radius: isSounding ? 18 : 0, y: isSounding ? 10 : 0)
+        // Enlarge + lift above neighbours while it's the round playing with sound.
+        .scaleEffect(isSounding ? 1.3 : 1)
+        .zIndex(isSounding ? 1 : 0)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: isSounding)
         .padding(6)
         .contentShape(Circle())
