@@ -26,9 +26,10 @@ struct ConversationView: View {
     /// Round-video record session, shared with the composer's hold gesture; the
     /// recorder cover is presented from its `isActive`.
     @StateObject private var circleBus = CircleRecordBus()
-    /// Round-video PLAYBACK session: tapping a round plays it with sound in place
-    /// (Telegram) and drives the now-playing bar. Injected into the bubbles.
-    @StateObject private var circlePlayback = CirclePlaybackBus()
+    /// Round-video PLAYBACK session — the SHARED app-wide instance so the mini
+    /// player (hosted at the app root) keeps playing + follows when you leave the
+    /// chat. Drives the now-playing bar; injected into the bubbles.
+    @ObservedObject private var circlePlayback = CirclePlaybackBus.shared
     /// Shared voice player — observed here so the top now-playing bar (the same
     /// Telegram bar the round uses) shows + updates while a voice plays.
     @ObservedObject private var voicePlayer = VoicePlayer.shared
@@ -197,7 +198,7 @@ struct ConversationView: View {
         // Telegram's now-playing bar: pinned at the top while a round plays with
         // sound, chat still visible behind it (no separate page).
         .overlay(alignment: .top) {
-            if circlePlayback.isActive {
+            if circlePlayback.isActive && circlePlayback.sourceVisible {
                 CircleNowPlayingBar(bus: circlePlayback)
                     .padding(.top, 6)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -208,20 +209,12 @@ struct ConversationView: View {
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: circlePlayback.isActive)
-        .animation(.spring(response: 0.35, dampingFraction: 0.86), value: voicePlayer.isActive)
-        // Floating mini round-player: the sounding round keeps playing in a
-        // draggable corner circle once its bubble scrolls off-screen (Telegram).
-        // Tap returns to the source message.
-        .overlay {
-            if circlePlayback.isActive && !circlePlayback.sourceVisible {
-                CircleMiniPlayer(bus: circlePlayback) {
-                    if let id = circlePlayback.sourceMessageID {
-                        withAnimation { scrollProxy?.scrollTo(model.rowKey(forMessageId: id), anchor: .center) }
-                    }
-                }
-            }
-        }
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: circlePlayback.sourceVisible)
+        .animation(.spring(response: 0.35, dampingFraction: 0.86), value: voicePlayer.isActive)
+        // The floating mini round-player is hosted at the APP ROOT (RootView) so
+        // it keeps playing + follows when you leave the chat. We just expose the
+        // scroll-back action while this chat is open.
+        .onDisappear { circlePlayback.onReturnToSource = nil }
         .sheet(isPresented: $showGroupMembers) {
             groupMembersSheet
         }
@@ -451,7 +444,15 @@ struct ConversationView: View {
                         if uiScrollView !== sv { uiScrollView = sv }
                     }
                     .frame(height: 0)
-                    .onAppear { scrollProxy = proxy }
+                    .onAppear {
+                        scrollProxy = proxy
+                        // Let the root-hosted mini scroll back to the round while
+                        // this chat is open.
+                        circlePlayback.onReturnToSource = { [weak model] in
+                            guard let model, let id = CirclePlaybackBus.shared.sourceMessageID else { return }
+                            withAnimation { proxy.scrollTo(model.rowKey(forMessageId: id), anchor: .center) }
+                        }
+                    }
                     if model.loading && model.messages.isEmpty {
                         MessageSkeletonList()
                     } else if model.messages.isEmpty {

@@ -125,6 +125,9 @@ struct SignedInView: View {
     @StateObject private var profileStore = ProfileStore()
     /// Bound tab selection; the shell fires a selection haptic on change.
     @State private var tab = 0
+    /// App-wide round-video playback: the floating mini-player is hosted HERE so
+    /// it keeps playing + follows you across tabs / when you leave the chat.
+    @ObservedObject private var circlePlayback = CirclePlaybackBus.shared
 
     private var scheme: ColorScheme? {
         switch theme {
@@ -171,6 +174,19 @@ struct SignedInView: View {
         .ignoresSafeArea()
         .id(theme)
         .dismissKeyboardOnTap()
+        // Floating round-video mini-player, hosted at the signed-in root so it
+        // keeps playing and follows you across tabs / out of the chat. Shows
+        // only once the sounding round's own bubble has scrolled off-screen.
+        .overlay {
+            if circlePlayback.isActive && !circlePlayback.sourceVisible {
+                CircleMiniPlayer(bus: circlePlayback) {
+                    circlePlayback.onReturnToSource?()
+                }
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85),
+                   value: circlePlayback.sourceVisible)
     }
 }
 

@@ -8,6 +8,14 @@ import AVFoundation
 /// move into a floating mini-player. A now-playing bar reads sender/progress.
 @MainActor
 final class CirclePlaybackBus: ObservableObject {
+    /// One shared instance for the whole app, so the floating mini-player keeps
+    /// playing + follows you when you leave the chat (it's hosted at the root).
+    static let shared = CirclePlaybackBus()
+
+    /// Set by the open chat so the mini's tap can scroll back to the source
+    /// message; cleared when the chat closes (then the tap is a no-op).
+    var onReturnToSource: (() -> Void)?
+
     /// Stable key of the round currently playing WITH SOUND (nil = none).
     @Published var playingKey: String?
     @Published var paused = false
@@ -214,7 +222,9 @@ struct CircleMiniPlayer: View {
     private func anchor(in size: CGSize, inset: CGFloat) -> CGPoint {
         let half = d / 2
         let x = corner.x < 0.5 ? inset + half : size.width - inset - half
-        let y = corner.y < 0.5 ? inset + half + 60 : size.height - inset - half - 90
+        // Top corners clear the nav bar + avatar header + the now-playing bar so
+        // the mini doesn't sit on top of them.
+        let y = corner.y < 0.5 ? inset + half + 130 : size.height - inset - half - 90
         return CGPoint(x: x, y: y)
     }
     private func nearestCorner(_ p: CGPoint, in size: CGSize) -> UnitPoint {
