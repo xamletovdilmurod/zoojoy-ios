@@ -28,9 +28,11 @@ final class WorkChatViewModel: ObservableObject {
 /// (opens the normal ConversationView) but lives only here.
 struct WorkChatListView: View {
     @StateObject private var model = WorkChatViewModel()
+    @StateObject private var nav = WorkNavLock()
     @State private var showComposer = false
 
     var body: some View {
+      NavigationStack(path: $nav.path) {
         ScrollView {
             if model.loading && model.channels.isEmpty {
                 SkeletonList().padding(.horizontal, 16).padding(.top, 12)
@@ -50,12 +52,8 @@ struct WorkChatListView: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(model.channels) { ch in
-                        NavigationLink {
-                            ConversationView(conversationId: ch.id, seed: ch)
-                        } label: {
-                            channelRow(ch)
-                        }
-                        .buttonStyle(.plain)
+                        Button { nav.push(ch) } label: { channelRow(ch) }
+                            .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -63,6 +61,9 @@ struct WorkChatListView: View {
         }
         .zjScreen()
         .navigationTitle(t("work.chat", "Рабочие чаты"))
+        .navigationDestination(for: Conversation.self) { ch in
+            ConversationView(conversationId: ch.id, seed: ch)
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showComposer = true } label: { Image(systemName: "square.and.pencil") }
@@ -73,6 +74,8 @@ struct WorkChatListView: View {
         }
         .refreshable { await model.load() }
         .task { await model.load() }
+        .workCloseToolbar()
+      }
     }
 
     private func channelRow(_ ch: Conversation) -> some View {

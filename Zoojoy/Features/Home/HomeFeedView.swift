@@ -145,7 +145,10 @@ struct HomeFeedView: View {
     /// Staff-only launcher for the Работа mini-app — its own icon, opens the
     /// full-screen mini-app. Shown on the home feed for admins + moderators.
     private var staffWorkLauncher: some View {
-        Button { showWork = true } label: {
+        Button {
+            var tx = Transaction(); tx.disablesAnimations = true
+            withTransaction(tx) { showWork = true }
+        } label: {
             HStack(spacing: 12) {
                 WorkAppIcon(size: 44)
                 VStack(alignment: .leading, spacing: 2) {

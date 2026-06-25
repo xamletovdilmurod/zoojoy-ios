@@ -52,6 +52,7 @@ final class WorkBoardViewModel: ObservableObject {
 /// task cards. `mine` scopes to the current user's tasks.
 struct WorkBoardView: View {
     @StateObject private var model: WorkBoardViewModel
+    @StateObject private var nav = WorkNavLock()
     @State private var showComposer = false
 
     init(mine: Bool = false) {
@@ -59,6 +60,7 @@ struct WorkBoardView: View {
     }
 
     var body: some View {
+      NavigationStack(path: $nav.path) {
         ScrollView {
             VStack(spacing: 14) {
                 filterChips
@@ -83,6 +85,8 @@ struct WorkBoardView: View {
         .refreshable { await model.load() }
         .task { await model.load(); model.startPolling() }
         .onDisappear { model.stop() }
+        .workCloseToolbar()
+      }
     }
 
     @ViewBuilder private var content: some View {
@@ -99,7 +103,7 @@ struct WorkBoardView: View {
             .frame(maxWidth: .infinity).padding(.top, 50)
         } else {
             ForEach(model.tasks) { task in
-                NavigationLink(value: task) { WorkTaskRow(task: task) }
+                Button { nav.push(task) } label: { WorkTaskRow(task: task) }
                     .buttonStyle(.plain)
             }
         }

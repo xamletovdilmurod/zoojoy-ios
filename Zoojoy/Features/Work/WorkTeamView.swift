@@ -35,10 +35,12 @@ func workEffortBadge(_ m: WorkProductivity.Member) -> (String, Color) {
 
 struct WorkTeamView: View {
     @StateObject private var model = WorkTeamViewModel()
+    @StateObject private var nav = WorkNavLock()
 
     private var members: [WorkProductivity.Member] { model.prod?.members ?? [] }
 
     var body: some View {
+      NavigationStack(path: $nav.path) {
         ScrollView {
             if model.loading && model.prod == nil {
                 SkeletonList().padding(.horizontal, 16).padding(.top, 12)
@@ -59,15 +61,18 @@ struct WorkTeamView: View {
         }
         .zjScreen()
         .navigationTitle(t("work.team", "Команда"))
+        .navigationDestination(for: String.self) { _ in WorkProductivityView() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { WorkProductivityView() } label: {
+                Button { nav.push("analytics") } label: {
                     Image(systemName: "chart.bar.fill")
                 }
             }
         }
         .refreshable { await model.load() }
         .task { await model.load() }
+        .workCloseToolbar()
+      }
     }
 
     private func memberCard(_ m: WorkProductivity.Member) -> some View {

@@ -300,7 +300,8 @@ struct MoreMenuView: View {
         // stays reliably tappable.
         Button {
             if route == .work {
-                showWork = true
+                var tx = Transaction(); tx.disablesAnimations = true
+                withTransaction(tx) { showWork = true }
             } else {
                 withAnimation(.easeInOut(duration: 0.28)) { self.route = route }
             }

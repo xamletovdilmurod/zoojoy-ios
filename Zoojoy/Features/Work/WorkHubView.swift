@@ -40,11 +40,13 @@ final class WorkHubViewModel: ObservableObject {
 /// adds NO stack of its own and pushes via value-based NavigationLink.
 struct WorkHubView: View {
     @StateObject private var model = WorkHubViewModel()
+    @StateObject private var nav = WorkNavLock()
     @State private var showComposer = false
 
     private var counts: WorkDashboard.Counts? { model.dash?.counts }
 
     var body: some View {
+      NavigationStack(path: $nav.path) {
         ScrollView {
             if model.loading && model.dash == nil {
                 SkeletonList()
@@ -85,6 +87,8 @@ struct WorkHubView: View {
             model.startPolling()
         }
         .onDisappear { model.stop() }
+        .workCloseToolbar()
+      }
     }
 
     private var hero: some View {
@@ -136,7 +140,7 @@ struct WorkHubView: View {
                     .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 18)
             } else {
                 ForEach(tasks) { task in
-                    NavigationLink(value: task) { WorkTaskRow(task: task) }
+                    Button { nav.push(task) } label: { WorkTaskRow(task: task) }
                         .buttonStyle(.plain)
                 }
             }
