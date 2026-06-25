@@ -95,6 +95,7 @@ struct WorkTaskDetailView: View {
     @State private var discussion: Conversation?
     @State private var openingDiscussion = false
     @State private var celebrate = 0
+    @State private var showFocus = false
 
     init(seed: WorkTask? = nil) {
         _vm = StateObject(wrappedValue: WorkTaskDetailViewModel(seed: seed))
@@ -122,6 +123,7 @@ struct WorkTaskDetailView: View {
                     metaCard(task)
                     assigneesCard(task)
                     if canAct { statusChanger(task) }
+                    if task.isOpen { focusButton(task) }
                     if let d = task.description, !d.isEmpty { descriptionCard(d) }
                     discussionButton
                     commentsSection
@@ -182,7 +184,26 @@ struct WorkTaskDetailView: View {
         .sheet(item: $discussion) { convo in
             NavigationStack { ConversationView(conversationId: convo.id, seed: convo) }
         }
+        .fullScreenCover(isPresented: $showFocus) {
+            if let task = vm.task {
+                FocusModeView(task: task) { vm.task = $0 }
+            }
+        }
         .task { await vm.load() }
+    }
+
+    private func focusButton(_ task: WorkTask) -> some View {
+        Button {
+            var tx = Transaction(); tx.disablesAnimations = true
+            withTransaction(tx) { showFocus = true }
+        } label: {
+            Label(t("work.focus", "Сфокусироваться"), systemImage: "scope")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .background(WorkPalette.violet.opacity(0.16), in: Capsule())
+                .foregroundStyle(WorkPalette.violet)
+        }
+        .buttonStyle(.plain)
     }
 
     private var discussionButton: some View {

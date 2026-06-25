@@ -15,10 +15,12 @@ enum WorkAPI {
     // MARK: Tasks
 
     static func listTasks(status: String? = nil, mine: Bool = false,
+                          overdue: Bool = false,
                           search: String? = nil, cacheKey: String) async throws -> [WorkTask] {
         var q: [String: String?] = [:]
         if let status, !status.isEmpty { q["status"] = status }
         if mine { q["mine"] = "1" }
+        if overdue { q["overdue"] = "1" }
         if let search, !search.isEmpty { q["search"] = search }
         return try await api.requestListCached("work/tasks/", query: q, cacheKey: cacheKey)
     }

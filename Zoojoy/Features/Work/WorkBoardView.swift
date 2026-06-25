@@ -6,6 +6,7 @@ final class WorkBoardViewModel: ObservableObject {
     @Published var loading = false
     @Published var error: String?
     @Published var filter: WorkStatus?
+    @Published var overdueOnly = false
 
     let mine: Bool
     private var pollTask: Task<Void, Never>?
@@ -13,7 +14,7 @@ final class WorkBoardViewModel: ObservableObject {
     init(mine: Bool) { self.mine = mine }
 
     private var cacheKey: String {
-        "work.board.\(mine ? "mine" : "all").\(filter?.rawValue ?? "all")"
+        "work.board.\(mine ? "mine" : "all").\(filter?.rawValue ?? "all").\(overdueOnly ? "od" : "x")"
     }
 
     func load() async {
@@ -22,7 +23,8 @@ final class WorkBoardViewModel: ObservableObject {
         if tasks.isEmpty { loading = true }
         error = nil
         do {
-            tasks = try await WorkAPI.listTasks(status: filter?.rawValue, mine: mine, cacheKey: key)
+            tasks = try await WorkAPI.listTasks(status: filter?.rawValue, mine: mine,
+                                                overdue: overdueOnly, cacheKey: key)
         } catch {
             if tasks.isEmpty { self.error = (error as? APIError)?.errorDescription ?? error.localizedDescription }
         }
@@ -34,6 +36,24 @@ final class WorkBoardViewModel: ObservableObject {
         filter = f
         tasks = []
         Task { await load() }
+    }
+
+    func toggleOverdue() {
+        overdueOnly.toggle()
+        tasks = []
+        Task { await load() }
+    }
+
+    /// Apply a saved view (status + overdue) in one shot.
+    func apply(status: WorkStatus?, overdue: Bool) {
+        filter = status
+        overdueOnly = overdue
+        tasks = []
+        Task { await load() }
+    }
+
+    var matchesSaved: (WorkSavedView) -> Bool {
+        { [filter, overdueOnly] v in v.status == filter?.rawValue && v.overdue == overdueOnly }
     }
 
     func startPolling() {
@@ -53,7 +73,10 @@ final class WorkBoardViewModel: ObservableObject {
 struct WorkBoardView: View {
     @StateObject private var model: WorkBoardViewModel
     @StateObject private var nav = WorkNavLock()
+    @ObservedObject private var saved = WorkSavedViewsStore.shared
     @State private var showComposer = false
+    @State private var showSave = false
+    @State private var newViewName = ""
 
     init(mine: Bool = false) {
         _model = StateObject(wrappedValue: WorkBoardViewModel(mine: mine))
@@ -62,7 +85,8 @@ struct WorkBoardView: View {
     var body: some View {
       NavigationStack(path: $nav.path) {
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
+                if !saved.views.isEmpty { savedViewsRow }
                 filterChips
                 content
             }
@@ -81,6 +105,14 @@ struct WorkBoardView: View {
         }
         .sheet(isPresented: $showComposer) {
             WorkTaskComposerView { Task { await model.load() } }
+        }
+        .alert(t("work.saveView", "Сохранить вид"), isPresented: $showSave) {
+            TextField(t("work.viewName", "Название"), text: $newViewName)
+            Button(t("common.cancel", "Отмена"), role: .cancel) { newViewName = "" }
+            Button(t("common.save", "Сохранить")) {
+                saved.add(name: newViewName, status: model.filter?.rawValue, overdue: model.overdueOnly)
+                newViewName = ""
+            }
         }
         .refreshable { await model.load() }
         .task { await model.load(); model.startPolling() }
@@ -114,6 +146,8 @@ struct WorkBoardView: View {
             HStack(spacing: 8) {
                 chip(nil, t("work.filter.all", "Все"))
                 ForEach(WorkStatus.board) { s in chip(s, s.title) }
+                overdueChip
+                saveChip
             }
             .padding(.vertical, 2)
         }
@@ -129,5 +163,55 @@ struct WorkBoardView: View {
                 .background(active ? WorkPalette.coral : Color.zjTertiary, in: Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    private var overdueChip: some View {
+        let active = model.overdueOnly
+        return Button { model.toggleOverdue() } label: {
+            Label(t("work.overdue", "Просрочено"), systemImage: "clock.badge.exclamationmark")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(active ? .white : WorkPalette.coral)
+                .padding(.horizontal, 13).padding(.vertical, 7)
+                .background(active ? WorkPalette.coral : WorkPalette.coral.opacity(0.14), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var saveChip: some View {
+        Button { showSave = true } label: {
+            Image(systemName: "bookmark")
+                .font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Color.zjTertiary, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var savedViewsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(saved.views) { v in
+                    let active = model.matchesSaved(v)
+                    Button {
+                        model.apply(status: v.status.flatMap { WorkStatus(rawValue: $0) }, overdue: v.overdue)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "bookmark.fill").font(.system(size: 9))
+                            Text(v.name).font(.caption.weight(.bold))
+                        }
+                        .foregroundStyle(active ? .white : WorkPalette.violet)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(active ? WorkPalette.violet : WorkPalette.violet.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) { saved.remove(v) } label: {
+                            Label(t("common.delete", "Удалить"), systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
     }
 }

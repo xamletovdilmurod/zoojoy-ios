@@ -77,6 +77,11 @@ struct WorkHubView: View {
         .navigationTitle(t("work.title", "Работа"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { nav.push("today") } label: {
+                    Image(systemName: "calendar.day.timeline.left").foregroundStyle(.primary)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { showComposer = true } label: {
                     Image(systemName: "plus.circle.fill").foregroundStyle(WorkPalette.coral)
                 }
@@ -84,6 +89,9 @@ struct WorkHubView: View {
         }
         .navigationDestination(for: WorkTask.self) { task in
             WorkTaskDetailView(seed: task)
+        }
+        .navigationDestination(for: String.self) { _ in
+            WorkTodayView()
         }
         .sheet(isPresented: $showComposer) {
             WorkTaskComposerView { Task { await model.load() } }

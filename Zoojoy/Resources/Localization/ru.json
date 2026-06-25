@@ -2237,5 +2237,14 @@
 "work.titlePlaceholder": "Что нужно сделать?",
 "work.doneCheer": "Готово!",
 "work.streakSuffix": "дн",
-"work.pinned": "Закреплённое"
+"work.pinned": "Закреплённое",
+"work.today": "Сегодня",
+"work.tomorrow": "Завтра",
+"work.later": "Позже",
+"work.noDue": "Без срока",
+"work.allClear": "Всё под контролем",
+"work.focus": "Сфокусироваться",
+"work.exitFocus": "Выйти",
+"work.saveView": "Сохранить вид",
+"work.viewName": "Название"
 }
