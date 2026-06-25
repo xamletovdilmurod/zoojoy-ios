@@ -53,7 +53,7 @@ final class PomodoroTimer: ObservableObject {
             // a work session finished while away
             bumpCount(); begin(.rest, restLen)
         } else {
-            reset()
+            stop()
         }
     }
 
