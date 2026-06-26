@@ -15,9 +15,12 @@ struct User: Decodable, Identifiable, Equatable {
     var avatarUrl: String?
     var phone: String?
     var isStaff: Bool?
+    var isModerator: Bool?
     var isPremium: Bool?
 
     var name: String { displayName ?? fullName ?? username ?? "Профиль" }
+    /// Staff who are NOT moderators are work admins (full Work-mini-app access).
+    var isWorkAdmin: Bool { isStaff == true && isModerator != true }
 
     init(
         id: Int,
@@ -28,6 +31,7 @@ struct User: Decodable, Identifiable, Equatable {
         avatarUrl: String? = nil,
         phone: String? = nil,
         isStaff: Bool? = nil,
+        isModerator: Bool? = nil,
         isPremium: Bool? = nil
     ) {
         self.id = id
@@ -38,13 +42,14 @@ struct User: Decodable, Identifiable, Equatable {
         self.avatarUrl = avatarUrl
         self.phone = phone
         self.isStaff = isStaff
+        self.isModerator = isModerator
         self.isPremium = isPremium
     }
 
     private enum CodingKeys: String, CodingKey {
         // The decoder runs .convertFromSnakeCase, so JSON keys arrive as
         // camelCase already (is_staff -> isStaff, display_name -> displayName).
-        case id, username, email, displayName, fullName, avatarUrl, phone, isStaff, isPremium
+        case id, username, email, displayName, fullName, avatarUrl, phone, isStaff, isModerator, isPremium
         case isPremiumActive
     }
 
@@ -65,6 +70,7 @@ struct User: Decodable, Identifiable, Equatable {
         avatarUrl   = User.str(c, .avatarUrl)
         phone       = User.str(c, .phone)
         isStaff     = (try? c.decodeIfPresent(Bool.self, forKey: .isStaff)) ?? nil
+        isModerator = (try? c.decodeIfPresent(Bool.self, forKey: .isModerator)) ?? nil
         // The backend exposes premium as `is_premium_active`; accept either.
         isPremium   = ((try? c.decodeIfPresent(Bool.self, forKey: .isPremium)) ?? nil)
                    ?? ((try? c.decodeIfPresent(Bool.self, forKey: .isPremiumActive)) ?? nil)

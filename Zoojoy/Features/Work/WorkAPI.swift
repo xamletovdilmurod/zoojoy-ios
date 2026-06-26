@@ -145,6 +145,15 @@ enum WorkAPI {
                                           query: ["days": String(days)], cacheKey: cacheKey)
     }
 
+    // MARK: Insights (behaviour intelligence, admin-only)
+
+    static func insights(cacheKey: String = "work.insights") async throws -> WorkInsights {
+        try await api.requestObjectCached("work/insights/", cacheKey: cacheKey)
+    }
+    static func userInsight(_ userId: Int) async throws -> WorkUserInsight {
+        try await api.request("work/users/\(userId)/insight/")
+    }
+
     // MARK: Staff chat channels (reuse chat infra)
 
     private struct ChannelBody: Encodable { let title: String; let memberIds: [Int] }

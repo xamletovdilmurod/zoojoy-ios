@@ -164,6 +164,84 @@ struct WorkDashboard: Decodable {
     }
 }
 
+// ── Insights (behaviour intelligence) ──
+
+struct WorkReach: Decodable {
+    var total: Int?; var dau: Int?; var wau: Int?; var mau: Int?; var inactive: Int?
+}
+
+struct WorkSegment: Decodable, Identifiable, Hashable {
+    let key: String
+    var label: String
+    var color: String
+    var emoji: String
+    var n: Int
+    var pct: Int
+    var id: String { key }
+}
+
+struct WorkDaily: Decodable, Identifiable, Hashable {
+    let day: String
+    var opens: Int
+    var users: Int?
+    var bar: Int
+    var id: String { day }
+}
+
+struct WorkInsightPerson: Decodable, Identifiable, Hashable {
+    let id: Int
+    var name: String
+    var online: Bool?
+    var seg: String
+    var segLabel: String
+    var segColor: String
+    var segEmoji: String
+    var reason: String
+    var score: Int
+    var sessions: Int
+    var reqs: Int
+    var daysSince: Int
+}
+
+struct WorkInsights: Decodable {
+    var reach: WorkReach?
+    var headline: String?
+    var analyzed: Int?
+    var series: [WorkDaily]?
+    var segments: [WorkSegment]?
+    var top: [WorkInsightPerson]?
+    var stuck: [WorkInsightPerson]?
+    var atRisk: [WorkInsightPerson]?
+}
+
+struct WorkDevice: Decodable, Hashable {
+    var source: String
+    var label: String
+    var lastSeen: Date?
+    var requests: Int
+    var durationMin: Int
+    var online: Bool?
+}
+
+struct WorkUserInsight: Decodable {
+    var user: WorkUser?
+    var seg: String?
+    var segLabel: String?
+    var segColor: String?
+    var segEmoji: String?
+    var reason: String?
+    var score: Int?
+    var sessions: Int?
+    var reqs: Int?
+    var reqsPerSession: Double?
+    var daysSince: Int?
+    var tenureDays: Int?
+    var role: String?
+    var joined: Date?
+    var devices: [WorkDevice]?
+    var series: [WorkDaily]?
+}
+
 struct WorkProductivity: Decodable {
     var days: Int?
     var members: [Member]?

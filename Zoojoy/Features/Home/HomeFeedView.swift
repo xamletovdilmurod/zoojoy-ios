@@ -236,7 +236,7 @@ struct HomeFeedView: View {
             NewAnimalView(onCreated: { handleCreated($0) })
                 .environment(\.router, nil)
         }
-        .fullScreenCover(isPresented: $showWork) { WorkWebAppView() }
+        .fullScreenCover(isPresented: $showWork) { WorkMiniAppView() }
         .sheet(item: $route) { r in
             // A modal is its own world: clear the router so any router-aware
             // view inside navigates within the sheet's own NavigationStack

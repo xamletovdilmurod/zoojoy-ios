@@ -240,7 +240,7 @@ struct MoreMenuView: View {
             }
         }
         .fullScreenCover(isPresented: $showWork) {
-            WorkWebAppView()
+            WorkMiniAppView()
         }
     }
 
@@ -444,7 +444,7 @@ enum MoreRoute: String, Identifiable, Hashable {
         case .paws: PawsView()
         case .myAnimals: MyAnimalsView()
         case .settings: SettingsView()
-        case .work: WorkWebAppView()
+        case .work: WorkMiniAppView()
         case .admin: AdminHomeView()
         }
     }

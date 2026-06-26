@@ -29,6 +29,16 @@ enum WorkPalette {
     }
 }
 
+extension Color {
+    /// Build a Color from a "#RRGGBB" string — segment colours arrive as hex
+    /// strings from the insights API.
+    init(workHex: String) {
+        let s = workHex.trimmingCharacters(in: CharacterSet(charactersIn: " #"))
+        let v = Int(s, radix: 16) ?? 0x8E8E93
+        self = Color(hex: v)
+    }
+}
+
 /// Relative due/age label ("через 2 дн", "5 мин назад"), localized to the
 /// device language by RelativeDateTimeFormatter.
 func workRelativeDate(_ date: Date) -> String {
@@ -132,6 +142,96 @@ struct WorkPriorityChip: View {
             Circle().fill(c).frame(width: 7, height: 7)
             Text(priority.title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// "2026-06-26" → "26.06" for compact chart axis labels.
+func workShortDay(_ iso: String?) -> String {
+    guard let iso, iso.count >= 10 else { return "" }
+    let p = iso.prefix(10).split(separator: "-")
+    return p.count == 3 ? "\(p[2]).\(p[1])" : ""
+}
+
+/// Animated vertical bar chart used by the insights + user-detail activity
+/// graphs. Bars grow from the baseline when `animate` flips true.
+struct WorkBarChart: View {
+    let series: [WorkDaily]
+    var animate: Bool
+    var height: CGFloat = 84
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            ForEach(series) { s in
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(LinearGradient(colors: [WorkPalette.coral, WorkPalette.violet],
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(height: max(3, CGFloat(s.bar) / 100 * height) * (animate ? 1 : 0.0001))
+                    .frame(maxWidth: .infinity, alignment: .bottom)
+            }
+        }
+        .frame(height: height, alignment: .bottom)
+        .animation(.spring(response: 0.6, dampingFraction: 0.82), value: animate)
+    }
+}
+
+/// One person in an insights cohort list — avatar (tinted by segment) with
+/// presence dot, name + segment chip, the AI reason, usage metrics, score.
+struct WorkInsightPersonRow: View {
+    let person: WorkInsightPerson
+    var body: some View {
+        let c = Color(workHex: person.segColor)
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(LinearGradient(colors: [c, c.opacity(0.4)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                Text(person.name.first.map { String($0).uppercased() } ?? "?")
+                    .font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+            }
+            .frame(width: 42, height: 42)
+            .overlay(alignment: .bottomTrailing) {
+                if person.online == true {
+                    Circle().fill(Color(red: 0.27, green: 0.82, blue: 0.45))
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(Color.zjBackground, lineWidth: 2))
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(person.name).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary).lineLimit(1)
+                    Text("\(person.segEmoji) \(person.segLabel)")
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(c)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(c.opacity(0.16), in: Capsule())
+                }
+                Text(person.reason).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text("\(person.sessions) сессий · \(person.reqs) действий · " +
+                     (person.daysSince == 0 ? "сегодня" : "\(person.daysSince) дн назад"))
+                    .font(.system(size: 11)).foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 4)
+            VStack(spacing: 0) {
+                Text("\(person.score)").font(.system(size: 18, weight: .black)).foregroundStyle(c)
+                Text(t("work.score", "балл")).font(.system(size: 9)).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(12)
+        .glassCard(cornerRadius: 16)
+        .contentShape(Rectangle())
+    }
+}
+
+struct WorkInsightsError: View {
+    let message: String
+    let retry: () -> Void
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "chart.bar.xaxis").font(.largeTitle).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button(t("common.retry", "Повторить"), action: retry)
+                .buttonStyle(.borderedProminent).tint(WorkPalette.coral)
+        }
+        .padding(40)
     }
 }
 

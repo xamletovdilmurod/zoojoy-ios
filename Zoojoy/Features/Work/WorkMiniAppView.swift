@@ -53,9 +53,16 @@ final class WorkNavLock: ObservableObject {
 /// renders as Liquid Glass and pages scroll UNDER it (it floats over content),
 /// matching the main Zoojoy app. Each tab owns its own NavigationStack + ✕.
 struct WorkMiniAppView: View {
+    @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab = 0
+
+    /// Insights (behaviour analytics) is admin-only — moderators don't see it.
+    private var isWorkAdmin: Bool {
+        if case let .signedIn(u) = auth.phase { return u.isWorkAdmin }
+        return false
+    }
     /// Entrance: the coral icon springs in, then dissolves outward as the
     /// workspace reveals (scale + blur + fade). The cover itself is presented
     /// with its system slide disabled, so this IS the entrance.
@@ -75,6 +82,10 @@ struct WorkMiniAppView: View {
                     .tabItem { Label(t("work.team", "Команда"), systemImage: "person.3.fill") }.tag(2)
                 WorkChatListView()
                     .tabItem { Label(t("work.chat", "Чаты"), systemImage: "bubble.left.and.bubble.right.fill") }.tag(3)
+                if isWorkAdmin {
+                    WorkInsightsView()
+                        .tabItem { Label(t("work.insights", "Инсайты"), systemImage: "chart.bar.xaxis") }.tag(4)
+                }
             }
             .tint(WorkPalette.coral)
             .opacity(revealed ? 1 : 0)
