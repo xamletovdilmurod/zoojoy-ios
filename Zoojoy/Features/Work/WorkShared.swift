@@ -34,7 +34,7 @@ extension Color {
     /// strings from the insights API.
     init(workHex: String) {
         let s = workHex.trimmingCharacters(in: CharacterSet(charactersIn: " #"))
-        let v = Int(s, radix: 16) ?? 0x8E8E93
+        let v = UInt32(s, radix: 16) ?? 0x8E8E93
         self = Color(hex: v)
     }
 }
