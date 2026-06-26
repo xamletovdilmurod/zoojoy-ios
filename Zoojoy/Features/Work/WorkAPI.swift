@@ -121,6 +121,19 @@ enum WorkAPI {
         try await api.requestObjectCached("work/climate/", cacheKey: cacheKey)
     }
 
+    /// Short-lived signed ticket the WKWebView passes (X-Work-Ticket) to
+    /// /work-app/login/ so the web mini-app opens already authenticated.
+    private struct WebTicket: Decodable { let ticket: String }
+    static func webTicket() async throws -> String {
+        let r: WebTicket = try await api.request("work/web-ticket/", method: .post)
+        return r.ticket
+    }
+
+    /// Base host (e.g. https://upload.zoojoy.uz) derived from the API base URL.
+    static var webHost: String {
+        APIClient.baseURL.absoluteString.replacingOccurrences(of: "/api/v1", with: "")
+    }
+
     // MARK: Team & productivity
 
     static func staff(cacheKey: String = "work.staff") async throws -> [WorkUser] {

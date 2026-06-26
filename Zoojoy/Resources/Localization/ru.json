@@ -2292,5 +2292,7 @@
 "work.breatheOut": "Выдох",
 "work.windDown": "Завершить день",
 "work.windDownTitle": "Хорошего вечера 🌙",
-"work.windDownLine": "Сегодня ты хорошо поработал(а). Отдыхай."
+"work.windDownLine": "Сегодня ты хорошо поработал(а). Отдыхай.",
+"work.opening": "Открываем рабочее пространство…",
+"work.openFailed": "Не удалось открыть"
 }

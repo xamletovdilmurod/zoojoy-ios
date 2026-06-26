@@ -2292,5 +2292,7 @@
 "work.breatheOut": "Nafas chiqaring",
 "work.windDown": "Kunni yakunlash",
 "work.windDownTitle": "Xayrli kech 🌙",
-"work.windDownLine": "Bugun yaxshi ishladingiz. Dam oling."
+"work.windDownLine": "Bugun yaxshi ishladingiz. Dam oling.",
+"work.opening": "Ish maydoni ochilmoqda…",
+"work.openFailed": "Ochib bo‘lmadi"
 }
