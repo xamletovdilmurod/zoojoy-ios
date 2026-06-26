@@ -298,10 +298,12 @@ struct Device: Codable, Identifiable, Equatable {
     var requestCount: Int = 0
     var isCurrent: Bool = false
     var isPrimary: Bool = false
+    var isTrusted: Bool = false
+    var canTerminate: Bool = false
 
     private enum CodingKeys: String, CodingKey {
         case id, source, deviceLabel, ipAddress, firstSeen, lastSeen
-        case durationSeconds, requestCount, isCurrent, isPrimary
+        case durationSeconds, requestCount, isCurrent, isPrimary, isTrusted, canTerminate
     }
 
     init(from decoder: Decoder) throws {
@@ -316,6 +318,8 @@ struct Device: Codable, Identifiable, Equatable {
         requestCount = (try? c.decode(Int.self, forKey: .requestCount)) ?? 0
         isCurrent = (try? c.decode(Bool.self, forKey: .isCurrent)) ?? false
         isPrimary = (try? c.decode(Bool.self, forKey: .isPrimary)) ?? false
+        isTrusted = (try? c.decode(Bool.self, forKey: .isTrusted)) ?? false
+        canTerminate = (try? c.decode(Bool.self, forKey: .canTerminate)) ?? false
     }
 }
 

@@ -378,6 +378,10 @@ actor APIClient {
         var request = URLRequest(url: url)
         request.httpMethod = method.rawValue
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Stable device identity so the server can remember this device across
+        // logout/login and label it properly (fixes "Browser · Unknown OS").
+        request.setValue(DeviceIdentity.id, forHTTPHeaderField: "X-Device-Id")
+        request.setValue(DeviceIdentity.label, forHTTPHeaderField: "X-Device-Label")
         if authed, let header = tokens.bearerHeader() {
             request.setValue(header, forHTTPHeaderField: "Authorization")
         }

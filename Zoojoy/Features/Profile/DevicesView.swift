@@ -7,8 +7,8 @@ final class DevicesViewModel: ObservableObject {
     @Published var error: String?
     @Published var actionError: String?
 
-    /// The caller can kick other sessions only from the primary device.
-    var callerIsPrimary: Bool { devices.contains { $0.isCurrent && $0.isPrimary } }
+    /// Only a trusted device may end the user's OTHER sessions.
+    var callerIsTrusted: Bool { devices.contains { $0.isCurrent && $0.isTrusted } }
 
     func load() async {
         loading = true; error = nil
@@ -50,10 +50,10 @@ struct DevicesView: View {
             } else {
                 List {
                     Section {
-                        Label(model.callerIsPrimary
-                              ? t("profile.devices.primaryHint", "Вы на первичном устройстве — можете отключать любые другие сессии.")
-                              : t("profile.devices.nonPrimaryHint", "Отключать чужие сессии может только первичное (самое старое) устройство."),
-                              systemImage: "info.circle")
+                        Label(model.callerIsTrusted
+                              ? t("profile.devices.trustedHint", "Это доверенное устройство — вы можете завершать любые другие сессии.")
+                              : t("profile.devices.untrustedHint", "Завершать чужие сессии могут только доверенные устройства. Войдите снова на этом устройстве, чтобы сделать его доверенным."),
+                              systemImage: "checkmark.shield")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(model.devices) { device in
@@ -83,7 +83,7 @@ struct DevicesView: View {
     }
 
     private func row(_ d: Device) -> some View {
-        let canKick = model.callerIsPrimary && !d.isPrimary && !d.isCurrent
+        let canKick = d.canTerminate && !d.isCurrent
         return HStack(spacing: 12) {
             ProfileIconChip(systemName: d.source == "mobile" ? "iphone" : "desktopcomputer",
                             tint: d.source == "mobile" ? profileCoral : profileViolet, size: 44)
@@ -98,8 +98,8 @@ struct DevicesView: View {
                     if d.isCurrent {
                         tag(t("profile.devices.thisDevice", "ЭТО УСТРОЙСТВО"), color: .green)
                     }
-                    if d.isPrimary {
-                        tag(t("profile.devices.primary", "ПЕРВИЧНОЕ"), color: profileViolet, systemImage: "star.fill")
+                    if d.isTrusted {
+                        tag(t("profile.devices.trusted", "ДОВЕРЕННОЕ"), color: profileViolet, systemImage: "checkmark.shield.fill")
                     }
                 }
             }
