@@ -253,7 +253,7 @@ struct MoreMenuView: View {
                         row(.shelters); row(.lostPets); row(.volunteer); row(.curators); row(.channels)
                     }
                     Section(t("more.section.shop", "Магазин")) {
-                        row(.shop); row(.sellers); row(.sellerDashboard)
+                        row(.shop); row(.sellers)
                     }
                     Section(t("more.section.info", "Информация")) {
                         row(.directory); row(.articles); row(.clinics); row(.contacts)
