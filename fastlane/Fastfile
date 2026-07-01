@@ -28,7 +28,7 @@ platform :ios do
     # Apple portal, so match can't validate it. Nuke development signing (runs
     # non-interactively in CI) so the match() call below mints a fresh cert +
     # profile. This block is reverted immediately after the first green build.
-    match_nuke(type: "development", api_key: api_key)
+    match_nuke(type: "development", api_key: api_key, readonly: false)
 
     match(
       type: "development",
