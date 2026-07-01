@@ -24,31 +24,6 @@ platform :ios do
       api_key: api_key
     )
 
-    # ONE-OFF signing recovery: the stored development cert was revoked on the
-    # Apple portal, and `match nuke` can't run non-interactively in CI. So we
-    # clear the stale development cert + profiles straight from the match git
-    # storage; the match() call below then mints a fresh, portal-consistent
-    # cert + profile. This block is reverted right after the first green build.
-    sh(<<~'BASH')
-      set -e
-      REPO=/tmp/match_storage
-      rm -rf "$REPO"
-      HDR="AUTHORIZATION: basic ${MATCH_GIT_BASIC_AUTHORIZATION}"
-      git -c http.extraHeader="$HDR" clone --depth 1 "$MATCH_GIT_URL" "$REPO"
-      echo "=== match storage layout ==="; find "$REPO" -maxdepth 2 -not -path '*/.git/*' | sort
-      rm -f "$REPO"/certs/development/* "$REPO"/profiles/development/* 2>/dev/null || true
-      cd "$REPO"
-      git config user.email "ci@zoojoy.uz"; git config user.name "zoojoy-ci"
-      git add -A
-      if git diff --cached --quiet; then
-        echo "storage: nothing to clear (layout may differ — see listing above)"
-      else
-        git commit -m "recovery: clear stale development signing"
-        git -c http.extraHeader="$HDR" push origin HEAD
-        echo "storage: cleared stale development signing"
-      fi
-    BASH
-
     match(
       type: "development",
       readonly: false,
