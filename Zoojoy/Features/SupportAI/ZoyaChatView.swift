@@ -20,33 +20,84 @@ struct ZoyaMessage: Identifiable, Equatable {
     var image: UIImage? = nil
 }
 
+struct ZoyaConversation: Identifiable, Equatable {
+    let id: UUID
+    var title: String
+    var messages: [ZoyaMessage]
+    var updatedAt: Date
+}
+
 @MainActor
 final class ZoyaChatModel: ObservableObject {
-    /// Shared so the conversation survives closing/re-opening the cover.
+    /// Shared so conversations survive closing/re-opening the cover.
     static let shared = ZoyaChatModel()
 
-    @Published var messages: [ZoyaMessage] = [] { didSet { persist() } }
+    @Published var conversations: [ZoyaConversation] = []
+    @Published var currentId: UUID = UUID()
     @Published var input = ""
     @Published var sending = false
     @Published var assistantName = "Zoya"
     @Published var pendingImage: UIImage?
 
-    private let saveKey = "zoya.chat.history.v1"
-    init() { restore() }
+    private let saveKey = "zoya.conversations.v1"
+    private var newTitle: String { t("zoya.newChat", "Новый чат") }
 
-    private struct Row: Codable { let role: String; let text: String }
+    init() {
+        restore()
+        if conversations.isEmpty { conversations = [ZoyaConversation(id: UUID(), title: newTitle, messages: [], updatedAt: .now)] }
+        currentId = conversations.first!.id
+        greetIfEmpty()
+    }
+
+    // MARK: - Current conversation as a mutable proxy
+    private var idx: Int { conversations.firstIndex { $0.id == currentId } ?? 0 }
+    var messages: [ZoyaMessage] {
+        get { conversations.indices.contains(idx) ? conversations[idx].messages : [] }
+        set {
+            guard conversations.indices.contains(idx) else { return }
+            conversations[idx].messages = newValue
+            conversations[idx].updatedAt = .now
+            if conversations[idx].title == newTitle, let first = newValue.first(where: { $0.role == .user }), !first.text.isEmpty {
+                conversations[idx].title = String(first.text.prefix(40))
+            }
+            persist()
+        }
+    }
+
+    // MARK: - Conversation management (ChatGPT-style)
+    func newConversation() {
+        let c = ZoyaConversation(id: UUID(), title: newTitle, messages: [], updatedAt: .now)
+        conversations.insert(c, at: 0)
+        currentId = c.id
+        greetIfEmpty()
+        persist()
+    }
+    func select(_ id: UUID) { currentId = id }
+    func delete(_ id: UUID) {
+        conversations.removeAll { $0.id == id }
+        if conversations.isEmpty { conversations = [ZoyaConversation(id: UUID(), title: newTitle, messages: [], updatedAt: .now)] }
+        if !conversations.contains(where: { $0.id == currentId }) { currentId = conversations.first!.id }
+        greetIfEmpty(); persist()
+    }
+    func clearHistory() { conversations = []; newConversation() }
+
+    private struct MRow: Codable { let role: String; let text: String }
+    private struct CRow: Codable { let id: UUID; let title: String; let messages: [MRow]; let updatedAt: Date }
     private func persist() {
-        let rows = messages.map { Row(role: $0.role == .user ? "user" : "assistant", text: $0.text) }
-        if let data = try? JSONEncoder().encode(rows) { UserDefaults.standard.set(data, forKey: saveKey) }
+        let rows = conversations.map { c in
+            CRow(id: c.id, title: c.title,
+                 messages: c.messages.map { MRow(role: $0.role == .user ? "user" : "assistant", text: $0.text) },
+                 updatedAt: c.updatedAt) }
+        if let d = try? JSONEncoder().encode(rows) { UserDefaults.standard.set(d, forKey: saveKey) }
     }
     private func restore() {
-        guard let data = UserDefaults.standard.data(forKey: saveKey),
-              let rows = try? JSONDecoder().decode([Row].self, from: data) else { return }
-        messages = rows.map { ZoyaMessage(role: $0.role == "user" ? .user : .assistant, text: $0.text) }
+        guard let d = UserDefaults.standard.data(forKey: saveKey),
+              let rows = try? JSONDecoder().decode([CRow].self, from: d) else { return }
+        conversations = rows.map { r in
+            ZoyaConversation(id: r.id, title: r.title,
+                             messages: r.messages.map { ZoyaMessage(role: $0.role == "user" ? .user : .assistant, text: $0.text) },
+                             updatedAt: r.updatedAt) }
     }
-
-    /// Called from Settings → "Очистить чат с Zoya".
-    func clearHistory() { messages = [] }
 
     private func turns() -> [SupportAIAPI.Turn] {
         messages.map { .init(role: $0.role == .user ? "user" : "assistant", content: $0.text) }
@@ -55,40 +106,39 @@ final class ZoyaChatModel: ObservableObject {
     func greetIfEmpty() {
         guard messages.isEmpty else { return }
         messages.append(.init(role: .assistant,
-            text: t("zoya.greeting", "Привет! Я Zoya — помощник Zoojoy. Спросите, как добавить питомца, про усыновление, чаты или ваш аккаунт. 🐾")))
+            text: t("zoya.greeting", "Привет! Я Zoya — помощник Zoojoy. Спросите, как добавить питомца, про усыновление, чаты, аккаунт — или пришлите фото. 🐾")))
     }
 
     func send() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !sending else { return }
         let img = pendingImage
+        guard (!text.isEmpty || img != nil), !sending else { return }
         input = ""; pendingImage = nil
         let history = turns()
-        messages.append(.init(role: .user, text: text, image: img))
-        deliver(text, history: history)
+        messages.append(.init(role: .user, text: text.isEmpty ? t("zoya.photoMsg", "📷 Фото") : text, image: img))
+        let b64 = img.flatMap { $0.jpegData(compressionQuality: 0.6)?.base64EncodedString() }
+        deliver(text, history: history, image: b64)
     }
 
-    /// Used by the voice screen: append the spoken turn and return the reply
-    /// text so it can be read aloud. Returns nil on failure.
     func sendVoice(_ text: String) async -> String? {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
         let history = turns()
         messages.append(.init(role: .user, text: clean))
-        return await deliverAwaiting(clean, history: history)
+        return await deliverAwaiting(clean, history: history, image: nil)
     }
 
-    private func deliver(_ text: String, history: [SupportAIAPI.Turn]) {
+    private func deliver(_ text: String, history: [SupportAIAPI.Turn], image: String?) {
         sending = true
-        Task { _ = await deliverAwaiting(text, history: history) }
+        Task { _ = await deliverAwaiting(text, history: history, image: image) }
     }
 
     @discardableResult
-    private func deliverAwaiting(_ text: String, history: [SupportAIAPI.Turn]) async -> String? {
+    private func deliverAwaiting(_ text: String, history: [SupportAIAPI.Turn], image: String?) async -> String? {
         sending = true
         defer { sending = false }
         do {
-            let r = try await SupportAIAPI.send(text, history: history)
+            let r = try await SupportAIAPI.send(text, history: history, image: image)
             if let name = r.assistant, !name.isEmpty { assistantName = name }
             let reply = (r.reply?.isEmpty == false ? r.reply : nil) ?? r.detail
                 ?? t("zoya.empty", "Хм, не совсем понял. Переформулируйте, пожалуйста.")
@@ -148,6 +198,7 @@ struct ZoyaChatView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = ZoyaChatModel.shared
     @State private var showTalk = false
+    @State private var showConversations = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
 
@@ -163,13 +214,20 @@ struct ZoyaChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text(model.assistantName).font(.headline)
+                    Button { showConversations = true } label: { Image(systemName: "line.3.horizontal") }
+                        .accessibilityLabel(t("zoya.conversations", "Мои чаты с Zoya"))
                 }
+                ToolbarItem(placement: .principal) { Text(model.assistantName).font(.headline) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    HStack(spacing: 16) {
+                        Button { model.newConversation() } label: { Image(systemName: "square.and.pencil") }
+                            .accessibilityLabel(t("zoya.newChat", "Новый чат"))
+                        Button { dismiss() } label: { Image(systemName: "xmark") }
+                    }
                 }
             }
             .sheet(isPresented: $showTalk) { ZoyaTalkView(model: model) }
+            .sheet(isPresented: $showConversations) { ZoyaConversationsDrawer(model: model, isPresented: $showConversations) }
             .onAppear { model.greetIfEmpty() }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
@@ -246,6 +304,53 @@ struct ZoyaChatView: View {
 
     private var canSend: Bool {
         !model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.sending
+    }
+}
+
+// MARK: - Conversations drawer (ChatGPT-style manager)
+
+private struct ZoyaConversationsDrawer: View {
+    @ObservedObject var model: ZoyaChatModel
+    @Binding var isPresented: Bool
+    var body: some View {
+        NavigationStack {
+            List {
+                Button {
+                    model.newConversation(); isPresented = false
+                } label: {
+                    Label(t("zoya.newChat", "Новый чат"), systemImage: "square.and.pencil")
+                        .foregroundStyle(ZoyaTint.violet).fontWeight(.semibold)
+                }
+                Section(t("zoya.myChats", "Мои чаты")) {
+                    ForEach(model.conversations) { c in
+                        Button { model.select(c.id); isPresented = false } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(c.title).lineLimit(1).foregroundStyle(.primary)
+                                    if let last = c.messages.last(where: { !$0.text.isEmpty }) {
+                                        Text(last.text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                                if c.id == model.currentId {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(ZoyaTint.violet)
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        offsets.map { model.conversations[$0].id }.forEach { model.delete($0) }
+                    }
+                }
+            }
+            .navigationTitle(t("zoya.conversations", "Чаты с Zoya"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(t("common.done", "Готово")) { isPresented = false }
+                }
+            }
+        }
     }
 }
 
