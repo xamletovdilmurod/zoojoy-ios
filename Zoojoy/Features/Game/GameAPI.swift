@@ -1,0 +1,70 @@
+import Foundation
+
+/// ZooQuest network client — the location catch game. Snake_case JSON is
+/// converted to camelCase by `APIClient.decoder`, so plain camelCase
+/// properties map straight through (same as the chat models).
+enum GameAPI {
+    private static var api: APIClient { .shared }
+
+    struct Creature: Decodable, Identifiable, Equatable {
+        let id: Int
+        let title: String
+        let photoUrl: String?
+        let lat: Double
+        let lon: Double
+        let catchRadiusM: Int
+        let rarity: String
+        let points: Int
+        let placedByName: String?
+        let distanceM: Int?
+    }
+
+    struct CaptureResult: Decodable {
+        let caught: Bool?
+        let new: Bool?
+        let points: Int?
+        let detail: String?
+        let distanceM: Int?
+        let catchRadiusM: Int?
+        let creature: Creature?
+    }
+
+    struct CollectionItem: Decodable, Identifiable, Equatable {
+        let id: Int
+        let title: String
+        let photoUrl: String?
+        let rarity: String
+        let points: Int
+    }
+    struct Collection: Decodable { let totalPoints: Int; let count: Int; let items: [CollectionItem] }
+
+    struct LeaderRow: Decodable, Identifiable {
+        var id: Int { rank }
+        let rank: Int
+        let name: String
+        let catches: Int
+        let points: Int
+        let isMe: Bool
+    }
+    struct Leaderboard: Decodable { let leaderboard: [LeaderRow] }
+
+    static func nearby(lat: Double, lon: Double, radiusKm: Double = 5) async throws -> [Creature] {
+        try await api.request("game/creatures/nearby/?lat=\(lat)&lon=\(lon)&radius_km=\(radiusKm)")
+    }
+
+    private struct PlaceUnused: Encodable {}
+    static func place(title: String, photo: Data, lat: Double, lon: Double, rarity: String) async throws -> Creature {
+        let file = APIClient.MultipartFile(field: "photo", filename: "creature.jpg", mime: "image/jpeg", data: photo)
+        return try await api.upload("game/creatures/",
+                                    fields: ["title": title, "lat": String(lat), "lon": String(lon), "rarity": rarity],
+                                    files: [file])
+    }
+
+    private struct CapBody: Encodable { let lat: Double; let lon: Double }
+    static func capture(_ id: Int, lat: Double, lon: Double) async throws -> CaptureResult {
+        try await api.request("game/creatures/\(id)/capture/", method: .post, body: CapBody(lat: lat, lon: lon))
+    }
+
+    static func collection() async throws -> Collection { try await api.request("game/collection/") }
+    static func leaderboard() async throws -> Leaderboard { try await api.request("game/leaderboard/") }
+}

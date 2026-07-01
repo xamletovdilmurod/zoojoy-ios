@@ -1,0 +1,398 @@
+import SwiftUI
+import MapKit
+import CoreLocation
+import PhotosUI
+
+// MARK: - Palette / rarity
+
+enum QuestTint {
+    static let coral  = Color(red: 1.00, green: 0.42, blue: 0.42)
+    static let violet = Color(red: 0.49, green: 0.36, blue: 0.99)
+    static let grad = LinearGradient(colors: [coral, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static func rarity(_ r: String) -> Color {
+        switch r {
+        case "epic": return Color(red: 1.0, green: 0.72, blue: 0.2)
+        case "rare": return violet
+        default:     return Color.gray
+        }
+    }
+    static func rarityLabel(_ r: String) -> String {
+        switch r {
+        case "epic": return t("quest.epic", "Эпический")
+        case "rare": return t("quest.rare", "Редкий")
+        default:     return t("quest.common", "Обычный")
+        }
+    }
+}
+
+extension GameAPI.Creature {
+    var coord: CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
+    var inRange: Bool { (distanceM ?? .max) <= catchRadiusM }
+}
+
+// MARK: - Location
+
+final class GameLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
+    private let mgr = CLLocationManager()
+    @Published var coord: CLLocationCoordinate2D?
+    @Published var denied = false
+
+    override init() {
+        super.init()
+        mgr.delegate = self
+        mgr.desiredAccuracy = kCLLocationAccuracyBest
+    }
+    func start() { mgr.requestWhenInUseAuthorization(); mgr.startUpdatingLocation() }
+    func stop() { mgr.stopUpdatingLocation() }
+
+    func locationManager(_ m: CLLocationManager, didUpdateLocations locs: [CLLocation]) {
+        guard let l = locs.last else { return }
+        Task { @MainActor in self.coord = l.coordinate }
+    }
+    func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        switch m.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways: m.startUpdatingLocation()
+        case .denied, .restricted: Task { @MainActor in self.denied = true }
+        default: break
+        }
+    }
+}
+
+// MARK: - View model
+
+@MainActor
+final class ZooQuestVM: ObservableObject {
+    @Published var creatures: [GameAPI.Creature] = []
+    @Published var collection: GameAPI.Collection?
+    @Published var leaderboard: [GameAPI.LeaderRow] = []
+    @Published var toast: String?
+    @Published var busy = false
+
+    func refreshNearby(_ c: CLLocationCoordinate2D) async {
+        if let list = try? await GameAPI.nearby(lat: c.latitude, lon: c.longitude) {
+            creatures = list
+        }
+    }
+    func loadCollection() async { collection = try? await GameAPI.collection() }
+    func loadLeaderboard() async {
+        if let b = try? await GameAPI.leaderboard() { leaderboard = b.leaderboard }
+    }
+
+    func capture(_ creature: GameAPI.Creature, at c: CLLocationCoordinate2D) async -> Bool {
+        busy = true; defer { busy = false }
+        do {
+            let r = try await GameAPI.capture(creature.id, lat: c.latitude, lon: c.longitude)
+            if r.caught == true {
+                creatures.removeAll { $0.id == creature.id }
+                await loadCollection()
+                flash("🎉 " + t("quest.caught", "Поймал!") + " +\(r.points ?? creature.points)")
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                return true
+            } else {
+                flash(r.detail ?? t("quest.tooFar", "Подойдите ближе"))
+                return false
+            }
+        } catch {
+            flash(t("quest.tooFar", "Подойдите ближе"))
+            return false
+        }
+    }
+
+    func place(title: String, photo: Data, at c: CLLocationCoordinate2D, rarity: String) async -> Bool {
+        busy = true; defer { busy = false }
+        do {
+            _ = try await GameAPI.place(title: title, photo: photo, lat: c.latitude, lon: c.longitude, rarity: rarity)
+            flash("📍 " + t("quest.placed", "Спрятано! Пусть найдут."))
+            return true
+        } catch {
+            flash(t("quest.placeFailed", "Не удалось спрятать. Попробуйте снова."))
+            return false
+        }
+    }
+
+    private func flash(_ s: String) {
+        toast = s
+        Task { try? await Task.sleep(nanoseconds: 2_400_000_000); if toast == s { toast = nil } }
+    }
+}
+
+// MARK: - Mini-app shell (own liquid-glass bottom bar)
+
+struct ZooQuestView: View {
+    enum Tab { case map, collection, board }
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var vm = ZooQuestVM()
+    @StateObject private var loc = GameLocation()
+    @State private var tab: Tab = .map
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Group {
+                switch tab {
+                case .map:        QuestMapTab(vm: vm, loc: loc)
+                case .collection: QuestCollectionTab(vm: vm)
+                case .board:      QuestBoardTab(vm: vm)
+                }
+            }
+            .ignoresSafeArea(edges: .bottom)
+
+            glassBar
+            if let toast = vm.toast { toastView(toast) }
+        }
+        .overlay(alignment: .top) { header }
+        .onAppear { loc.start(); Task { await vm.loadCollection() } }
+        .onDisappear { loc.stop() }
+        .onChange(of: loc.coord?.latitude) { _, _ in
+            if let c = loc.coord { Task { await vm.refreshNearby(c) } }
+        }
+        .onChange(of: tab) { _, newTab in
+            if newTab == .board { Task { await vm.loadLeaderboard() } }
+            if newTab == .collection { Task { await vm.loadCollection() } }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            HStack(spacing: 8) {
+                Image(systemName: "pawprint.circle.fill").font(.title2).foregroundStyle(QuestTint.grad)
+                Text("ZooQuest").font(.title3.bold())
+            }
+            Spacer()
+            if let pts = vm.collection?.totalPoints {
+                Text("\(pts) ★").font(.subheadline.bold())
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
+        }
+        .padding(.horizontal, 16).padding(.top, 8)
+    }
+
+    private var glassBar: some View {
+        HStack(spacing: 0) {
+            barItem(.map, "map.fill", t("quest.tab.map", "Карта"))
+            barItem(.collection, "square.grid.2x2.fill", t("quest.tab.collection", "Коллекция"))
+            barItem(.board, "trophy.fill", t("quest.tab.board", "Рейтинг"))
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(.white.opacity(0.12)))
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+        .padding(.horizontal, 40).padding(.bottom, 10)
+    }
+
+    private func barItem(_ t: Tab, _ icon: String, _ label: String) -> some View {
+        Button { withAnimation(.snappy) { tab = t } } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                Text(label).font(.system(size: 10, weight: .medium))
+            }
+            .foregroundStyle(tab == t ? AnyShapeStyle(QuestTint.grad) : AnyShapeStyle(Color.secondary))
+            .frame(maxWidth: .infinity)
+            .scaleEffect(tab == t ? 1.08 : 1)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toastView(_ s: String) -> some View {
+        Text(s).font(.subheadline.bold()).foregroundStyle(.white)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(Color.black.opacity(0.82), in: Capsule())
+            .padding(.bottom, 96)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+// MARK: - Map tab
+
+private struct QuestMapTab: View {
+    @ObservedObject var vm: ZooQuestVM
+    @ObservedObject var loc: GameLocation
+    @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var selected: GameAPI.Creature?
+    @State private var showPlace = false
+
+    var body: some View {
+        Map(position: $camera) {
+            UserAnnotation()
+            ForEach(vm.creatures) { c in
+                Annotation(c.title, coordinate: c.coord) { pin(c) }
+            }
+        }
+        .mapControls { MapUserLocationButton(); MapCompass() }
+        .overlay(alignment: .bottomTrailing) {
+            Button { showPlace = true } label: {
+                Image(systemName: "plus").font(.title2.bold()).foregroundStyle(.white)
+                    .frame(width: 56, height: 56).background(QuestTint.grad, in: Circle())
+                    .shadow(color: QuestTint.violet.opacity(0.4), radius: 12, y: 5)
+            }
+            .padding(.trailing, 18).padding(.bottom, 86)
+        }
+        .sheet(item: $selected) { c in CaptureSheet(creature: c, vm: vm, coord: loc.coord) }
+        .sheet(isPresented: $showPlace) { PlaceSheet(vm: vm, coord: loc.coord) }
+    }
+
+    private func pin(_ c: GameAPI.Creature) -> some View {
+        Button { selected = c } label: {
+            ZStack {
+                Circle().fill(QuestTint.rarity(c.rarity)).frame(width: 44, height: 44)
+                    .overlay(Circle().stroke(.white, lineWidth: 2))
+                    .shadow(radius: 3)
+                if let u = c.photoUrl, let url = URL(string: u) {
+                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Image(systemName: "pawprint.fill").foregroundStyle(.white) }
+                        .frame(width: 38, height: 38).clipShape(Circle())
+                } else {
+                    Image(systemName: "pawprint.fill").foregroundStyle(.white)
+                }
+            }
+        }
+    }
+}
+
+private struct CaptureSheet: View {
+    let creature: GameAPI.Creature
+    @ObservedObject var vm: ZooQuestVM
+    let coord: CLLocationCoordinate2D?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 16) {
+            if let u = creature.photoUrl, let url = URL(string: u) {
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                    .frame(height: 200).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 18))
+            }
+            Text(creature.title).font(.title2.bold())
+            HStack(spacing: 10) {
+                Text(QuestTint.rarityLabel(creature.rarity)).font(.caption.bold())
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(QuestTint.rarity(creature.rarity).opacity(0.2), in: Capsule())
+                Text("+\(creature.points) ★").font(.caption.bold())
+                if let d = creature.distanceM { Text("· \(d) " + t("quest.m", "м")).font(.caption).foregroundStyle(.secondary) }
+            }
+            Button {
+                guard let c = coord else { return }
+                Task { if await vm.capture(creature, at: c) { dismiss() } }
+            } label: {
+                Text(creature.inRange ? t("quest.catch", "Поймать") : t("quest.getCloser", "Подойдите ближе"))
+                    .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity).padding()
+                    .background(creature.inRange ? AnyShapeStyle(QuestTint.grad) : AnyShapeStyle(Color.secondary.opacity(0.4)), in: RoundedRectangle(cornerRadius: 16))
+            }
+            .disabled(!creature.inRange || vm.busy || coord == nil)
+        }
+        .padding(20)
+        .presentationDetents([.medium])
+    }
+}
+
+private struct PlaceSheet: View {
+    @ObservedObject var vm: ZooQuestVM
+    let coord: CLLocationCoordinate2D?
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var rarity = "common"
+    @State private var item: PhotosPickerItem?
+    @State private var image: UIImage?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(t("quest.photo", "Фото питомца")) {
+                    PhotosPicker(selection: $item, matching: .images) {
+                        if let image { Image(uiImage: image).resizable().scaledToFill().frame(height: 160).clipShape(RoundedRectangle(cornerRadius: 12)) }
+                        else { Label(t("quest.pickPhoto", "Выбрать фото"), systemImage: "photo.badge.plus") }
+                    }
+                }
+                Section(t("quest.title", "Название")) {
+                    TextField(t("quest.titlePlaceholder", "Например, Барсик"), text: $title)
+                }
+                Section(t("quest.rarity", "Редкость")) {
+                    Picker("", selection: $rarity) {
+                        Text(t("quest.common", "Обычный")).tag("common")
+                        Text(t("quest.rare", "Редкий")).tag("rare")
+                        Text(t("quest.epic", "Эпический")).tag("epic")
+                    }.pickerStyle(.segmented)
+                }
+                Section {
+                    Text(t("quest.placeHint", "Питомец появится на вашем текущем месте. Другие игроки должны прийти сюда, чтобы поймать его.")).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(t("quest.hide", "Спрятать питомца"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button(t("common.cancel", "Отмена")) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(t("quest.hideHere", "Спрятать")) {
+                        guard let c = coord, let img = image,
+                              let data = img.jpegData(compressionQuality: 0.8), !title.isEmpty else { return }
+                        Task { if await vm.place(title: title, photo: data, at: c, rarity: rarity) {
+                            if let c2 = coord { await vm.refreshNearby(c2) }; dismiss() } }
+                    }.disabled(image == nil || title.isEmpty || coord == nil || vm.busy)
+                }
+            }
+            .onChange(of: item) { _, newItem in
+                guard let newItem else { return }
+                Task { if let d = try? await newItem.loadTransferable(type: Data.self), let ui = UIImage(data: d) { image = ui } }
+            }
+        }
+    }
+}
+
+// MARK: - Collection tab
+
+private struct QuestCollectionTab: View {
+    @ObservedObject var vm: ZooQuestVM
+    private let cols = [GridItem(.adaptive(minimum: 104), spacing: 12)]
+
+    var body: some View {
+        ScrollView {
+            if let col = vm.collection, !col.items.isEmpty {
+                LazyVGrid(columns: cols, spacing: 12) {
+                    ForEach(col.items) { c in
+                        VStack(spacing: 6) {
+                            if let u = c.photoUrl, let url = URL(string: u) {
+                                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                                    .frame(width: 100, height: 100).clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .overlay(alignment: .topTrailing) {
+                                        Circle().fill(QuestTint.rarity(c.rarity)).frame(width: 12, height: 12).padding(6)
+                                    }
+                            }
+                            Text(c.title).font(.caption).lineLimit(1)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 60).padding(.bottom, 100)
+            } else {
+                ContentUnavailableView(t("quest.emptyTitle", "Пока пусто"),
+                                       systemImage: "pawprint",
+                                       description: Text(t("quest.emptyBody", "Найдите питомцев на карте и поймайте их!")))
+                    .padding(.top, 120)
+            }
+        }
+    }
+}
+
+// MARK: - Leaderboard tab
+
+private struct QuestBoardTab: View {
+    @ObservedObject var vm: ZooQuestVM
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                ForEach(vm.leaderboard) { r in
+                    HStack(spacing: 12) {
+                        Text("\(r.rank)").font(.headline).frame(width: 30)
+                            .foregroundStyle(r.rank <= 3 ? AnyShapeStyle(QuestTint.grad) : AnyShapeStyle(Color.secondary))
+                        Text(r.name).fontWeight(r.isMe ? .bold : .regular)
+                        Spacer()
+                        Text("\(r.points) ★").font(.subheadline.bold())
+                        Text("· \(r.catches)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(r.isMe ? QuestTint.violet.opacity(0.12) : Color(.secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 60).padding(.bottom, 100)
+        }
+    }
+}

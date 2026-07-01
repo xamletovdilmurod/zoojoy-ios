@@ -236,6 +236,8 @@ struct MoreMenuView: View {
     /// The staff Работа mini-app launches full-screen (its own tabs + chrome),
     /// so it's a cover — NOT a swapped-in section page like the other rows.
     @State private var showWork = false
+    /// ZooQuest launches full-screen with its own liquid-glass bar — also a cover.
+    @State private var showZooQuest = false
 
     var body: some View {
         ZStack {
@@ -250,6 +252,9 @@ struct MoreMenuView: View {
         .fullScreenCover(isPresented: $showWork) {
             WorkMiniAppView()
         }
+        .fullScreenCover(isPresented: $showZooQuest) {
+            ZooQuestView()
+        }
     }
 
     private var menu: some View {
@@ -262,6 +267,27 @@ struct MoreMenuView: View {
                     }
                     Section(t("more.section.shop", "Магазин")) {
                         row(.shop); row(.sellers)
+                    }
+                    Section(t("more.section.play", "Игры")) {
+                        Button {
+                            var tx = Transaction(); tx.disablesAnimations = true
+                            withTransaction(tx) { showZooQuest = true }
+                        } label: {
+                            Label("ZooQuest", systemImage: "map.circle.fill")
+                                .foregroundStyle(.primary)
+                                .padding(.vertical, 12).padding(.horizontal, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
+                        .listRowBackground(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+                                .padding(.vertical, 3))
+                        .listRowSeparator(.hidden)
                     }
                     Section(t("more.section.info", "Информация")) {
                         row(.directory); row(.articles); row(.clinics); row(.contacts)
