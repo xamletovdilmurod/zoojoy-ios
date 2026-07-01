@@ -22,11 +22,31 @@ struct ZoyaMessage: Identifiable, Equatable {
 
 @MainActor
 final class ZoyaChatModel: ObservableObject {
-    @Published var messages: [ZoyaMessage] = []
+    /// Shared so the conversation survives closing/re-opening the cover.
+    static let shared = ZoyaChatModel()
+
+    @Published var messages: [ZoyaMessage] = [] { didSet { persist() } }
     @Published var input = ""
     @Published var sending = false
     @Published var assistantName = "Zoya"
     @Published var pendingImage: UIImage?
+
+    private let saveKey = "zoya.chat.history.v1"
+    init() { restore() }
+
+    private struct Row: Codable { let role: String; let text: String }
+    private func persist() {
+        let rows = messages.map { Row(role: $0.role == .user ? "user" : "assistant", text: $0.text) }
+        if let data = try? JSONEncoder().encode(rows) { UserDefaults.standard.set(data, forKey: saveKey) }
+    }
+    private func restore() {
+        guard let data = UserDefaults.standard.data(forKey: saveKey),
+              let rows = try? JSONDecoder().decode([Row].self, from: data) else { return }
+        messages = rows.map { ZoyaMessage(role: $0.role == "user" ? .user : .assistant, text: $0.text) }
+    }
+
+    /// Called from Settings → "Очистить чат с Zoya".
+    func clearHistory() { messages = [] }
 
     private func turns() -> [SupportAIAPI.Turn] {
         messages.map { .init(role: $0.role == .user ? "user" : "assistant", content: $0.text) }
@@ -97,10 +117,10 @@ struct ZoyaOrb: View {
                 .stroke(.white.opacity(0.35), lineWidth: size * 0.03)
                 .scaleEffect(pulse ? 1.12 : 0.92)
                 .opacity(pulse ? 0 : 0.8)
-            Image(systemName: "sparkles")
-                .font(.system(size: size * 0.42, weight: .bold))
+            Image(systemName: "bubbles.and.sparkles.fill")
+                .font(.system(size: size * 0.52, weight: .bold))
                 .foregroundStyle(.white)
-                .scaleEffect(pulse ? 1.06 : 1.0)
+                .scaleEffect(pulse ? 1.08 : 1.0)
         }
         .frame(width: size, height: size)
         .shadow(color: ZoyaTint.violet.opacity(0.45), radius: size * 0.22, y: size * 0.1)
@@ -126,7 +146,7 @@ struct ZoyaFloatingButton: View {
 
 struct ZoyaChatView: View {
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var model = ZoyaChatModel()
+    @ObservedObject private var model = ZoyaChatModel.shared
     @State private var showTalk = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
@@ -143,10 +163,7 @@ struct ZoyaChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 8) {
-                        ZoyaOrb(size: 26, active: false)
-                        Text(model.assistantName).font(.headline)
-                    }
+                    Text(model.assistantName).font(.headline)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -240,7 +257,7 @@ private struct ZoyaBubble: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            if mine { Spacer(minLength: 40) } else { ZoyaOrb(size: 28, active: false) }
+            if mine { Spacer(minLength: 40) }
             VStack(alignment: mine ? .trailing : .leading, spacing: 6) {
                 if let img = message.image {
                     Image(uiImage: img).resizable().scaledToFill()
@@ -263,25 +280,27 @@ private struct ZoyaBubble: View {
 }
 
 private struct TypingRow: View {
-    @State private var phase = 0
+    @State private var anim = false
     var body: some View {
         HStack(spacing: 8) {
-            ZoyaOrb(size: 28, active: false)
-            HStack(spacing: 4) {
-                ForEach(0..<3) { i in
-                    Circle().fill(Color.secondary)
-                        .frame(width: 7, height: 7)
-                        .opacity(phase == i ? 1 : 0.3)
+            HStack(spacing: 8) {
+                Text(t("zoya.thinking", "Zoya думает"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    ForEach(0..<3) { i in
+                        Circle().fill(ZoyaTint.violet)
+                            .frame(width: 6, height: 6)
+                            .scaleEffect(anim ? 1.0 : 0.35)
+                            .opacity(anim ? 1 : 0.3)
+                            .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)
+                                        .delay(Double(i) * 0.18), value: anim)
+                    }
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
+            .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Color(.secondarySystemGroupedBackground), in: Capsule())
             Spacer(minLength: 40)
         }
-        .onAppear {
-            Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { _ in
-                phase = (phase + 1) % 3
-            }
-        }
+        .onAppear { anim = true }
     }
 }

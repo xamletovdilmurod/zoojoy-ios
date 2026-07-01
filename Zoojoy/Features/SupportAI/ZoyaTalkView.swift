@@ -151,13 +151,9 @@ struct ZoyaTalkView: View {
             }
             Spacer()
 
-            ZStack {
-                Circle().fill(ZoyaTint.grad.opacity(0.18))
-                    .frame(width: 240, height: 240)
-                    .scaleEffect(1 + voice.level * 0.4)
-                ZoyaOrb(size: 150, active: voice.phase == .listening || voice.phase == .speaking)
-            }
-            .animation(.easeOut(duration: 0.15), value: voice.level)
+            TalkOrb(level: voice.level,
+                    active: voice.phase == .listening || voice.phase == .speaking,
+                    icon: talkIcon)
 
             Text(statusText).font(.headline).foregroundStyle(.secondary)
             if !voice.transcript.isEmpty {
@@ -196,5 +192,51 @@ struct ZoyaTalkView: View {
         case .speaking:  return t("zoya.speaking", "Отвечаю…")
         case .denied:    return t("zoya.noAccess", "Нет доступа к микрофону")
         }
+    }
+
+    private var talkIcon: String {
+        switch voice.phase {
+        case .speaking:  return "waveform"
+        case .thinking:  return "ellipsis"
+        case .listening: return "mic.fill"
+        default:         return "mic"
+        }
+    }
+}
+
+/// Reactive voice visualizer — breathing sound-wave rings + an audio-level-driven
+/// core. No AI glyph; purely a "she's listening/speaking" indicator.
+private struct TalkOrb: View {
+    let level: CGFloat
+    let active: Bool
+    let icon: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var breathe = false
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<3, id: \.self) { i in
+                Circle().stroke(ZoyaTint.violet.opacity(0.22), lineWidth: 2)
+                    .frame(width: 150, height: 150)
+                    .scaleEffect(breathe ? 1.7 : 0.85)
+                    .opacity(breathe ? 0 : 0.5)
+                    .animation(reduceMotion ? .default
+                               : .easeOut(duration: 2.4).repeatForever(autoreverses: false).delay(Double(i) * 0.8),
+                               value: breathe)
+            }
+            Circle().fill(ZoyaTint.grad.opacity(0.16))
+                .frame(width: 200, height: 200)
+                .scaleEffect(1 + (active ? level : 0) * 0.55)
+            Circle().fill(ZoyaTint.grad)
+                .frame(width: 128, height: 128)
+                .scaleEffect(active ? 1 + level * 0.22 : 1.0)
+                .shadow(color: ZoyaTint.violet.opacity(0.5), radius: 22, y: 8)
+            Image(systemName: icon)
+                .font(.system(size: 42, weight: .bold)).foregroundStyle(.white)
+                .scaleEffect(active ? 1 + level * 0.15 : 1)
+        }
+        .frame(width: 260, height: 260)
+        .animation(.easeOut(duration: 0.12), value: level)
+        .onAppear { breathe = true }
     }
 }
