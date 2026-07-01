@@ -125,6 +125,8 @@ struct SignedInView: View {
     @StateObject private var profileStore = ProfileStore()
     /// Bound tab selection; the shell fires a selection haptic on change.
     @State private var tab = 0
+    /// Zoya support-assistant cover (floating orb over the tab bar).
+    @State private var showZoya = false
     /// App-wide round-video playback: the floating mini-player is hosted HERE so
     /// it keeps playing + follows you across tabs / when you leave the chat.
     @ObservedObject private var circlePlayback = CirclePlaybackBus.shared
@@ -173,6 +175,12 @@ struct SignedInView: View {
         )
         .ignoresSafeArea()
         .id(theme)
+        .overlay(alignment: .bottomTrailing) {
+            ZoyaFloatingButton { showZoya = true }
+                .padding(.trailing, 18)
+                .padding(.bottom, 92)
+        }
+        .fullScreenCover(isPresented: $showZoya) { ZoyaChatView() }
         .dismissKeyboardOnTap()
         // Floating round-video mini-player, hosted at the signed-in root so it
         // keeps playing and follows you across tabs / out of the chat. Shows

@@ -37,6 +37,8 @@
 	<string>Разреши доступ к камере, чтобы сфотографировать питомца и записывать видео-кружки.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Нужен доступ к микрофону для голосовых сообщений и видео-кружков.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Распознавание речи нужно, чтобы вы могли говорить с ассистентом Zoya голосом.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Нужен доступ к фото, чтобы прикладывать изображения питомца к объявлению.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
