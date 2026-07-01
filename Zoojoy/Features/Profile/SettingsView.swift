@@ -49,6 +49,8 @@ struct SettingsView: View {
     @State private var emojiPickerOpen = false
     @State private var showLogoutConfirm = false
     @State private var dmPrivacyOptimistic: String?
+    @State private var showZoya = false
+    @State private var confirmClearZoya = false
 
     private var me: MeDetail? { store.me }
     private var dmPrivacySelected: String { dmPrivacyOptimistic ?? me?.dmPrivacy ?? "everyone" }
@@ -83,10 +85,17 @@ struct SettingsView: View {
             downloadsSection
             if canUsePremiumDecor { decorSection }
             dmSection
+            zoyaSection
             logoutSection
         }
         .navigationTitle(t("profile.settings", "Настройки"))
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showZoya) { ZoyaChatView() }
+        .confirmationDialog(t("settings.zoya.clearTitle", "Очистить чат с Zoya?"),
+                            isPresented: $confirmClearZoya, titleVisibility: .visible) {
+            Button(t("settings.zoya.clear", "Очистить"), role: .destructive) { ZoyaChatModel.shared.clearHistory() }
+            Button(t("common.cancel", "Отмена"), role: .cancel) {}
+        }
         .task { if canUsePremiumDecor { await model.loadEmojiStatuses() } }
         .sheet(isPresented: $emojiPickerOpen) {
             EmojiStatusPicker(statuses: model.emojiStatuses,
@@ -256,6 +265,17 @@ struct SettingsView: View {
             } else {
                 withAnimation(.easeInOut(duration: 0.2)) { dmPrivacyOptimistic = previous }
                 model.error = t("settings.error.privacy", "Не удалось изменить настройку приватности")
+            }
+        }
+    }
+
+    private var zoyaSection: some View {
+        Section(t("settings.zoya.section", "AI-помощник")) {
+            Button { showZoya = true } label: {
+                Label(t("settings.zoya.open", "Открыть чат с Zoya"), systemImage: "bubbles.and.sparkles.fill")
+            }
+            Button(role: .destructive) { confirmClearZoya = true } label: {
+                Label(t("settings.zoya.clear", "Очистить историю с Zoya"), systemImage: "trash")
             }
         }
     }

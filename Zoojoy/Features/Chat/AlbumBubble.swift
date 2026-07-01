@@ -57,8 +57,10 @@ private struct AlbumCell: View {
                 Image(uiImage: ui).resizable().scaledToFill()
             } else if let url = message.displayImageURL {
                 AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
-            } else if message.kind == .video, let local = message.localMediaURL, local.isFileURL {
-                VideoThumb(url: local)
+            } else if message.kind == .video, let vurl = message.localMediaURL ?? message.attachmentURL {
+                // On re-enter the local temp file is gone; fall back to the server
+                // video URL so the frame still renders instead of a blank cell.
+                VideoThumb(url: vurl)
             }
             switch message.sendState {
             case .sending:

@@ -139,7 +139,7 @@ struct ZooQuestView: View {
             glassBar
             if let toast = vm.toast { toastView(toast) }
         }
-        .overlay(alignment: .top) { header }
+        .safeAreaInset(edge: .top) { header }
         .onAppear { loc.start(); Task { await vm.loadCollection() } }
         .onDisappear { loc.stop() }
         .onChange(of: loc.coord?.latitude) { _, _ in
@@ -152,20 +152,22 @@ struct ZooQuestView: View {
     }
 
     private var header: some View {
-        HStack {
-            HStack(spacing: 8) {
-                Image(systemName: "pawprint.circle.fill").font(.title2).foregroundStyle(QuestTint.grad)
-                Text("ZooQuest").font(.title3.bold())
-            }
+        HStack(spacing: 12) {
+            Image(systemName: "pawprint.circle.fill").font(.title2).foregroundStyle(QuestTint.grad)
+            Text("ZooQuest").font(.title3.bold())
             Spacer()
             if let pts = vm.collection?.totalPoints {
-                Text("\(pts) ★").font(.subheadline.bold())
+                Label("\(pts)", systemImage: "star.fill")
+                    .font(.subheadline.bold()).foregroundStyle(.orange)
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(.regularMaterial, in: Capsule())
             }
-            Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary) }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary)
+            }
         }
-        .padding(.horizontal, 16).padding(.top, 8)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.bar)
     }
 
     private var glassBar: some View {
@@ -228,7 +230,6 @@ private struct QuestMapTab: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .mapControls { MapUserLocationButton(); MapCompass() }
         .overlay(alignment: .bottom) { nearbyCarousel }
         .overlay(alignment: .bottomTrailing) { placeButton }
         .sheet(item: $selected) { c in CaptureSheet(creature: c, vm: vm, coord: loc.coord) }
@@ -399,18 +400,28 @@ private struct PlaceSheet: View {
     @State private var rarity = "common"
     @State private var item: PhotosPickerItem?
     @State private var image: UIImage?
+    @State private var camera: MapCameraPosition = .region(
+        MKCoordinateRegion(center: .init(latitude: 41.3111, longitude: 69.2797),
+                           span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)))
+    @State private var pin = CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797)
+
+    private var canSave: Bool { image != nil && !title.trimmingCharacters(in: .whitespaces).isEmpty && !vm.busy }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section(t("quest.photo", "Фото питомца")) {
+                Section(t("quest.photo", "Фото животного")) {
                     PhotosPicker(selection: $item, matching: .images) {
-                        if let image { Image(uiImage: image).resizable().scaledToFill().frame(height: 160).clipShape(RoundedRectangle(cornerRadius: 12)) }
-                        else { Label(t("quest.pickPhoto", "Выбрать фото"), systemImage: "photo.badge.plus") }
+                        if let image {
+                            Image(uiImage: image).resizable().scaledToFill()
+                                .frame(height: 160).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 12))
+                        } else {
+                            Label(t("quest.pickPhoto", "Выбрать фото"), systemImage: "photo.badge.plus")
+                        }
                     }
                 }
-                Section(t("quest.title", "Название")) {
-                    TextField(t("quest.titlePlaceholder", "Например, Барсик"), text: $title)
+                Section(t("quest.title", "Что за животное")) {
+                    TextField(t("quest.titlePlaceholder", "Напр. рыжий кот у подъезда"), text: $title)
                 }
                 Section(t("quest.rarity", "Редкость")) {
                     Picker("", selection: $rarity) {
@@ -419,26 +430,45 @@ private struct PlaceSheet: View {
                         Text(t("quest.epic", "Эпический")).tag("epic")
                     }.pickerStyle(.segmented)
                 }
-                Section {
-                    Text(t("quest.placeHint", "Питомец появится на вашем текущем месте. Другие игроки должны прийти сюда, чтобы поймать его.")).font(.footnote).foregroundStyle(.secondary)
+                Section(t("quest.where", "Где вы его видели?")) {
+                    ZStack {
+                        Map(position: $camera)
+                            .frame(height: 220)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .onMapCameraChange { ctx in pin = ctx.region.center }
+                        Image(systemName: "mappin.and.ellipse")
+                            .font(.title).foregroundStyle(QuestTint.coral)
+                            .shadow(radius: 2).allowsHitTesting(false)
+                    }
+                    .listRowInsets(EdgeInsets())
+                    Text(t("quest.whereHint", "Двигайте карту, чтобы метка встала на место, где вы видели животное — другие придут сюда его найти.")).font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle(t("quest.hide", "Спрятать питомца"))
+            .navigationTitle(t("quest.hide", "Отметить животное"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(t("common.cancel", "Отмена")) { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(t("quest.hideHere", "Спрятать")) {
-                        guard let c = coord, let img = image,
-                              let data = img.jpegData(compressionQuality: 0.8), !title.isEmpty else { return }
-                        Task { if await vm.place(title: title, photo: data, at: c, rarity: rarity) {
-                            if let c2 = coord { await vm.refreshNearby(c2) }; dismiss() } }
-                    }.disabled(image == nil || title.isEmpty || coord == nil || vm.busy)
+                    Button(t("quest.hideHere", "Отметить")) {
+                        guard let img = image, let data = img.jpegData(compressionQuality: 0.8) else { return }
+                        let where0 = pin
+                        Task {
+                            if await vm.place(title: title, photo: data, at: where0, rarity: rarity) {
+                                await vm.refreshNearby(where0); dismiss()
+                            }
+                        }
+                    }.disabled(!canSave)
                 }
             }
             .onChange(of: item) { _, newItem in
                 guard let newItem else { return }
                 Task { if let d = try? await newItem.loadTransferable(type: Data.self), let ui = UIImage(data: d) { image = ui } }
+            }
+            .onAppear {
+                if let c = coord {
+                    pin = c
+                    camera = .region(MKCoordinateRegion(center: c, span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)))
+                }
             }
         }
     }
