@@ -1171,6 +1171,10 @@ final class ConversationViewModel: ObservableObject {
             opt.text = p.text ?? ""
             opt.replyTo = p.replyTo
             opt.sendState = .sending
+            // Carry the album group id onto the restored bubble so a still-
+            // uploading album left mid-send re-groups into one album bubble on
+            // re-enter instead of splitting back into one-by-one media.
+            opt.mediaGroupId = p.mediaGroupId
             let url = p.localPath.map { URL(fileURLWithPath: $0) }
             switch p.kind {
             case "image":  opt.localMediaURL = url; opt.imageUploadUrl = url?.absoluteString

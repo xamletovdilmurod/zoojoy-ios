@@ -2,9 +2,12 @@ import SwiftUI
 import Speech
 import AVFoundation
 
-/// Voice conversation with Zoya: press to speak, she transcribes (ru-RU),
-/// answers via the same guarded backend, and reads the reply aloud. Turns join
-/// the shared chat transcript so text and voice stay in one conversation.
+/// Hands-free voice conversation with Zoya — like ChatGPT/Gemini voice mode.
+/// Tap ONCE to start; she then listens continuously, auto-detects when you
+/// stop talking (endpointing), thinks, and reads the reply aloud — then listens
+/// again automatically. You can interrupt her while she's speaking (or thinking)
+/// just by talking (barge-in). Acoustic echo cancellation keeps her own voice
+/// from triggering that. Turns join the shared chat transcript.
 @MainActor
 final class ZoyaVoiceEngine: NSObject, ObservableObject {
     enum Phase: Equatable { case idle, listening, thinking, speaking, denied }
@@ -12,85 +15,137 @@ final class ZoyaVoiceEngine: NSObject, ObservableObject {
     @Published var transcript = ""
     @Published var lastReply = ""
     @Published var level: CGFloat = 0        // rough mic level for the orb
+    @Published var sessionActive = false
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private let synth = AVSpeechSynthesizer()
+    private var sendTask: Task<Void, Never>?
     weak var model: ZoyaChatModel?
+
+    // Tuning
+    private let endpointSilence: TimeInterval = 1.1   // pause that ends your turn
+    private let bargeThreshold: CGFloat = 0.16        // mic level that counts as "you started talking"
+    private let bargeStreakNeeded = 6                 // consecutive loud buffers → barge-in (debounce)
+
+    private var endpoint: DispatchWorkItem?
+    private var heardSpeech = false
+    private var loudStreak = 0
 
     func requestAuth() {
         SFSpeechRecognizer.requestAuthorization { status in
             AVAudioApplication.requestRecordPermission { mic in
                 Task { @MainActor in
-                    self.phase = (status == .authorized && mic) ? .idle : .denied
+                    if status != .authorized || !mic { self.phase = .denied }
                 }
             }
         }
     }
 
-    func toggle() {
-        switch phase {
-        case .listening: stopAndSend()
-        case .idle:      startListening()
-        default:         break
-        }
+    /// Single entry point for the one button: start or end the whole conversation.
+    func toggleSession() {
+        if sessionActive { endSession() } else { startSession() }
     }
 
-    func startListening() {
-        guard phase == .idle || phase == .speaking else { return }
-        synth.stopSpeaking(at: .immediate)
-        transcript = ""
+    private func startSession() {
+        guard phase != .denied else { return }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try session.setCategory(.playAndRecord, mode: .voiceChat,
+                                    options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
 
-            let req = SFSpeechAudioBufferRecognitionRequest()
-            req.shouldReportPartialResults = true
-            request = req
-
             let input = engine.inputNode
+            // Acoustic echo cancellation: cancels Zoya's own TTS from the mic so
+            // her voice never trips barge-in while she's speaking.
+            try? input.setVoiceProcessingEnabled(true)
             let format = input.outputFormat(forBus: 0)
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-                self?.request?.append(buffer)
-                self?.updateLevel(buffer)
+                guard let self else { return }
+                self.request?.append(buffer)
+                let lvl = Self.rms(buffer)
+                Task { @MainActor in self.ingestLevel(lvl) }
             }
             engine.prepare()
             try engine.start()
-            phase = .listening
-
-            task = recognizer?.recognitionTask(with: req) { [weak self] result, error in
-                guard let self else { return }
-                if let result { Task { @MainActor in self.transcript = result.bestTranscription.formattedString } }
-                if error != nil { Task { @MainActor in self.teardownAudio() } }
-            }
+            sessionActive = true
+            beginListening()
         } catch {
-            phase = .idle
-            teardownAudio()
+            endSession()
         }
     }
 
-    func stopAndSend() {
+    /// Open the mic for one turn. Recognition runs until you pause (endpoint) or
+    /// send a final result; the audio engine itself keeps running across turns.
+    private func beginListening() {
+        guard sessionActive else { return }
+        stopRecognition()
+        transcript = ""
+        heardSpeech = false
+        loudStreak = 0
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        if #available(iOS 16.0, *) { req.addsPunctuation = true }
+        request = req
+        phase = .listening
+        task = recognizer?.recognitionTask(with: req) { [weak self] result, error in
+            guard let self else { return }
+            if let result {
+                let text = result.bestTranscription.formattedString
+                Task { @MainActor in self.onPartial(text, isFinal: result.isFinal) }
+            }
+            if error != nil {
+                Task { @MainActor in if self.phase == .listening { self.beginListening() } }
+            }
+        }
+    }
+
+    private func onPartial(_ text: String, isFinal: Bool) {
         guard phase == .listening else { return }
-        teardownAudio()
+        transcript = text
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count >= 2 { heardSpeech = true }
+        if isFinal {
+            finalizeTurn()
+        } else if heardSpeech {
+            // Reset the silence countdown; when partials stop arriving for
+            // `endpointSilence`, the turn ends and we send.
+            armEndpoint()
+        }
+    }
+
+    private func armEndpoint() {
+        endpoint?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.finalizeTurn() }
+        endpoint = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + endpointSilence, execute: work)
+    }
+
+    /// End of the user's turn → hand the text to the backend.
+    private func finalizeTurn() {
+        guard phase == .listening, sessionActive else { return }
+        endpoint?.cancel(); endpoint = nil
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { phase = .idle; return }
+        stopRecognition()
+        guard heardSpeech, text.count >= 2 else { beginListening(); return }
         phase = .thinking
-        Task {
-            let reply = await model?.sendVoice(text)
+        sendTask?.cancel()
+        sendTask = Task { [weak self] in
+            let reply = await self?.model?.sendVoice(text)
             await MainActor.run {
+                guard let self, self.sessionActive, self.phase == .thinking else { return }
                 self.lastReply = reply ?? ""
-                if let reply, !reply.isEmpty { self.speak(reply) } else { self.phase = .idle }
+                if let reply, !reply.isEmpty { self.speak(reply) } else { self.beginListening() }
             }
         }
     }
 
     private func speak(_ text: String) {
         phase = .speaking
-        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
+        loudStreak = 0
         let utter = AVSpeechUtterance(string: text)
         utter.voice = AVSpeechSynthesisVoice(language: "ru-RU")
         utter.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -98,38 +153,60 @@ final class ZoyaVoiceEngine: NSObject, ObservableObject {
         synth.speak(utter)
     }
 
-    private func updateLevel(_ buffer: AVAudioPCMBuffer) {
-        guard let ch = buffer.floatChannelData?[0] else { return }
+    /// The user started talking over Zoya (or over the "thinking" wait): stop
+    /// her, drop the in-flight reply, and listen fresh.
+    private func bargeIn() {
+        guard phase == .speaking || phase == .thinking else { return }
+        sendTask?.cancel(); sendTask = nil
+        synth.stopSpeaking(at: .immediate)
+        beginListening()
+    }
+
+    @MainActor private func ingestLevel(_ lvl: CGFloat) {
+        level = lvl
+        if phase == .speaking || phase == .thinking {
+            loudStreak = lvl > bargeThreshold ? loudStreak + 1 : 0
+            if loudStreak >= bargeStreakNeeded { loudStreak = 0; bargeIn() }
+        } else {
+            loudStreak = 0
+        }
+    }
+
+    private static func rms(_ buffer: AVAudioPCMBuffer) -> CGFloat {
+        guard let ch = buffer.floatChannelData?[0] else { return 0 }
         let n = Int(buffer.frameLength)
+        guard n > 0 else { return 0 }
         var sum: Float = 0
         for i in 0..<n { sum += ch[i] * ch[i] }
-        let rms = n > 0 ? sqrt(sum / Float(n)) : 0
-        let lvl = CGFloat(min(1, max(0, rms * 12)))
-        Task { @MainActor in self.level = lvl }
+        return CGFloat(min(1, max(0, sqrt(sum / Float(n)) * 12)))
     }
 
-    private func teardownAudio() {
-        engine.inputNode.removeTap(onBus: 0)
-        if engine.isRunning { engine.stop() }
+    private func stopRecognition() {
+        endpoint?.cancel(); endpoint = nil
         request?.endAudio(); request = nil
         task?.cancel(); task = nil
-        level = 0
     }
 
-    func stopEverything() {
-        teardownAudio()
+    func endSession() {
+        sessionActive = false
+        sendTask?.cancel(); sendTask = nil
+        stopRecognition()
         synth.stopSpeaking(at: .immediate)
+        engine.inputNode.removeTap(onBus: 0)
+        if engine.isRunning { engine.stop() }
+        try? engine.inputNode.setVoiceProcessingEnabled(false)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        phase = .idle
+        level = 0
+        transcript = ""
+        if phase != .denied { phase = .idle }
     }
 }
 
 extension ZoyaVoiceEngine: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         Task { @MainActor in
-            // Auto-resume listening for a natural back-and-forth.
-            self.phase = .idle
-            self.startListening()
+            // Finished speaking on her own → open the mic for the next turn.
+            if self.sessionActive, self.phase == .speaking { self.beginListening() }
         }
     }
 }
@@ -140,12 +217,12 @@ struct ZoyaTalkView: View {
     @StateObject private var voice = ZoyaVoiceEngine()
 
     var body: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 26) {
             HStack {
                 Text(t("zoya.talkTitle", "Разговор с") + " " + model.assistantName)
                     .font(.title3.bold())
                 Spacer()
-                Button { voice.stopEverything(); dismiss() } label: {
+                Button { voice.endSession(); dismiss() } label: {
                     Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary)
                 }
             }
@@ -155,7 +232,13 @@ struct ZoyaTalkView: View {
                     active: voice.phase == .listening || voice.phase == .speaking,
                     icon: talkIcon)
 
-            Text(statusText).font(.headline).foregroundStyle(.secondary)
+            VStack(spacing: 6) {
+                Text(statusText).font(.headline).foregroundStyle(.secondary)
+                if voice.phase == .speaking || voice.phase == .thinking {
+                    Text(t("zoya.talkInterruptHint", "Говорите, чтобы перебить"))
+                        .font(.caption).foregroundStyle(.tertiary)
+                }
+            }
             if !voice.transcript.isEmpty {
                 Text(voice.transcript).font(.body).multilineTextAlignment(.center)
                     .padding(.horizontal, 24).transition(.opacity)
@@ -167,26 +250,27 @@ struct ZoyaTalkView: View {
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
             } else {
-                Button(action: voice.toggle) {
-                    Image(systemName: voice.phase == .listening ? "stop.fill" : "mic.fill")
+                Button(action: voice.toggleSession) {
+                    Image(systemName: voice.sessionActive ? "xmark" : "mic.fill")
                         .font(.system(size: 30, weight: .bold)).foregroundStyle(.white)
                         .frame(width: 78, height: 78)
-                        .background(voice.phase == .listening ? AnyShapeStyle(Color.red) : AnyShapeStyle(ZoyaTint.grad), in: Circle())
+                        .background(voice.sessionActive ? AnyShapeStyle(Color.red) : AnyShapeStyle(ZoyaTint.grad), in: Circle())
                         .shadow(color: ZoyaTint.violet.opacity(0.4), radius: 16, y: 6)
                 }
-                .disabled(voice.phase == .thinking || voice.phase == .speaking)
-                .opacity(voice.phase == .thinking || voice.phase == .speaking ? 0.5 : 1)
+                .accessibilityLabel(voice.sessionActive ? t("zoya.endTalk", "Завершить разговор")
+                                                        : t("zoya.startTalk", "Начать разговор"))
             }
         }
         .padding(24)
         .background(Color(.systemBackground).ignoresSafeArea())
+        .animation(.easeInOut(duration: 0.2), value: voice.phase)
         .onAppear { voice.model = model; voice.requestAuth() }
-        .onDisappear { voice.stopEverything() }
+        .onDisappear { voice.endSession() }
     }
 
     private var statusText: String {
         switch voice.phase {
-        case .idle:      return t("zoya.tapToSpeak", "Нажмите и говорите")
+        case .idle:      return t("zoya.tapToStart", "Нажмите, чтобы начать разговор")
         case .listening: return t("zoya.listening", "Слушаю…")
         case .thinking:  return t("zoya.thinking", "Думаю…")
         case .speaking:  return t("zoya.speaking", "Отвечаю…")
