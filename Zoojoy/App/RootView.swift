@@ -178,7 +178,7 @@ struct SignedInView: View {
         .overlay(alignment: .bottomTrailing) {
             ZoyaFloatingButton { showZoya = true }
                 .padding(.trailing, 16)
-                .padding(.bottom, 164)   // sit clear above the tab bar + the "+ Подать объявление" button
+                .padding(.bottom, 96)   // dock just above the tab bar (≈49pt bar + ≈34pt home-indicator + gap)
         }
         .fullScreenCover(isPresented: $showZoya) { ZoyaChatView() }
         .dismissKeyboardOnTap()
