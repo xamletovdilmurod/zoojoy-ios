@@ -1775,7 +1775,18 @@ extension ConversationViewModel {
         let all = messages.filter { $0.isDeleted != true }
         // While jumped away, render the WHOLE in-hand window so an appended
         // row can never trim the jump target off the top via suffix().
-        let visible = (jumpedAway || all.count <= visibleWindow) ? all : Array(all.suffix(visibleWindow))
+        var visible = (jumpedAway || all.count <= visibleWindow) ? all : Array(all.suffix(visibleWindow))
+        // Never let the window boundary slice an album: if the first visible row
+        // is a mid-album member (shares its media_group_id with the row just
+        // above the cut), extend backward to the album's earliest member. Without
+        // this the suffix drops an album's leading photos on re-enter, so the
+        // mosaic loses members and un-groups into stray single bubbles.
+        if !jumpedAway, all.count > visible.count,
+           let g = visible.first?.mediaGroupId, !g.isEmpty {
+            var start = all.count - visible.count
+            while start > 0, all[start - 1].mediaGroupId == g { start -= 1 }
+            if start < all.count - visible.count { visible = Array(all[start...]) }
+        }
         let cal = Calendar.current
         var sections: [DaySection] = []
         var bucket: [Message] = []
