@@ -218,12 +218,11 @@ struct ZoyaChatView: View {
                         .accessibilityLabel(t("zoya.conversations", "Мои чаты с Zoya"))
                 }
                 ToolbarItem(placement: .principal) { Text(model.assistantName).font(.headline) }
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 16) {
-                        Button { model.newConversation() } label: { Image(systemName: "square.and.pencil") }
-                            .accessibilityLabel(t("zoya.newChat", "Новый чат"))
-                        Button { dismiss() } label: { Image(systemName: "xmark") }
-                    }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { model.newConversation() } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel(t("zoya.newChat", "Новый чат"))
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(t("common.close", "Закрыть"))
                 }
             }
             .sheet(isPresented: $showTalk) { ZoyaTalkView(model: model) }

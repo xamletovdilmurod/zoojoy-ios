@@ -10,8 +10,11 @@ final class SupportViewModel: ObservableObject {
     @Published var pendingImageData: Data?
     @Published var loading = false
     @Published var error: String?
+    @Published var awaitingReply = false
 
     private var pollTask: Task<Void, Never>?
+    private var awaitStaffBaseline = 0
+    private var awaitToken = 0
 
     func startPolling() async {
         await load()
@@ -41,6 +44,9 @@ final class SupportViewModel: ObservableObject {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 messages = fresh + pending
             }
+            if awaitingReply, messages.filter({ $0.isFromStaff }).count > awaitStaffBaseline {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { awaitingReply = false }
+            }
             let live = Set(messages.map(\.id))
             localImages = localImages.filter { live.contains($0.key) }
         }
@@ -69,6 +75,15 @@ final class SupportViewModel: ObservableObject {
             if let image { localImages[optimisticId] = image }
             messages.append(optimistic)
         }
+        awaitStaffBaseline = messages.filter { $0.isFromStaff }.count
+        awaitToken &+= 1
+        let awaitTok = awaitToken
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { awaitingReply = true }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(120))
+            guard let self, self.awaitToken == awaitTok else { return }
+            withAnimation { self.awaitingReply = false }
+        }
         do {
             if let image {
                 _ = try await ProfileAPI.sendSupportMessage(text: text, image: image)
@@ -82,6 +97,7 @@ final class SupportViewModel: ObservableObject {
                 draft = savedDraft
                 pendingImageData = image
                 pendingImageItem = savedItem
+                awaitingReply = false
             }
             self.error = zjErrorMessage(error)
         }
@@ -164,6 +180,9 @@ struct SupportView: View {
                         ForEach(model.messages) { message in
                             bubble(message).id(message.id)
                         }
+                        if model.awaitingReply {
+                            SupportTypingRow().id("zoya-typing")
+                        }
                     }
                     .padding(14)
                 }
@@ -172,6 +191,11 @@ struct SupportView: View {
             .onChange(of: model.messages.count) {
                 if let last = model.messages.last {
                     withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
+            }
+            .onChange(of: model.awaitingReply) {
+                if model.awaitingReply {
+                    withAnimation { proxy.scrollTo("zoya-typing", anchor: .bottom) }
                 }
             }
             .zjScreen()
@@ -276,6 +300,41 @@ struct SupportView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .background(.bar)
+    }
+}
+
+/// "Zoojoy печатает…" indicator shown on the staff side while Zoya composes
+/// her reply in the background. Three coral dots bounce in a staggered loop.
+private struct SupportTypingRow: View {
+    @State private var animating = false
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("🐾 ZOOJOY")
+                    .font(.system(size: 10, weight: .black)).tracking(0.4)
+                    .foregroundStyle(profileCoral)
+                HStack(spacing: 5) {
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle()
+                            .fill(profileCoral.opacity(0.75))
+                            .frame(width: 7, height: 7)
+                            .scaleEffect(animating ? 1 : 0.45)
+                            .opacity(animating ? 1 : 0.4)
+                            .animation(.easeInOut(duration: 0.6).repeatForever().delay(Double(i) * 0.2),
+                                       value: animating)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(Color.zjGroupedElevated)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            Spacer(minLength: 40)
+        }
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .onAppear { animating = true }
+        .accessibilityLabel(t("support.typing", "Zoojoy печатает…"))
     }
 }
 
