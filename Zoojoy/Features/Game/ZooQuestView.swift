@@ -212,40 +212,137 @@ private struct QuestMapTab: View {
     @State private var selected: GameAPI.Creature?
     @State private var showPlace = false
 
+    private var sortedNearby: [GameAPI.Creature] {
+        vm.creatures.sorted { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
+    }
+
     var body: some View {
         Map(position: $camera) {
             UserAnnotation()
             ForEach(vm.creatures) { c in
-                Annotation(c.title, coordinate: c.coord) { pin(c) }
+                // Catch-radius ring so players see exactly how close they must get.
+                MapCircle(center: c.coord, radius: CLLocationDistance(c.catchRadiusM))
+                    .foregroundStyle(QuestTint.rarity(c.rarity).opacity(0.10))
+                    .stroke(QuestTint.rarity(c.rarity).opacity(0.35), lineWidth: 1)
+                Annotation(c.title, coordinate: c.coord) { CreaturePin(creature: c) { focus(c) } }
             }
         }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .mapControls { MapUserLocationButton(); MapCompass() }
-        .overlay(alignment: .bottomTrailing) {
-            Button { showPlace = true } label: {
-                Image(systemName: "plus").font(.title2.bold()).foregroundStyle(.white)
-                    .frame(width: 56, height: 56).background(QuestTint.grad, in: Circle())
-                    .shadow(color: QuestTint.violet.opacity(0.4), radius: 12, y: 5)
-            }
-            .padding(.trailing, 18).padding(.bottom, 86)
-        }
+        .overlay(alignment: .bottom) { nearbyCarousel }
+        .overlay(alignment: .bottomTrailing) { placeButton }
         .sheet(item: $selected) { c in CaptureSheet(creature: c, vm: vm, coord: loc.coord) }
         .sheet(isPresented: $showPlace) { PlaceSheet(vm: vm, coord: loc.coord) }
     }
 
-    private func pin(_ c: GameAPI.Creature) -> some View {
-        Button { selected = c } label: {
+    private func focus(_ c: GameAPI.Creature) {
+        withAnimation(.easeInOut) {
+            camera = .region(MKCoordinateRegion(center: c.coord,
+                span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)))
+        }
+        selected = c
+    }
+
+    private var placeButton: some View {
+        Button { showPlace = true } label: {
+            Image(systemName: "plus").font(.title2.bold()).foregroundStyle(.white)
+                .frame(width: 56, height: 56).background(QuestTint.grad, in: Circle())
+                .shadow(color: QuestTint.violet.opacity(0.4), radius: 12, y: 5)
+        }
+        .padding(.trailing, 18).padding(.bottom, 156)
+    }
+
+    @ViewBuilder private var nearbyCarousel: some View {
+        if !sortedNearby.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(sortedNearby.prefix(12)) { c in
+                        Button { focus(c) } label: { NearbyCard(creature: c) }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.bottom, 76)
+        }
+    }
+}
+
+private struct CreaturePin: View {
+    let creature: GameAPI.Creature
+    let tap: () -> Void
+    @State private var bob = false
+
+    var body: some View {
+        Button(action: tap) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle().fill(.white).frame(width: 50, height: 50)
+                        .overlay(Circle().stroke(QuestTint.rarity(creature.rarity), lineWidth: 3))
+                        .shadow(color: creature.inRange ? .green.opacity(0.65) : .black.opacity(0.25),
+                                radius: creature.inRange ? 9 : 3)
+                    photo
+                }
+                Triangle().fill(QuestTint.rarity(creature.rarity)).frame(width: 12, height: 8)
+            }
+            .scaleEffect(bob ? 1.05 : 0.97)
+        }
+        .buttonStyle(.plain)
+        .onAppear { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { bob = true } }
+    }
+
+    private var photo: some View {
+        Group {
+            if let u = creature.photoUrl, let url = URL(string: u) {
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+            } else {
+                Image(systemName: "pawprint.fill").foregroundStyle(QuestTint.rarity(creature.rarity))
+            }
+        }
+        .frame(width: 42, height: 42).clipShape(Circle())
+    }
+}
+
+private struct Triangle: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.midX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct NearbyCard: View {
+    let creature: GameAPI.Creature
+    var body: some View {
+        HStack(spacing: 10) {
             ZStack {
-                Circle().fill(QuestTint.rarity(c.rarity)).frame(width: 44, height: 44)
-                    .overlay(Circle().stroke(.white, lineWidth: 2))
-                    .shadow(radius: 3)
-                if let u = c.photoUrl, let url = URL(string: u) {
-                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Image(systemName: "pawprint.fill").foregroundStyle(.white) }
-                        .frame(width: 38, height: 38).clipShape(Circle())
+                Circle().stroke(QuestTint.rarity(creature.rarity), lineWidth: 2).frame(width: 46, height: 46)
+                if let u = creature.photoUrl, let url = URL(string: u) {
+                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                        .frame(width: 40, height: 40).clipShape(Circle())
                 } else {
-                    Image(systemName: "pawprint.fill").foregroundStyle(.white)
+                    Image(systemName: "pawprint.fill").foregroundStyle(QuestTint.rarity(creature.rarity))
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(creature.title).font(.subheadline.bold()).lineLimit(1)
+                if let d = creature.distanceM {
+                    Label(distanceText(d), systemImage: creature.inRange ? "checkmark.circle.fill" : "location.fill")
+                        .font(.caption).foregroundStyle(creature.inRange ? .green : .secondary)
+                } else {
+                    Text(QuestTint.rarityLabel(creature.rarity)).font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
+        .padding(10).frame(width: 200, alignment: .leading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(creature.inRange ? Color.green.opacity(0.55) : .clear, lineWidth: 1.5))
+    }
+    private func distanceText(_ m: Int) -> String {
+        m < 1000 ? "\(m) " + t("quest.m", "м") : String(format: "%.1f " + t("quest.km", "км"), Double(m) / 1000)
     }
 }
 
@@ -268,6 +365,16 @@ private struct CaptureSheet: View {
                     .background(QuestTint.rarity(creature.rarity).opacity(0.2), in: Capsule())
                 Text("+\(creature.points) ★").font(.caption.bold())
                 if let d = creature.distanceM { Text("· \(d) " + t("quest.m", "м")).font(.caption).foregroundStyle(.secondary) }
+            }
+            Button {
+                let item = MKMapItem(placemark: MKPlacemark(coordinate: creature.coord))
+                item.name = creature.title
+                item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+            } label: {
+                Label(t("quest.route", "Проложить маршрут"), systemImage: "figure.walk")
+                    .font(.subheadline.bold()).foregroundStyle(QuestTint.violet)
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(QuestTint.violet.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
             }
             Button {
                 guard let c = coord else { return }
