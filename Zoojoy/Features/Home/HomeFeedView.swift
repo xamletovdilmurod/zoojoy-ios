@@ -125,6 +125,10 @@ struct HomeFeedView: View {
     @State private var scope: HomeScope = .all
     /// Drives the staggered content entrance on first appear.
     @State private var appeared = false
+    /// "How to report a lost/found pet" guide — offered on top at every app
+    /// entry, dismissible for the session.
+    @State private var showGuide = false
+    @State private var guideDismissed = false
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -174,6 +178,8 @@ struct HomeFeedView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
+
+                    if !guideDismissed { lostGuideBanner }
 
                     StoriesBarView()
 
@@ -347,6 +353,49 @@ struct HomeFeedView: View {
             .padding(.top, 28)
             .homeRise(3, appeared)
         }
+    }
+
+    /// Top-of-home offer: "знаете, как сообщить о пропаже питомца?" → the
+    /// step-by-step guide. Appears at every app entry; X hides it for the session.
+    private var lostGuideBanner: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: [homeCoral, Color(hex: 0x7C5CFC)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 40, height: 40)
+                Image(systemName: "questionmark.bubble.fill")
+                    .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(t("home.guideTitle", "Пропал питомец? Нашли животное?"))
+                    .font(.system(size: 13.5, weight: .heavy))
+                Text(t("home.guideSub", "Узнайте, как правильно сообщить об этом"))
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            Button { showGuide = true } label: {
+                Text(t("home.guideShow", "Гайд"))
+                    .font(.system(size: 12, weight: .black)).foregroundStyle(.white)
+                    .padding(.horizontal, 13).padding(.vertical, 7)
+                    .background(homeCoral, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            Button { withAnimation(.easeOut(duration: 0.2)) { guideDismissed = true } } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(homeCoral.opacity(0.25), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.top, 6).padding(.bottom, 10)
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .sheet(isPresented: $showGuide) { QuestGuideSheet() }
     }
 
     /// Coral "+ Объявление" pill — the primary create CTA.
