@@ -123,6 +123,8 @@ struct HomeFeedView: View {
     @State private var collapsed = false
     /// Selected scope chip — narrows the hero + "Новые" rail to one species.
     @State private var scope: HomeScope = .all
+    /// Drives the staggered content entrance on first appear.
+    @State private var appeared = false
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -232,6 +234,11 @@ struct HomeFeedView: View {
             .overlay(alignment: .top) { thanksToast }
             .zjScreen()
             .task { if model.feed.isEmpty { await model.load() } }
+            .onAppear {
+                guard !appeared else { return }
+                if reduceMotion { appeared = true }
+                else { withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { appeared = true } }
+            }
         .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {
             NewAnimalView(onCreated: { handleCreated($0) })
                 .environment(\.router, nil)
@@ -293,11 +300,13 @@ struct HomeFeedView: View {
         if !hero.isEmpty {
             HomeHeroCarousel(animals: hero, heroNS: carouselNS)
                 .padding(.top, 8)
+                .homeRise(0, appeared)
         }
 
         HomeShortcutRow { route = HomeRoute($0) }
             .padding(.horizontal, 16)
-            .padding(.top, hero.isEmpty ? 16 : 14)
+            .padding(.top, hero.isEmpty ? 16 : 18)
+            .homeRise(1, appeared)
 
         if model.adoptionBadge(myId: myId) > 0 {
             HomeAdoptionBanner(
@@ -306,6 +315,7 @@ struct HomeFeedView: View {
             ) { route = .adoption }
             .padding(.horizontal, 16)
             .padding(.top, 16)
+            .homeRise(2, appeared)
         }
 
         if fresh.isEmpty {
@@ -320,7 +330,7 @@ struct HomeFeedView: View {
                 onCta: { route = .catalog }
             ) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         ForEach(fresh) { animal in
                             RouterLink {
                                 AnimalDetailView(slug: animal.slug)
@@ -331,10 +341,11 @@ struct HomeFeedView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 8)
                 }
             }
             .padding(.top, 28)
+            .homeRise(3, appeared)
         }
     }
 
@@ -366,6 +377,20 @@ struct HomeFeedView: View {
         .animation(.easeInOut(duration: 0.2), value: isCreating)
         .padding(.trailing, 16)
         .padding(.bottom, 20)
+    }
+}
+
+// MARK: - Entrance
+
+private extension View {
+    /// Staggered content entrance: each home block fades in and rises a touch,
+    /// one after another, on first appear. Inert once `appeared` settles.
+    func homeRise(_ index: Int, _ appeared: Bool) -> some View {
+        self
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : 18)
+            .animation(.spring(response: 0.55, dampingFraction: 0.88).delay(Double(index) * 0.06),
+                       value: appeared)
     }
 }
 
@@ -627,6 +652,7 @@ private struct HomeHeroCarousel: View {
                         HomeHeroCard(animal: animal)
                     }
                     .buttonStyle(.plain)
+                    .pressable(scale: 0.98)
                     .tag(i)
                     .padding(.horizontal, 16)
                 }
@@ -642,6 +668,7 @@ private struct HomeHeroCarousel: View {
                             .frame(width: i == index ? 18 : 6, height: 6)
                     }
                 }
+                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: index)
             }
         }
         .onReceive(timer) { _ in
@@ -714,7 +741,8 @@ private struct HomeHeroCard: View {
         }
         .frame(maxWidth: .infinity)
         .background(Color(hex: 0x1A1A1A))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: .black.opacity(0.22), radius: 16, y: 10)
     }
 
     private var statusPill: some View {
@@ -752,7 +780,7 @@ private struct HomeShortcutChip: View {
         Button {
             onTap()
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 6) {
                 ZStack {
                     if shortcut.sparkle {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -764,11 +792,13 @@ private struct HomeShortcutChip: View {
                                        value: pulse)
                     }
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(shortcut.tint.opacity(0.1))
+                        .fill(LinearGradient(colors: [shortcut.tint.opacity(0.95), shortcut.tint.opacity(0.7)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
                         .frame(width: 52, height: 52)
+                        .shadow(color: shortcut.tint.opacity(0.35), radius: 8, y: 4)
                     Image(systemName: shortcut.symbol)
                         .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(shortcut.tint)
+                        .foregroundStyle(.white)
                 }
                 .frame(width: 56, height: 56)
 
@@ -781,6 +811,7 @@ private struct HomeShortcutChip: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+        .pressable(scale: 0.9)
         .onAppear { if shortcut.sparkle { pulse = true } }
     }
 }
@@ -886,7 +917,7 @@ private struct HomeAnimalChip: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 PetAsyncImage(url: animal.imageURL, species: animal.species)
-                    .frame(width: 144, height: 168)
+                    .frame(width: 144, height: 156)
                     .clipped()
 
                 if animal.listingType == .free {
@@ -899,24 +930,30 @@ private struct HomeAnimalChip: View {
                         .padding(8)
                 }
             }
-            .frame(width: 144, height: 168)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(width: 144, height: 156)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16,
+                                              style: .continuous))
 
-            Text(animal.title)
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .padding(.top, 8)
-
-            if !animal.city.isEmpty {
-                Text(animal.city)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(animal.title)
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .padding(.top, 2)
+                if !animal.city.isEmpty {
+                    Text(animal.city)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .frame(width: 144, alignment: .leading)
         }
         .frame(width: 144)
+        .background(Color.zjGroupedElevated,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
     }
 }
 

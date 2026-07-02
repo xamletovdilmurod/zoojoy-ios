@@ -50,17 +50,26 @@ final class ProfileStore: ObservableObject {
 /// requests / paws), premium status, grouped settings sections, referral
 /// card, and logout. Mirrors RN `app/(app)/profile.tsx`.
 struct ProfileView: View {
+    /// Session-level staff hint so the staff sections don't blink in after
+    /// /users/me/ loads (the tab shell already knows the signed-in user).
+    var staffHint: Bool = false
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var realtime: RealtimeStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var store = ProfileStore()
     @State private var showLogoutConfirm = false
     /// True once the big hero avatar has scrolled away — glides a compact
     /// avatar+name into the nav-bar title. Stored (not derived from a live
     /// offset) so the body only recomputes when it flips.
     @State private var headerCollapsed = false
+    /// Drives the staggered section entrance on first appear.
+    @State private var appeared = false
+    /// Full-screen experiences folded in from the former «Ещё» hub.
+    @State private var showZooQuest = false
+    @State private var showWork = false
 
     private var me: MeDetail? { store.me }
-    private var isStaff: Bool { me?.isStaff == true || me?.isSuperuser == true }
+    private var isStaff: Bool { staffHint || me?.isStaff == true || me?.isSuperuser == true }
     private var isPremium: Bool { me?.isPremiumActive == true }
     private var canSeePremiumUpsell: Bool { me?.isStaff == true || me?.isSuperuser == true }
 
@@ -109,21 +118,43 @@ struct ProfileView: View {
             Button(t("profile.logout", "Выйти"), role: .destructive) { Task { await auth.logout() } }
             Button(t("common.cancel", "Отмена"), role: .cancel) {}
         }
+        .fullScreenCover(isPresented: $showZooQuest) { ZooQuestView() }
+        .fullScreenCover(isPresented: $showWork) { WorkMiniAppView() }
     }
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 0) {
             telegramHeader
-            statTiles
-            if isPremium || canSeePremiumUpsell { premiumRow }
-            if !isPremium, canSeePremiumUpsell { premiumCTA }
-            accountSection
-            activitySection
-            settingsSection
-            if let code = me?.referralCode, !code.isEmpty { referralCard(code: code) }
-            logoutButton
+            rise(0) { statTiles }
+            if isPremium || canSeePremiumUpsell { rise(1) { premiumRow } }
+            if !isPremium, canSeePremiumUpsell { rise(1) { premiumCTA } }
+            rise(2) { communitySection }
+            rise(3) { shopSection }
+            rise(4) { infoSection }
+            rise(5) { activitySection }
+            rise(6) { accountSection }
+            rise(7) { settingsSection }
+            if isStaff { rise(8) { staffSection } }
+            if let code = me?.referralCode, !code.isEmpty { rise(9) { referralCard(code: code) } }
+            rise(10) { logoutButton }
         }
         .padding(.bottom, 32)
+        .onAppear {
+            guard !appeared else { return }
+            if reduceMotion { appeared = true }
+            else { withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { appeared = true } }
+        }
+    }
+
+    /// Staggered entrance: each block fades in and rises a touch, one after
+    /// another, the first time the profile appears.
+    @ViewBuilder private func rise<V: View>(_ index: Int, @ViewBuilder _ view: () -> V) -> some View {
+        view()
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared ? 0 : 16)
+            .animation(reduceMotion ? nil
+                       : .spring(response: 0.5, dampingFraction: 0.88).delay(Double(index) * 0.045),
+                       value: appeared)
     }
 
     // MARK: Telegram-style header
@@ -364,6 +395,72 @@ struct ProfileView: View {
 
     // MARK: Sections
 
+    /// Community — folded in from the former «Ещё» tab (Telegram keeps
+    /// everything reachable from the profile).
+    private var communitySection: some View {
+        ProfileSection(title: t("more.section.community", "Сообщество")) {
+            RouterLink { SheltersListView() } label: {
+                ProfileNavRow(icon: "house.lodge.fill", tint: profileCoral, title: t("profile.shelters", "Приюты"))
+            }
+            RouterLink { LostAnimalsView() } label: {
+                ProfileNavRow(icon: "exclamationmark.magnifyingglass", tint: .orange, title: t("home.shortLostPets", "Потеряшки"))
+            }
+            RouterLink { VolunteerView() } label: {
+                ProfileNavRow(icon: "hand.raised.fill", tint: .green, title: t("more.volunteer", "Волонтёрство"))
+            }
+            RouterLink { CuratorsView() } label: {
+                ProfileNavRow(icon: "heart.text.square.fill", tint: profileViolet, title: t("more.curators", "Кураторство"))
+            }
+            RouterLink { ChannelsListView() } label: {
+                ProfileNavRow(icon: "megaphone.fill", tint: .blue, title: t("home.channelsTitle", "Каналы"))
+            }
+        }
+    }
+
+    private var shopSection: some View {
+        ProfileSection(title: t("profileOwner.sectionShopPlay", "Магазин и игры")) {
+            RouterLink { ShopView() } label: {
+                ProfileNavRow(icon: "bag.fill", tint: profileCoralLight, title: t("more.shop", "Магазин товаров"))
+            }
+            RouterLink { SellersListView() } label: {
+                ProfileNavRow(icon: "storefront.fill", tint: .teal, title: t("more.sellers", "Продавцы"))
+            }
+            Button { showZooQuest = true } label: {
+                ProfileNavRow(icon: "map.circle.fill", tint: .green, title: "ZooQuest",
+                              subtitle: t("profileOwner.zooquestSub", "Исследуйте город и находите животных"))
+            }
+        }
+    }
+
+    private var infoSection: some View {
+        ProfileSection(title: t("more.section.info", "Информация")) {
+            RouterLink { DirectoryView() } label: {
+                ProfileNavRow(icon: "book.closed.fill", tint: .brown, title: t("home.directoryTitle", "Справочник"))
+            }
+            RouterLink { ArticlesView() } label: {
+                ProfileNavRow(icon: "doc.richtext.fill", tint: profileViolet, title: t("more.articles", "Статьи"))
+            }
+            RouterLink { ClinicsView() } label: {
+                ProfileNavRow(icon: "cross.case.fill", tint: .red, title: t("more.clinics", "Клиники 24/7"))
+            }
+            RouterLink { ContactsView() } label: {
+                ProfileNavRow(icon: "phone.fill", tint: .green, title: t("more.contacts", "Контакты"))
+            }
+        }
+    }
+
+    private var staffSection: some View {
+        ProfileSection(title: t("more.section.staff", "Персонал")) {
+            Button { showWork = true } label: {
+                ProfileNavRow(icon: "checklist", tint: profileCoral,
+                              title: t("work.title", "Работа"), subtitle: t("profileOwner.workSub", "Рабочее пространство команды"))
+            }
+            RouterLink { AdminHomeView() } label: {
+                ProfileNavRow(icon: "lock.shield.fill", tint: .red, title: t("more.admin", "Админ-панель"))
+            }
+        }
+    }
+
     private var accountSection: some View {
         ProfileSection(title: t("profileOwner.sectionAccountTitle", "Аккаунт")) {
             RouterLink { SecurityView().environmentObject(store) } label: {
@@ -378,6 +475,9 @@ struct ProfileView: View {
                 ProfileNavRow(icon: "iphone", tint: .blue,
                               title: t("profileOwner.devices", "Устройства"), subtitle: t("profile.devicesSub", "Активные сессии"))
             }
+            RouterLink { NotificationsView() } label: {
+                ProfileNavRow(icon: "bell.fill", tint: .orange, title: t("notifications.title", "Уведомления"))
+            }
         }
     }
 
@@ -391,6 +491,9 @@ struct ProfileView: View {
             }
             RouterLink { SavedView() } label: {
                 ProfileNavRow(icon: "heart.fill", tint: profileCoral, title: t("tabs.saved", "Избранное"))
+            }
+            RouterLink { SearchView() } label: {
+                ProfileNavRow(icon: "magnifyingglass", tint: .cyan, title: t("more.search", "Поиск"))
             }
         }
     }

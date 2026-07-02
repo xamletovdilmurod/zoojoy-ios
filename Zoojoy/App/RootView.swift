@@ -109,9 +109,9 @@ struct AuthGateView: View {
     }
 }
 
-/// The signed-in app: five tabs, with "Ещё" fanning out to every
-/// secondary section. Each entry view owns its own NavigationStack, so
-/// the shell places them directly (no nesting).
+/// The signed-in app: five tab items — Home, Catalog, the Zoya launcher
+/// (center), Chats and the Telegram-style Profile, which carries every
+/// secondary section that used to live in «Ещё».
 struct SignedInView: View {
     let user: User
     /// Injected app-wide so every screen reached from any tab — including
@@ -125,7 +125,7 @@ struct SignedInView: View {
     @StateObject private var profileStore = ProfileStore()
     /// Bound tab selection; the shell fires a selection haptic on change.
     @State private var tab = 0
-    /// Zoya support-assistant cover (floating orb over the tab bar).
+    /// Zoya support-assistant cover, opened from the center tab-bar item.
     @State private var showZoya = false
     /// App-wide round-video playback: the floating mini-player is hosted HERE so
     /// it keeps playing + follows you across tabs / when you leave the chat.
@@ -146,6 +146,9 @@ struct SignedInView: View {
         // can hide the tab bar with the native slide. Stage 1: only the Chats
         // tab is router-driven; the other four host their existing SwiftUI nav
         // with the UIKit bar hidden, so they look and behave exactly as before.
+        // The "Ещё" hub folded into the Telegram-style Profile, freeing the
+        // center slot for Zoya — a launcher item (action) that opens the
+        // assistant cover instead of switching tabs.
         return AppShell(
             selection: $tab,
             env: env,
@@ -158,28 +161,24 @@ struct SignedInView: View {
                        systemImage: "pawprint.fill", hidesNavBar: false) { router in
                     AnyView(env.inject(CatalogView()).environment(\.router, router))
                 },
-                AppTab(tag: 2, title: t("tabs.chats", "Чаты"),
+                AppTab(tag: 2, title: "Zoya",
+                       systemImage: "bubbles.and.sparkles.fill", hidesNavBar: true,
+                       action: { showZoya = true }) { _ in
+                    AnyView(Color.clear)
+                },
+                AppTab(tag: 3, title: t("tabs.chats", "Чаты"),
                        systemImage: "bubble.left.and.bubble.right.fill", hidesNavBar: false) { router in
                     AnyView(env.inject(ChatListView()).environment(\.router, router))
                 },
-                AppTab(tag: 3, title: t("publicProfile.more", "Ещё"),
-                       systemImage: "square.grid.2x2.fill", hidesNavBar: true) { router in
-                    AnyView(env.inject(MoreMenuView(isStaff: user.isStaff == true)).environment(\.router, router))
-                },
                 AppTab(tag: 4, title: t("tabs.profile", "Профиль"),
                        systemImage: "person.crop.circle.fill", hidesNavBar: false) { router in
-                    AnyView(env.inject(ProfileView()).environment(\.router, router))
+                    AnyView(env.inject(ProfileView(staffHint: user.isStaff == true)).environment(\.router, router))
                 },
             ],
             badge: { _ in nil }
         )
         .ignoresSafeArea()
         .id(theme)
-        .overlay(alignment: .bottomTrailing) {
-            ZoyaFloatingButton { showZoya = true }
-                .padding(.trailing, 16)
-                .padding(.bottom, 96)   // dock just above the tab bar (≈49pt bar + ≈34pt home-indicator + gap)
-        }
         .fullScreenCover(isPresented: $showZoya) { ZoyaChatView() }
         .dismissKeyboardOnTap()
         // Floating round-video mini-player, hosted at the signed-in root so it

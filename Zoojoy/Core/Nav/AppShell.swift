@@ -10,6 +10,9 @@ struct AppTab {
     let title: String
     let systemImage: String
     let hidesNavBar: Bool
+    /// When set, tapping this tab item runs the action instead of switching
+    /// tabs (a launcher item — e.g. the Zoya assistant button in the bar).
+    var action: (() -> Void)? = nil
     let makeRoot: (Router) -> AnyView
 }
 
@@ -48,6 +51,9 @@ struct AppShell: UIViewControllerRepresentable {
             nav.tabBarItem = UITabBarItem(title: tab.title,
                                           image: UIImage(systemName: tab.systemImage),
                                           tag: tab.tag)
+            if let action = tab.action {
+                context.coordinator.actions[tab.tag] = action
+            }
             controllers.append(nav)
         }
         tabBarController.setViewControllers(controllers, animated: false)
@@ -75,9 +81,22 @@ struct AppShell: UIViewControllerRepresentable {
         @Binding var selection: Int
         weak var tabBarController: UITabBarController?
         var router: Router?
+        /// Launcher tabs: tag → action run INSTEAD of selecting the tab.
+        var actions: [Int: () -> Void] = [:]
         private let feedback = UISelectionFeedbackGenerator()
 
         init(selection: Binding<Int>) { _selection = selection }
+
+        func tabBarController(_ tabBarController: UITabBarController,
+                              shouldSelect viewController: UIViewController) -> Bool {
+            let tag = viewController.tabBarItem.tag
+            if let action = actions[tag] {
+                feedback.selectionChanged()
+                action()
+                return false
+            }
+            return true
+        }
 
         func tabBarController(_ tabBarController: UITabBarController,
                               didSelect viewController: UIViewController) {
@@ -119,8 +138,60 @@ final class AppNavController: UINavigationController, UIGestureRecognizerDelegat
         duringPush = false
     }
 
+    func navigationController(_ navigationController: UINavigationController,
+                              animationControllerFor operation: UINavigationController.Operation,
+                              from fromVC: UIViewController,
+                              to toVC: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? {
+        // Custom smooth PUSH only. Pop returns nil → the system pop animation
+        // and the interactive edge-swipe keep working untouched.
+        guard operation == .push, !UIAccessibility.isReduceMotionEnabled else { return nil }
+        return SmoothPushAnimator()
+    }
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer == interactivePopGestureRecognizer else { return true }
         return viewControllers.count > 1 && !duringPush
+    }
+}
+
+/// Telegram-style page-open: the new page glides in from the right on a soft
+/// spring while the old one parallaxes left under a gentle dim. Ends in the
+/// exact final state of a default push, so the (system) pop matches cleanly.
+private final class SmoothPushAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    func transitionDuration(using ctx: (any UIViewControllerContextTransitioning)?) -> TimeInterval { 0.42 }
+
+    func animateTransition(using ctx: any UIViewControllerContextTransitioning) {
+        guard let toVC = ctx.viewController(forKey: .to),
+              let fromVC = ctx.viewController(forKey: .from) else { return ctx.completeTransition(false) }
+        let container = ctx.containerView
+        let width = container.bounds.width
+
+        let dim = UIView(frame: container.bounds)
+        dim.backgroundColor = UIColor.black.withAlphaComponent(0)
+        container.addSubview(dim)
+
+        toVC.view.frame = ctx.finalFrame(for: toVC)
+        toVC.view.transform = CGAffineTransform(translationX: width, y: 0)
+        toVC.view.layer.shadowColor = UIColor.black.cgColor
+        toVC.view.layer.shadowOpacity = 0.18
+        toVC.view.layer.shadowRadius = 12
+        toVC.view.layer.shadowOffset = CGSize(width: -4, height: 0)
+        container.addSubview(toVC.view)
+
+        let spring = UIViewPropertyAnimator(duration: transitionDuration(using: ctx),
+                                            controlPoint1: CGPoint(x: 0.22, y: 1.0),
+                                            controlPoint2: CGPoint(x: 0.36, y: 1.0))
+        spring.addAnimations {
+            toVC.view.transform = .identity
+            fromVC.view.transform = CGAffineTransform(translationX: -width * 0.3, y: 0)
+            dim.backgroundColor = UIColor.black.withAlphaComponent(0.12)
+        }
+        spring.addCompletion { _ in
+            fromVC.view.transform = .identity
+            toVC.view.layer.shadowOpacity = 0
+            dim.removeFromSuperview()
+            ctx.completeTransition(!ctx.transitionWasCancelled)
+        }
+        spring.startAnimation()
     }
 }
