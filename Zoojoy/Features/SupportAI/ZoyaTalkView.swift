@@ -33,6 +33,10 @@ final class ZoyaVoiceEngine: NSObject, ObservableObject {
     private var endpoint: DispatchWorkItem?
     private var heardSpeech = false
     private var loudStreak = 0
+    /// Streaming speech bookkeeping: utterances still queued/being spoken and
+    /// whether the reply stream has finished producing sentences.
+    private var pendingUtterances = 0
+    private var streamDone = false
 
     func requestAuth() {
         SFSpeechRecognizer.requestAuthorization { status in
@@ -124,7 +128,9 @@ final class ZoyaVoiceEngine: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + endpointSilence, execute: work)
     }
 
-    /// End of the user's turn → hand the text to the backend.
+    /// End of the user's turn → stream the reply, SPEAKING each finished
+    /// sentence immediately (first audio in seconds instead of waiting the
+    /// whole answer).
     private func finalizeTurn() {
         guard phase == .listening, sessionActive else { return }
         endpoint?.cancel(); endpoint = nil
@@ -132,20 +138,31 @@ final class ZoyaVoiceEngine: NSObject, ObservableObject {
         stopRecognition()
         guard heardSpeech, text.count >= 2 else { beginListening(); return }
         phase = .thinking
+        pendingUtterances = 0
+        streamDone = false
         sendTask?.cancel()
         sendTask = Task { [weak self] in
-            let reply = await self?.model?.sendVoice(text)
+            let reply = await self?.model?.streamVoice(text) { chunk in
+                Task { @MainActor in self?.enqueueSpeech(chunk) }
+            }
             await MainActor.run {
-                guard let self, self.sessionActive, self.phase == .thinking else { return }
+                guard let self, self.sessionActive else { return }
+                self.streamDone = true
                 self.lastReply = reply ?? ""
-                if let reply, !reply.isEmpty { self.speak(reply) } else { self.beginListening() }
+                // Nothing was ever spoken (empty/failed reply) → just listen again.
+                if self.pendingUtterances == 0, self.phase != .speaking || reply?.isEmpty != false {
+                    self.beginListening()
+                }
             }
         }
     }
 
-    private func speak(_ text: String) {
+    /// Queue one sentence on the synthesizer (it plays them back to back).
+    private func enqueueSpeech(_ text: String) {
+        guard sessionActive, !text.isEmpty else { return }
         phase = .speaking
         loudStreak = 0
+        pendingUtterances += 1
         let utter = AVSpeechUtterance(string: text)
         utter.voice = AVSpeechSynthesisVoice(language: "ru-RU")
         utter.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -158,6 +175,8 @@ final class ZoyaVoiceEngine: NSObject, ObservableObject {
     private func bargeIn() {
         guard phase == .speaking || phase == .thinking else { return }
         sendTask?.cancel(); sendTask = nil
+        pendingUtterances = 0
+        streamDone = true
         synth.stopSpeaking(at: .immediate)
         beginListening()
     }
@@ -205,8 +224,13 @@ final class ZoyaVoiceEngine: NSObject, ObservableObject {
 extension ZoyaVoiceEngine: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         Task { @MainActor in
-            // Finished speaking on her own → open the mic for the next turn.
-            if self.sessionActive, self.phase == .speaking { self.beginListening() }
+            // Sentences queue up while the reply streams; only when the LAST
+            // one finishes (and the stream has ended) does the mic reopen.
+            self.pendingUtterances = max(0, self.pendingUtterances - 1)
+            if self.pendingUtterances == 0, self.streamDone,
+               self.sessionActive, self.phase == .speaking {
+                self.beginListening()
+            }
         }
     }
 }

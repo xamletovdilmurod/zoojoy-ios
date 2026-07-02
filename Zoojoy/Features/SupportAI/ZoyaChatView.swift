@@ -137,6 +137,65 @@ final class ZoyaChatModel: ObservableObject {
         return await deliverAwaiting(clean, history: history, image: nil)
     }
 
+    /// Voice-mode send: streams the reply and hands out SENTENCE-sized chunks
+    /// as they complete, so speech can start ~seconds in instead of waiting
+    /// for the whole answer. Returns the full reply (or nil on total failure).
+    func streamVoice(_ text: String, onChunk: @escaping (String) -> Void) async -> String? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        let history = turns()
+        messages.append(.init(role: .user, text: clean))
+        var full = ""
+        var buf = ""
+        var appended = false
+        let boundaries: Set<Character> = [".", "!", "?", "…", "\n"]
+        func flushSentences(force: Bool = false) {
+            if force {
+                let piece = buf.trimmingCharacters(in: .whitespacesAndNewlines)
+                buf = ""
+                if !piece.isEmpty { onChunk(piece) }
+                return
+            }
+            while let cut = buf.lastIndex(where: { boundaries.contains($0) }),
+                  buf.distance(from: buf.startIndex, to: cut) >= 15 {
+                let piece = String(buf[...cut]).trimmingCharacters(in: .whitespacesAndNewlines)
+                buf = String(buf[buf.index(after: cut)...])
+                if !piece.isEmpty { onChunk(piece) }
+            }
+        }
+        do {
+            for try await event in SupportAIAPI.stream(clean, history: history, image: nil) {
+                switch event {
+                case .delta(let d):
+                    full += d
+                    buf += d
+                    if !appended {
+                        appended = true
+                        messages.append(.init(role: .assistant, text: d))
+                    } else {
+                        appendStreamDelta(d)
+                    }
+                    flushSentences()
+                case .status:
+                    break
+                case .done:
+                    break
+                case .failure(let msg):
+                    if !appended { messages.append(.init(role: .assistant, text: msg)) }
+                }
+            }
+            flushSentences(force: true)
+            persistNow()
+            if appended { return full }
+        } catch {
+            if appended { flushSentences(force: true); persistNow(); return full }
+        }
+        // Stream never produced anything — fall back to the plain call.
+        let reply = await deliverAwaiting(clean, history: history, image: nil)
+        if let reply { onChunk(reply) }
+        return reply
+    }
+
     private func deliver(_ text: String, history: [SupportAIAPI.Turn], image: String?) {
         sending = true
         Task {
