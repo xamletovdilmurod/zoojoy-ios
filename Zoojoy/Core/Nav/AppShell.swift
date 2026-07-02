@@ -107,6 +107,12 @@ struct AppShell: UIViewControllerRepresentable {
     }
 }
 
+/// Marker for pushed hosting controllers that bring their OWN navigation
+/// chrome (a `SectionPage` with its inner NavigationStack) — the outer nav
+/// hides its bar for them so exactly one bar is on screen.
+protocol OwnsNavChrome: AnyObject {}
+final class ChromeOwningHostingController<Content: View>: UIHostingController<Content>, OwnsNavChrome {}
+
 /// The OUTER navigation controller. Its root is the tab shell (where the nav bar
 /// is hidden so the tabs own their chrome); pushed detail pages show its nav bar
 /// (back chevron + title) and cover the tab shell. Hardens the interactive
@@ -128,14 +134,23 @@ final class AppNavController: UINavigationController, UIGestureRecognizerDelegat
 
     func navigationController(_ navigationController: UINavigationController,
                               willShow viewController: UIViewController, animated: Bool) {
-        // No bar over the tab shell (the tabs own their chrome); show the bar for
-        // pushed detail pages so they get a back chevron + title.
-        setNavigationBarHidden(viewController === tabShellRoot, animated: animated)
+        // No bar over the tab shell (the tabs own their chrome) or over pages
+        // that bring their own bar; show it for ordinary pushed detail pages.
+        setNavigationBarHidden(viewController === tabShellRoot || viewController is OwnsNavChrome,
+                               animated: animated)
     }
 
     func navigationController(_ navigationController: UINavigationController,
                               didShow viewController: UIViewController, animated: Bool) {
         duringPush = false
+        // Returning to the tab shell: clear any residual push-parallax transform
+        // and force a relayout, so the tab bar can never settle a few points
+        // above its true position after a pop.
+        if viewController === tabShellRoot {
+            viewController.view.transform = .identity
+            viewController.view.setNeedsLayout()
+            viewController.view.layoutIfNeeded()
+        }
     }
 
     func navigationController(_ navigationController: UINavigationController,

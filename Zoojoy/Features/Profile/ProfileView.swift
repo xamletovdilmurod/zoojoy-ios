@@ -283,9 +283,9 @@ struct ProfileView: View {
 
     private func topChip(systemName: String) -> some View {
         Image(systemName: systemName)
-            .font(.system(size: 18, weight: .semibold))
+            .font(.system(size: 19, weight: .semibold))
             .foregroundStyle(.primary)
-            .frame(width: 38, height: 38)
+            .frame(width: 42, height: 42)
             .background(.ultraThinMaterial, in: Circle())
             .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
     }
@@ -322,8 +322,8 @@ struct ProfileView: View {
         let icon: String, value: String, label: String, tint: Color
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
-                ProfileIconChip(systemName: icon, tint: tint, size: 30)
-                Text(value).font(.system(size: 22, weight: .black))
+                ProfileIconChip(systemName: icon, tint: tint, size: 36)
+                Text(value).font(.system(size: 24, weight: .black))
                 Text(label.uppercased())
                     .font(.system(size: 10.5, weight: .bold))
                     .tracking(0.6)
@@ -399,19 +399,19 @@ struct ProfileView: View {
     /// everything reachable from the profile).
     private var communitySection: some View {
         ProfileSection(title: t("more.section.community", "Сообщество")) {
-            RouterLink { SheltersListView() } label: {
+            SectionLink { SheltersListView() } label: {
                 ProfileNavRow(icon: "house.lodge.fill", tint: profileCoral, title: t("profile.shelters", "Приюты"))
             }
-            RouterLink { LostAnimalsView() } label: {
+            SectionLink { LostAnimalsView() } label: {
                 ProfileNavRow(icon: "exclamationmark.magnifyingglass", tint: .orange, title: t("home.shortLostPets", "Потеряшки"))
             }
-            RouterLink { VolunteerView() } label: {
+            SectionLink { VolunteerView() } label: {
                 ProfileNavRow(icon: "hand.raised.fill", tint: .green, title: t("more.volunteer", "Волонтёрство"))
             }
-            RouterLink { CuratorsView() } label: {
+            SectionLink { CuratorsView() } label: {
                 ProfileNavRow(icon: "heart.text.square.fill", tint: profileViolet, title: t("more.curators", "Кураторство"))
             }
-            RouterLink { ChannelsListView() } label: {
+            SectionLink { ChannelsListView() } label: {
                 ProfileNavRow(icon: "megaphone.fill", tint: .blue, title: t("home.channelsTitle", "Каналы"))
             }
         }
@@ -419,10 +419,10 @@ struct ProfileView: View {
 
     private var shopSection: some View {
         ProfileSection(title: t("profileOwner.sectionShopPlay", "Магазин и игры")) {
-            RouterLink { ShopView() } label: {
+            SectionLink { ShopView() } label: {
                 ProfileNavRow(icon: "bag.fill", tint: profileCoralLight, title: t("more.shop", "Магазин товаров"))
             }
-            RouterLink { SellersListView() } label: {
+            SectionLink { SellersListView() } label: {
                 ProfileNavRow(icon: "storefront.fill", tint: .teal, title: t("more.sellers", "Продавцы"))
             }
             Button { showZooQuest = true } label: {
@@ -434,16 +434,16 @@ struct ProfileView: View {
 
     private var infoSection: some View {
         ProfileSection(title: t("more.section.info", "Информация")) {
-            RouterLink { DirectoryView() } label: {
+            SectionLink { DirectoryView() } label: {
                 ProfileNavRow(icon: "book.closed.fill", tint: .brown, title: t("home.directoryTitle", "Справочник"))
             }
-            RouterLink { ArticlesView() } label: {
+            SectionLink { ArticlesView() } label: {
                 ProfileNavRow(icon: "doc.richtext.fill", tint: profileViolet, title: t("more.articles", "Статьи"))
             }
-            RouterLink { ClinicsView() } label: {
+            SectionLink { ClinicsView() } label: {
                 ProfileNavRow(icon: "cross.case.fill", tint: .red, title: t("more.clinics", "Клиники 24/7"))
             }
-            RouterLink { ContactsView() } label: {
+            SectionLink { ContactsView() } label: {
                 ProfileNavRow(icon: "phone.fill", tint: .green, title: t("more.contacts", "Контакты"))
             }
         }
@@ -455,7 +455,7 @@ struct ProfileView: View {
                 ProfileNavRow(icon: "checklist", tint: profileCoral,
                               title: t("work.title", "Работа"), subtitle: t("profileOwner.workSub", "Рабочее пространство команды"))
             }
-            RouterLink { AdminHomeView() } label: {
+            SectionLink { AdminHomeView() } label: {
                 ProfileNavRow(icon: "lock.shield.fill", tint: .red, title: t("more.admin", "Админ-панель"))
             }
         }
@@ -475,7 +475,7 @@ struct ProfileView: View {
                 ProfileNavRow(icon: "iphone", tint: .blue,
                               title: t("profileOwner.devices", "Устройства"), subtitle: t("profile.devicesSub", "Активные сессии"))
             }
-            RouterLink { NotificationsView() } label: {
+            SectionLink { NotificationsView() } label: {
                 ProfileNavRow(icon: "bell.fill", tint: .orange, title: t("notifications.title", "Уведомления"))
             }
         }
@@ -492,7 +492,7 @@ struct ProfileView: View {
             RouterLink { SavedView() } label: {
                 ProfileNavRow(icon: "heart.fill", tint: profileCoral, title: t("tabs.saved", "Избранное"))
             }
-            RouterLink { SearchView() } label: {
+            SectionLink { SearchView() } label: {
                 ProfileNavRow(icon: "magnifyingglass", tint: .cyan, title: t("more.search", "Поиск"))
             }
         }

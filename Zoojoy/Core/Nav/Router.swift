@@ -16,9 +16,14 @@ final class Router: ObservableObject {
 
     init(env: AppEnvironment) { self.env = env }
 
-    func push<V: View>(_ destination: V, animated: Bool = true) {
+    func push<V: View>(_ destination: V, ownsChrome: Bool = false, animated: Bool = true) {
         let injected = env.inject(destination).environment(\.router, self)
-        let host = UIHostingController(rootView: injected)
+        // `ownsChrome` = the pushed page brings its OWN NavigationStack/bar
+        // (a SectionPage); the outer nav hides its bar for it so there is
+        // exactly one bar on screen.
+        let host: UIHostingController<some View> =
+            ownsChrome ? ChromeOwningHostingController(rootView: injected)
+                       : UIHostingController(rootView: injected)
         // Opaque themed backing so a pushed screen whose content is transparent
         // (e.g. a bare VStack with no .zjScreen()) never renders as black over
         // the outer nav. Screens with their own background just paint over it.

@@ -216,17 +216,19 @@ struct ProfileAvatar: View {
 struct ProfileIconChip: View {
     let systemName: String
     var tint: Color = profileCoral
-    var size: CGFloat = 32
+    var size: CGFloat = 38
 
     var body: some View {
         RoundedRectangle(cornerRadius: size * 0.31, style: .continuous)
-            .fill(tint.opacity(0.16))
+            .fill(LinearGradient(colors: [tint.opacity(0.95), tint.opacity(0.72)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
             .frame(width: size, height: size)
             .overlay {
                 Image(systemName: systemName)
-                    .font(.system(size: size * 0.47, weight: .semibold))
-                    .foregroundStyle(tint)
+                    .font(.system(size: size * 0.5, weight: .semibold))
+                    .foregroundStyle(.white)
             }
+            .shadow(color: tint.opacity(0.3), radius: 5, y: 2)
     }
 }
 
@@ -239,10 +241,10 @@ struct ProfileNavRow: View {
     var subtitle: String? = nil
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
             ProfileIconChip(systemName: icon, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold))
+                Text(title).font(.system(size: 17, weight: .semibold))
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption)
@@ -251,12 +253,16 @@ struct ProfileNavRow: View {
                 }
             }
             Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 7)
         // Make the WHOLE row tappable (incl. the empty spacer area), not just
         // the text/icon — otherwise the row only responds when you hit a word.
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .pressable(scale: 0.98)
     }
 }
 
