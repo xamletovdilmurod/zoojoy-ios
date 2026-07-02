@@ -48,6 +48,26 @@ enum GameAPI {
     }
     struct Leaderboard: Decodable { let leaderboard: [LeaderRow] }
 
+    /// A real lost-pet report surfaced on the game map at the spot the pet
+    /// was last seen (Decimal coords arrive as strings from the API).
+    struct LostAnimalRef: Decodable, Equatable {
+        let id: Int
+        let title: String
+        let species: String?
+        let primaryImageUrl: String?
+    }
+    struct LostPet: Decodable, Identifiable, Equatable {
+        let id: Int
+        let animal: LostAnimalRef
+        let lastSeenLabel: String?
+        let lastSeenLat: String?
+        let lastSeenLon: String?
+        let notes: String?
+        let contact: String?
+        let rewardSum: Int?
+        let photoUrl: String?
+    }
+
     /// One row of the social feed: who found which creature, where and when.
     struct Find: Decodable, Identifiable, Equatable {
         let id: Int
@@ -84,4 +104,5 @@ enum GameAPI {
     static func collection() async throws -> Collection { try await api.request("game/collection/") }
     static func leaderboard() async throws -> Leaderboard { try await api.request("game/leaderboard/") }
     static func finds() async throws -> Finds { try await api.request("game/finds/") }
+    static func lostPets() async throws -> [LostPet] { try await api.request("lost-pets/?all=1") }
 }

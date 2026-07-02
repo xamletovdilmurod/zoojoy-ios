@@ -30,6 +30,24 @@ extension GameAPI.Creature {
     var inRange: Bool { (distanceM ?? .max) <= catchRadiusM }
 }
 
+extension GameAPI.LostPet {
+    var coord: CLLocationCoordinate2D? {
+        guard let la = lastSeenLat.flatMap(Double.init),
+              let lo = lastSeenLon.flatMap(Double.init) else { return nil }
+        return .init(latitude: la, longitude: lo)
+    }
+}
+
+/// Straight-line distance in metres between two coordinates (haversine).
+func questDistanceM(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Int {
+    Int(CLLocation(latitude: a.latitude, longitude: a.longitude)
+        .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)))
+}
+
+func questDistanceText(_ m: Int) -> String {
+    m < 1000 ? "\(m) " + t("quest.m", "м") : String(format: "%.1f " + t("quest.km", "км"), Double(m) / 1000)
+}
+
 // MARK: - Location
 
 final class GameLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -66,6 +84,7 @@ final class ZooQuestVM: ObservableObject {
     @Published var collection: GameAPI.Collection?
     @Published var leaderboard: [GameAPI.LeaderRow] = []
     @Published var finds: [GameAPI.Find] = []
+    @Published var lostPets: [GameAPI.LostPet] = []
     @Published var toast: String?
     @Published var busy = false
 
@@ -80,6 +99,9 @@ final class ZooQuestVM: ObservableObject {
     }
     func loadFinds() async {
         if let f = try? await GameAPI.finds() { finds = f.finds }
+    }
+    func loadLostPets() async {
+        if let l = try? await GameAPI.lostPets() { lostPets = l.filter { $0.coord != nil } }
     }
 
     func capture(_ creature: GameAPI.Creature, at c: CLLocationCoordinate2D) async -> Bool {
@@ -128,6 +150,8 @@ struct ZooQuestView: View {
     @StateObject private var vm = ZooQuestVM()
     @StateObject private var loc = GameLocation()
     @State private var tab: Tab = .map
+    @State private var showGuide = false
+    @State private var guideDismissed = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -143,8 +167,16 @@ struct ZooQuestView: View {
             glassBar
             if let toast = vm.toast { toastView(toast) }
         }
-        .safeAreaInset(edge: .top) { header }
-        .onAppear { loc.start(); Task { await vm.loadCollection(); await vm.loadFinds() } }
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 0) {
+                header
+                if !guideDismissed {
+                    guideBanner
+                }
+            }
+        }
+        .sheet(isPresented: $showGuide) { QuestGuideSheet() }
+        .onAppear { loc.start(); Task { await vm.loadCollection(); await vm.loadFinds(); await vm.loadLostPets() } }
         .onDisappear { loc.stop() }
         .onChange(of: loc.coord?.latitude) { _, _ in
             if let c = loc.coord { Task { await vm.refreshNearby(c) } }
@@ -172,6 +204,35 @@ struct ZooQuestView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(.bar)
+    }
+
+    /// Entry banner: offers the "how to report a lost pet / mark an animal"
+    /// guide every time the game opens (dismissible for the session).
+    private var guideBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "questionmark.bubble.fill")
+                .font(.title3).foregroundStyle(QuestTint.grad)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(t("quest.guideTitle", "Пропал питомец? Нашли животное?"))
+                    .font(.footnote.weight(.bold))
+                Text(t("quest.guideSub", "Узнайте, как правильно сообщить — это займёт минуту"))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            Button { showGuide = true } label: {
+                Text(t("quest.guideShow", "Гайд"))
+                    .font(.caption.weight(.black)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(QuestTint.grad, in: Capsule())
+            }
+            Button { withAnimation(.easeOut(duration: 0.2)) { guideDismissed = true } } label: {
+                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     private var glassBar: some View {
@@ -220,6 +281,9 @@ private struct QuestMapTab: View {
     @State private var showFinds = false
     /// The find whose spot is highlighted on the map after a ticker/list tap.
     @State private var focusedFind: GameAPI.Find?
+    /// Active hunt target — «Начать поиск» guides the player to it.
+    @State private var hunt: GameAPI.Creature?
+    @State private var selectedLost: GameAPI.LostPet?
 
     private var sortedNearby: [GameAPI.Creature] {
         vm.creatures.sorted { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
@@ -235,23 +299,140 @@ private struct QuestMapTab: View {
                     .stroke(QuestTint.rarity(c.rarity).opacity(0.35), lineWidth: 1)
                 Annotation(c.title, coordinate: c.coord) { CreaturePin(creature: c) { focus(c) } }
             }
+            ForEach(vm.lostPets) { p in
+                if let coord = p.coord {
+                    Annotation("", coordinate: coord) { LostPetPin(pet: p) { selectedLost = p } }
+                }
+            }
             if let f = focusedFind {
                 Annotation("", coordinate: .init(latitude: f.lat, longitude: f.lon)) {
                     FoundSpotMarker(find: f) { focusedFind = nil }
                 }
             }
+            if let target = hunt, let me = loc.coord {
+                MapPolyline(coordinates: [me, target.coord])
+                    .stroke(QuestTint.violet.opacity(0.75),
+                            style: StrokeStyle(lineWidth: 3, dash: [7, 6]))
+            }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .overlay(alignment: .top) { FindsTicker(finds: vm.finds) { jump(to: $0) } }
-        .overlay(alignment: .bottom) { nearbyCarousel }
+        .overlay(alignment: .top) {
+            VStack(spacing: 8) {
+                FindsTicker(finds: vm.finds) { jump(to: $0) }
+                if let target = hunt { huntHUD(target) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 10) {
+                if hunt == nil, !sortedNearby.isEmpty { startHuntButton }
+                nearbyCarousel
+            }
+        }
         .overlay(alignment: .bottomTrailing) { placeButton }
         .sheet(item: $selected) { c in CaptureSheet(creature: c, vm: vm, coord: loc.coord) }
         .sheet(isPresented: $showPlace) { PlaceSheet(vm: vm, coord: loc.coord) }
+        .sheet(item: $selectedLost) { p in LostPetSheet(pet: p) }
         .sheet(isPresented: $showFinds) {
             FindsSheet(finds: vm.finds) { f in
                 showFinds = false
                 jump(to: f)
             }
+        }
+        .onChange(of: vm.creatures) { _, list in
+            // The hunted creature disappears from the list once caught (or
+            // deactivated) — advance to the next nearest target.
+            if let h = hunt, !list.contains(where: { $0.id == h.id }) {
+                hunt = list.min { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
+                if let next = hunt {
+                    focusCamera(next.coord)
+                }
+            }
+        }
+    }
+
+    // MARK: Hunt mode
+
+    /// Big CTA: pick the nearest uncaught creature and guide the player to it.
+    private var startHuntButton: some View {
+        Button {
+            guard let target = sortedNearby.first else { return }
+            hunt = target
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            focusCamera(target.coord)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "location.north.circle.fill").font(.title3)
+                Text(t("quest.startHunt", "Начать поиск")).font(.subheadline.weight(.black))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 22).padding(.vertical, 12)
+            .background(QuestTint.grad, in: Capsule())
+            .shadow(color: QuestTint.violet.opacity(0.45), radius: 12, y: 5)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Live hunt panel: target, live distance, catch when in range, cancel.
+    private func huntHUD(_ target: GameAPI.Creature) -> some View {
+        let dist = loc.coord.map { questDistanceM($0, target.coord) }
+        let inRange = (dist ?? .max) <= target.catchRadiusM
+        return HStack(spacing: 12) {
+            ZStack {
+                Circle().stroke(QuestTint.rarity(target.rarity), lineWidth: 2.5).frame(width: 46, height: 46)
+                if let u = target.photoUrl, let url = URL(string: u) {
+                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                        .frame(width: 40, height: 40).clipShape(Circle())
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(target.title).font(.subheadline.weight(.bold)).lineLimit(1)
+                if let dist {
+                    Label(inRange ? t("quest.inRange", "Вы на месте — ловите!") : questDistanceText(dist),
+                          systemImage: inRange ? "checkmark.circle.fill" : "figure.walk")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(inRange ? .green : .secondary)
+                        .contentTransition(.numericText())
+                }
+            }
+            Spacer(minLength: 6)
+            if inRange {
+                Button {
+                    guard let c = loc.coord else { return }
+                    Task { _ = await vm.capture(target, at: c) }
+                } label: {
+                    Text(t("quest.catch", "Поймать"))
+                        .font(.caption.weight(.black)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Color.green.gradient, in: Capsule())
+                }
+                .disabled(vm.busy)
+            } else {
+                Button {
+                    let item = MKMapItem(placemark: MKPlacemark(coordinate: target.coord))
+                    item.name = target.title
+                    item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+                } label: {
+                    Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
+                        .font(.title2).foregroundStyle(QuestTint.violet)
+                }
+            }
+            Button { hunt = nil } label: {
+                Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .stroke(inRange ? Color.green.opacity(0.6) : .white.opacity(0.14), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
+        .padding(.horizontal, 16)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private func focusCamera(_ coord: CLLocationCoordinate2D) {
+        withAnimation(.easeInOut(duration: 0.6)) {
+            camera = .region(MKCoordinateRegion(center: coord,
+                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)))
         }
     }
 
@@ -394,6 +575,181 @@ private struct FoundSpotMarker: View {
         }
         .buttonStyle(.plain)
         .onAppear { pulse = true }
+    }
+}
+
+/// Alert-style pin at the spot a REAL pet was last seen — red pulsing ring,
+/// the pet's photo and a «ПРОПАЛ» ribbon. Finding these actually helps someone.
+private struct LostPetPin: View {
+    let pet: GameAPI.LostPet
+    let tap: () -> Void
+    @State private var pulse = false
+
+    private var photo: String? { pet.photoUrl ?? pet.animal.primaryImageUrl }
+
+    var body: some View {
+        Button(action: tap) {
+            VStack(spacing: 2) {
+                ZStack {
+                    Circle().stroke(Color.red, lineWidth: 2)
+                        .frame(width: 52, height: 52)
+                        .scaleEffect(pulse ? 1.45 : 1).opacity(pulse ? 0 : 0.8)
+                        .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: pulse)
+                    Circle().fill(.white).frame(width: 48, height: 48)
+                        .overlay(Circle().stroke(Color.red, lineWidth: 3))
+                        .shadow(color: .red.opacity(0.4), radius: 6)
+                    if let u = photo, let url = URL(string: u) {
+                        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                            .frame(width: 40, height: 40).clipShape(Circle())
+                    } else {
+                        Image(systemName: "pawprint.fill").foregroundStyle(.red)
+                    }
+                }
+                Text(t("quest.lostRibbon", "ПРОПАЛ"))
+                    .font(.system(size: 9, weight: .black)).tracking(0.5)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Color.red, in: Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .onAppear { pulse = true }
+    }
+}
+
+/// Details for a lost pet on the map: where it was last seen, reward, contact.
+private struct LostPetSheet: View {
+    let pet: GameAPI.LostPet
+    @Environment(\.dismiss) private var dismiss
+
+    private var photo: String? { pet.photoUrl ?? pet.animal.primaryImageUrl }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if let u = photo, let url = URL(string: u) {
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                    .frame(height: 190).frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+            }
+            HStack(spacing: 8) {
+                Text(pet.animal.title).font(.title3.bold()).lineLimit(1)
+                Text(t("quest.lostRibbon", "ПРОПАЛ"))
+                    .font(.caption2.weight(.black)).foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.red, in: Capsule())
+            }
+            if let label = pet.lastSeenLabel, !label.isEmpty {
+                Label(label, systemImage: "mappin.and.ellipse")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            if let notes = pet.notes, !notes.isEmpty {
+                Text(notes).font(.footnote).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).lineLimit(3)
+            }
+            if let reward = pet.rewardSum, reward > 0 {
+                Label("\(reward) " + t("common.currencySum", "сум") + " " + t("quest.rewardFor", "за находку"),
+                      systemImage: "gift.fill")
+                    .font(.subheadline.weight(.bold)).foregroundStyle(.orange)
+            }
+            if let contact = pet.contact, !contact.isEmpty {
+                Button {
+                    UIPasteboard.general.string = contact
+                } label: {
+                    HStack {
+                        Label(contact, systemImage: "person.crop.circle.badge.exclamationmark")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "doc.on.doc").font(.caption)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 11)
+                    .background(Color(.secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+            if let coord = pet.coord {
+                Button {
+                    let item = MKMapItem(placemark: MKPlacemark(coordinate: coord))
+                    item.name = pet.animal.title
+                    item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+                } label: {
+                    Label(t("quest.route", "Проложить маршрут"), systemImage: "figure.walk")
+                        .font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 13)
+                        .background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+            }
+            Text(t("quest.lostHint", "Видели его? Свяжитесь с владельцем — вы можете спасти чью-то семью."))
+                .font(.caption2).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+        }
+        .padding(20)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// The entry guide: how to report a lost pet, and what to do with a street
+/// animal you found — short numbered steps people actually follow.
+struct QuestGuideSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    guideCard(
+                        icon: "exclamationmark.triangle.fill", tint: .red,
+                        title: t("quest.guide1Title", "Пропал ваш питомец?"),
+                        steps: [
+                            t("quest.guide1s1", "Создайте карточку питомца, если её ещё нет: Главная → «+ Объявление»."),
+                            t("quest.guide1s2", "Откройте карточку питомца → «Питомец пропал»."),
+                            t("quest.guide1s3", "Отметьте на карте место, где его видели в последний раз — точность помогает искать."),
+                            t("quest.guide1s4", "Добавьте фото, приметы, контакт и вознаграждение (по желанию)."),
+                            t("quest.guide1s5", "Готово: объявление попадёт в «Потеряшки», а место появится на карте ZooQuest — его увидят игроки рядом."),
+                        ])
+                    guideCard(
+                        icon: "pawprint.circle.fill", tint: .green,
+                        title: t("quest.guide2Title", "Нашли животное на улице?"),
+                        steps: [
+                            t("quest.guide2s1", "Проверьте карту: красные метки «ПРОПАЛ» — питомцы, которых ищут хозяева. Похож? Свяжитесь с владельцем из карточки."),
+                            t("quest.guide2s2", "Если это просто уличный житель — нажмите «+» на карте и отметьте место, где вы его видели."),
+                            t("quest.guide2s3", "Добавьте фото и короткое описание — другие игроки придут его искать и получат очки."),
+                            t("quest.guide2s4", "Хотите пристроить животное? Создайте объявление: Главная → «+ Объявление»."),
+                        ])
+                }
+                .padding(18)
+            }
+            .navigationTitle(t("quest.guideNavTitle", "Как это работает"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(t("common.done", "Понятно")) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func guideCard(icon: String, tint: Color, title: String, steps: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.title2).foregroundStyle(tint)
+                Text(title).font(.headline)
+            }
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                HStack(alignment: .top, spacing: 10) {
+                    Text("\(i + 1)")
+                        .font(.caption.weight(.black)).foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(tint.gradient, in: Circle())
+                    Text(step).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
