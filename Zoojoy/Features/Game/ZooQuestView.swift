@@ -288,6 +288,19 @@ private struct QuestMapTab: View {
     @State private var routePoints: [CLLocationCoordinate2D] = []
     @State private var routeLost: GameAPI.LostPet?
     @State private var followMe = false
+    /// Navigation state: turn-by-turn steps, destination, live ETA, re-routing.
+    @State private var navSteps: [QuestNavStep] = []
+    @State private var routeDest: CLLocationCoordinate2D?
+    @State private var routeMetersLeft: Int?
+    @State private var offRouteTicks = 0
+    @State private var rerouting = false
+
+    struct QuestNavStep: Equatable {
+        let text: String
+        let endLat: Double
+        let endLon: Double
+        var end: CLLocationCoordinate2D { .init(latitude: endLat, longitude: endLon) }
+    }
     /// One-shot guards + the found-report celebration/chat flow.
     @State private var autoCaught = false
     @State private var reportingFound = false
@@ -381,6 +394,8 @@ private struct QuestMapTab: View {
             // deactivated) — advance to the next nearest target.
             if let h = hunt, !list.contains(where: { $0.id == h.id }) {
                 routePoints = []
+                navSteps = []
+                routeDest = nil
                 autoCaught = false
                 hunt = list.min { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
                 if let next = hunt {
@@ -390,6 +405,7 @@ private struct QuestMapTab: View {
         }
         .onChange(of: loc.coord?.latitude) { _, _ in
             guard let me = loc.coord else { return }
+            updateNavigation(at: me)
             // Follow mode: keep the camera on the walker while a route is live.
             if followMe, hunt != nil || routeLost != nil {
                 withAnimation(.easeInOut(duration: 0.5)) {
@@ -407,23 +423,97 @@ private struct QuestMapTab: View {
         }
     }
 
-    /// Real walking geometry via MKDirections; falls back to a straight line.
+    /// Real walking navigation via MKDirections: asks for alternates and takes
+    /// the FASTEST, keeps the turn-by-turn steps, falls back to a straight line.
     private func buildRoute(to dest: CLLocationCoordinate2D) async {
         followMe = true
+        routeDest = dest
         guard let me = loc.coord else { return }
         let req = MKDirections.Request()
         req.source = MKMapItem(placemark: MKPlacemark(coordinate: me))
         req.destination = MKMapItem(placemark: MKPlacemark(coordinate: dest))
         req.transportType = .walking
-        if let route = try? await MKDirections(request: req).calculate().routes.first {
+        req.requestsAlternateRoutes = true
+        let routes = (try? await MKDirections(request: req).calculate().routes) ?? []
+        if let route = routes.min(by: { $0.expectedTravelTime < $1.expectedTravelTime }) {
             let poly = route.polyline
             var coords = [CLLocationCoordinate2D](repeating: .init(), count: poly.pointCount)
             poly.getCoordinates(&coords, range: NSRange(location: 0, length: poly.pointCount))
             routePoints = coords
+            routeMetersLeft = Int(route.distance)
+            navSteps = route.steps.compactMap { step in
+                guard !step.instructions.isEmpty, step.polyline.pointCount > 0 else { return nil }
+                var end = [CLLocationCoordinate2D](repeating: .init(), count: step.polyline.pointCount)
+                step.polyline.getCoordinates(&end, range: NSRange(location: 0, length: step.polyline.pointCount))
+                return QuestNavStep(text: step.instructions,
+                                    endLat: end.last!.latitude, endLon: end.last!.longitude)
+            }
         } else {
             routePoints = [me, dest]
+            routeMetersLeft = questDistanceM(me, dest)
+            navSteps = []
         }
+        offRouteTicks = 0
         focusCamera(me)
+    }
+
+    /// Live navigation upkeep on every location fix: trim the walked part of
+    /// the line, advance past finished turns, refresh the remaining distance,
+    /// and RE-ROUTE automatically when the walker strays from the path.
+    private func updateNavigation(at me: CLLocationCoordinate2D) {
+        guard let dest = routeDest else { return }
+        routeMetersLeft = questDistanceM(me, dest)
+        while let s = navSteps.first, questDistanceM(me, s.end) < 15 {
+            navSteps.removeFirst()
+        }
+        guard routePoints.count > 1 else { return }
+        var nearest = Int.max
+        var nearestIdx = 0
+        for (i, p) in routePoints.enumerated() {
+            let d = questDistanceM(me, p)
+            if d < nearest { nearest = d; nearestIdx = i }
+        }
+        if nearestIdx > 0, nearest < 35 {
+            routePoints.removeFirst(nearestIdx)
+        }
+        if nearest > 45 {
+            offRouteTicks += 1
+            if offRouteTicks >= 2, !rerouting {
+                rerouting = true
+                Task {
+                    await buildRoute(to: dest)
+                    rerouting = false
+                }
+            }
+        } else {
+            offRouteTicks = 0
+        }
+    }
+
+    /// "Через 120 м — поверните налево · осталось 550 м" — the nav strip shown
+    /// inside both route HUDs while steps remain.
+    @ViewBuilder private var navRow: some View {
+        if let me = loc.coord, let step = navSteps.first {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                    .font(.subheadline).foregroundStyle(QuestTint.violet)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(step.text).font(.caption.weight(.semibold)).lineLimit(2)
+                    HStack(spacing: 6) {
+                        Text(t("quest.navIn", "через") + " " + questDistanceText(questDistanceM(me, step.end)))
+                        if let left = routeMetersLeft {
+                            Text("· " + t("quest.navLeft", "осталось") + " " + questDistanceText(left)
+                                 + " · ~\(max(1, left / 75)) " + t("quest.navMin", "мин"))
+                        }
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if rerouting { ProgressView().controlSize(.small) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(QuestTint.violet.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
     }
 
     private var recenterButton: some View {
@@ -446,6 +536,7 @@ private struct QuestMapTab: View {
         let dist = (loc.coord != nil && pet.coord != nil) ? questDistanceM(loc.coord!, pet.coord!) : nil
         let arrived = (dist ?? .max) <= 80
         return VStack(spacing: 10) {
+            navRow
             HStack(spacing: 12) {
                 ZStack {
                     Circle().stroke(Color.red, lineWidth: 2.5).frame(width: 44, height: 44)
@@ -465,7 +556,7 @@ private struct QuestMapTab: View {
                     }
                 }
                 Spacer(minLength: 6)
-                Button { routeLost = nil; routePoints = []; followMe = false } label: {
+                Button { routeLost = nil; routePoints = []; followMe = false; navSteps = []; routeDest = nil } label: {
                     Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
                 }
             }
@@ -479,7 +570,7 @@ private struct QuestMapTab: View {
                            r.ok == true, let chatId = r.conversationId {
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                             vm.toast = "🎉 +\(r.pawsAwarded ?? 100) 🐾 " + t("quest.ownerNotified", "Владелец уведомлён!")
-                            routeLost = nil; routePoints = []; followMe = false
+                            routeLost = nil; routePoints = []; followMe = false; navSteps = []; routeDest = nil
                             foundChat = FoundChatRef(id: chatId, paws: r.pawsAwarded ?? 100)
                         } else {
                             vm.toast = t("quest.foundFailed", "Не удалось отправить — попробуйте ещё раз")
@@ -531,7 +622,21 @@ private struct QuestMapTab: View {
     private func huntHUD(_ target: GameAPI.Creature) -> some View {
         let dist = loc.coord.map { questDistanceM($0, target.coord) }
         let inRange = (dist ?? .max) <= target.catchRadiusM
-        return HStack(spacing: 12) {
+        return VStack(spacing: 8) {
+            navRow
+            huntHUDBody(target, dist: dist, inRange: inRange)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .stroke(inRange ? Color.green.opacity(0.6) : .white.opacity(0.14), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
+        .padding(.horizontal, 16)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private func huntHUDBody(_ target: GameAPI.Creature, dist: Int?, inRange: Bool) -> some View {
+        HStack(spacing: 12) {
             ZStack {
                 Circle().stroke(QuestTint.rarity(target.rarity), lineWidth: 2.5).frame(width: 46, height: 46)
                 if let u = target.photoUrl, let url = URL(string: u) {
@@ -569,17 +674,10 @@ private struct QuestMapTab: View {
                         .font(.title2).foregroundStyle(QuestTint.violet)
                 }
             }
-            Button { hunt = nil; routePoints = []; followMe = false } label: {
+            Button { hunt = nil; routePoints = []; followMe = false; navSteps = []; routeDest = nil } label: {
                 Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .stroke(inRange ? Color.green.opacity(0.6) : .white.opacity(0.14), lineWidth: 1.5))
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
-        .padding(.horizontal, 16)
-        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     private func focusCamera(_ coord: CLLocationCoordinate2D) {
