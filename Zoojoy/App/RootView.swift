@@ -127,6 +127,8 @@ struct SignedInView: View {
     @State private var tab = 0
     /// Zoya support-assistant cover, opened from the center tab-bar item.
     @State private var showZoya = false
+    /// Guided app tour — started from the Home offer; drives the real tabs.
+    @ObservedObject private var tour = AppTourBus.shared
     /// App-wide round-video playback: the floating mini-player is hosted HERE so
     /// it keeps playing + follows you across tabs / when you leave the chat.
     @ObservedObject private var circlePlayback = CirclePlaybackBus.shared
@@ -179,6 +181,13 @@ struct SignedInView: View {
         )
         .ignoresSafeArea()
         .id(theme)
+        .overlay {
+            if tour.active {
+                AppTourOverlay(tab: $tab)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: tour.active)
         .fullScreenCover(isPresented: $showZoya) { ZoyaChatView() }
         .dismissKeyboardOnTap()
         // Floating round-video mini-player, hosted at the signed-in root so it

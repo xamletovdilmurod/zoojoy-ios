@@ -129,6 +129,8 @@ struct HomeFeedView: View {
     /// entry, dismissible for the session.
     @State private var showGuide = false
     @State private var guideDismissed = false
+    /// Guided app tour offer — shown until the user takes (or skips) the tour.
+    @AppStorage("zj.tour.done") private var tourDone = false
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -179,6 +181,7 @@ struct HomeFeedView: View {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
 
+                    if !tourDone { tourOfferBanner }
                     if !guideDismissed { lostGuideBanner }
 
                     StoriesBarView()
@@ -353,6 +356,43 @@ struct HomeFeedView: View {
             .padding(.top, 28)
             .homeRise(3, appeared)
         }
+    }
+
+    /// First-visits offer: start the guided tour through the whole app.
+    /// Disappears for good once the tour is taken or skipped.
+    private var tourOfferBanner: some View {
+        Button { AppTourBus.shared.start() } label: {
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(hex: 0x7C5CFC), homeCoral],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "safari.fill")
+                        .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t("home.tourTitle", "Первый раз в Zoojoy?"))
+                        .font(.system(size: 13.5, weight: .heavy))
+                        .foregroundStyle(.primary)
+                    Text(t("home.tourSub", "Пройдите быстрый тур по всему приложению"))
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                Text(t("home.tourStart", "Начать"))
+                    .font(.system(size: 12, weight: .black)).foregroundStyle(.white)
+                    .padding(.horizontal, 13).padding(.vertical, 7)
+                    .background(Color(hex: 0x7C5CFC), in: Capsule())
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color(hex: 0x7C5CFC).opacity(0.3), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .pressable(scale: 0.98)
+        .padding(.horizontal, 16)
+        .padding(.top, 6).padding(.bottom, 4)
     }
 
     /// Top-of-home offer: "знаете, как сообщить о пропаже питомца?" → the

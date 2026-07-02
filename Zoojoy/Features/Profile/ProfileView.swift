@@ -209,9 +209,12 @@ struct ProfileView: View {
     /// nav buttons, curved at the bottom so it reads as a header sheet.
     @ViewBuilder private var headerBackdrop: some View {
         if hasHeaderBackdrop {
+            // ignoresSafeArea is inert inside scroll content — extend the tile
+            // 400pt upward instead, so the wallpaper runs under the status bar
+            // and keeps covering during pull-down overscroll (Telegram-style).
             ProfileHeroBackground(colorHex: me?.profileBackgroundColor,
                                   iconSlug: me?.profileBackgroundText)
-                .ignoresSafeArea(edges: .top)
+                .padding(.top, -400)
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 28,
                                                   bottomTrailingRadius: 28,
                                                   style: .continuous))
