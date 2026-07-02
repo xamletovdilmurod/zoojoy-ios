@@ -36,7 +36,7 @@ struct ZoojoyApp: App {
                     await auth.bootstrap()
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { updater.checkIfDue() }
+                    if phase == .active { updater.checkIfDue(); RemoteConfig.shared.refreshIfDue() }
                 }
                 .alert(t("update.available", "Доступно обновление"), isPresented: Binding(
                     get: { updater.available != nil },

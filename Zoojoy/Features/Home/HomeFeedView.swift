@@ -131,6 +131,10 @@ struct HomeFeedView: View {
     @State private var guideDismissed = false
     /// Guided app tour offer — shown until the user takes (or skips) the tour.
     @AppStorage("zj.tour.done") private var tourDone = false
+    /// Server-driven banners/flags/texts (see Core/Update/RemoteConfig.swift).
+    @ObservedObject private var remote = RemoteConfig.shared
+    @AppStorage("zj.announce.dismissed") private var announceDismissed = ""
+
 
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
@@ -181,8 +185,11 @@ struct HomeFeedView: View {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
 
-                    if !tourDone { tourOfferBanner }
-                    if !guideDismissed { lostGuideBanner }
+                    if let a = remote.config?.announcement, a.enabled, a.id != announceDismissed {
+                        announcementBanner(a)
+                    }
+                    if !tourDone, remote.config?.flag("tour_enabled") ?? true { tourOfferBanner }
+                    if !guideDismissed, remote.config?.flag("guide_banner_enabled") ?? true { lostGuideBanner }
 
                     StoriesBarView()
 
@@ -358,6 +365,45 @@ struct HomeFeedView: View {
         }
     }
 
+    /// Server-pushed announcement — Farruh edits /ota/app-config.json on the
+    /// server and every phone shows this card on its next foreground. Tapping
+    /// opens the optional URL; X dismisses this announcement id for good.
+    private func announcementBanner(_ a: AppRemoteConfig.Announcement) -> some View {
+        HStack(spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: [homeCoral, Color(hex: 0xFFB86B)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 40, height: 40)
+                Image(systemName: "megaphone.fill")
+                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(a.title).font(.system(size: 13.5, weight: .heavy)).lineLimit(2)
+                if !a.text.isEmpty {
+                    Text(a.text).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
+            Spacer(minLength: 6)
+            Button { announceDismissed = a.id } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let url = URL(string: a.url), !a.url.isEmpty { UIApplication.shared.open(url) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(homeCoral.opacity(0.3), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.top, 6).padding(.bottom, 4)
+    }
+
     /// First-visits offer: start the guided tour through the whole app.
     /// Disappears for good once the tour is taken or skipped.
     private var tourOfferBanner: some View {
@@ -408,9 +454,9 @@ struct HomeFeedView: View {
                     .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(t("home.guideTitle", "Пропал питомец? Нашли животное?"))
+                Text(remote.config?.text("home_guide_title") ?? t("home.guideTitle", "Пропал питомец? Нашли животное?"))
                     .font(.system(size: 13.5, weight: .heavy))
-                Text(t("home.guideSub", "Узнайте, как правильно сообщить об этом"))
+                Text(remote.config?.text("home_guide_sub") ?? t("home.guideSub", "Узнайте, как правильно сообщить об этом"))
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 6)

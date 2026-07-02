@@ -116,3 +116,17 @@ declarative JSON layout from our own Django backend that maps to SwiftUI views
 payload that adds features absent from the reviewed app. (TestFlight internal
 testers — up to 100, no UDID list, ~minutes, no Beta App Review — is the
 lowest-maintenance compliant alternative to ad-hoc if UDID management becomes a chore.)
+
+## Remote config — update ALL users without any release (live since 2026-07-02)
+
+`https://upload.zoojoy.uz/ota/app-config.json` (same no-store /ota/ location).
+The app refreshes it on foreground (≤ every 15 min, cached offline) via
+`Core/Update/RemoteConfig.swift`. Edit the file on the server → every phone
+applies it on next foreground. Levers:
+
+- `announcement` — {id, enabled, title, text, url}: a megaphone card on top of
+  Home on EVERY device; bump `id` to show a new one (X dismisses per-id).
+- `flags.tour_enabled`, `flags.guide_banner_enabled` — hide/show those Home cards.
+- `texts.home_guide_title` / `texts.home_guide_sub` — override banner copy.
+
+Add more flags/texts freely — unknown keys are ignored by old builds.

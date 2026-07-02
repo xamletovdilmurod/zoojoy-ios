@@ -336,6 +336,13 @@ private struct QuestMapTab: View {
                 MapPolyline(coordinates: routePoints)
                     .stroke(QuestTint.violet,
                             style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                ForEach(Array(navSteps.enumerated()), id: \.offset) { _, step in
+                    Annotation("", coordinate: step.end) {
+                        Circle().fill(.white)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(QuestTint.violet, lineWidth: 2.5))
+                    }
+                }
             } else if let target = hunt, let me = loc.coord {
                 MapPolyline(coordinates: [me, target.coord])
                     .stroke(QuestTint.violet.opacity(0.75),
@@ -406,13 +413,6 @@ private struct QuestMapTab: View {
         .onChange(of: loc.coord?.latitude) { _, _ in
             guard let me = loc.coord else { return }
             updateNavigation(at: me)
-            // Follow mode: keep the camera on the walker while a route is live.
-            if followMe, hunt != nil || routeLost != nil {
-                withAnimation(.easeInOut(duration: 0.5)) {
-                    camera = .region(MKCoordinateRegion(center: me,
-                        span: MKCoordinateSpan(latitudeDelta: 0.004, longitudeDelta: 0.004)))
-                }
-            }
             // ARRIVAL — creature: the system notices and catches automatically.
             if let target = hunt, !autoCaught,
                questDistanceM(me, target.coord) <= target.catchRadiusM {
@@ -454,7 +454,11 @@ private struct QuestMapTab: View {
             navSteps = []
         }
         offRouteTicks = 0
-        focusCamera(me)
+        // Yandex/Google-style follow: heading-up camera that rotates with the
+        // walker; MapKit keeps tracking until the user pans away.
+        withAnimation(.easeInOut(duration: 0.6)) {
+            camera = .userLocation(followsHeading: true, fallback: .automatic)
+        }
     }
 
     /// Live navigation upkeep on every location fix: trim the walked part of
@@ -519,7 +523,9 @@ private struct QuestMapTab: View {
     private var recenterButton: some View {
         Button {
             followMe = true
-            if let me = loc.coord { focusCamera(me) }
+            withAnimation(.easeInOut(duration: 0.4)) {
+                camera = .userLocation(followsHeading: true, fallback: .automatic)
+            }
         } label: {
             Image(systemName: "location.fill").font(.title3.bold())
                 .foregroundStyle(followMe ? QuestTint.violet : Color.secondary)
