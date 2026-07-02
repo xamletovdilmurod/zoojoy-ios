@@ -48,6 +48,22 @@ enum GameAPI {
     }
     struct Leaderboard: Decodable { let leaderboard: [LeaderRow] }
 
+    /// One row of the social feed: who found which creature, where and when.
+    struct Find: Decodable, Identifiable, Equatable {
+        let id: Int
+        let hunterName: String
+        let hunterAvatar: String?
+        let creatureTitle: String
+        let creaturePhoto: String?
+        let rarity: String
+        let points: Int
+        let lat: Double
+        let lon: Double
+        let agoSeconds: Int
+        let isMe: Bool
+    }
+    struct Finds: Decodable { let finds: [Find] }
+
     static func nearby(lat: Double, lon: Double, radiusKm: Double = 5) async throws -> [Creature] {
         try await api.request("game/creatures/nearby/?lat=\(lat)&lon=\(lon)&radius_km=\(radiusKm)")
     }
@@ -67,4 +83,5 @@ enum GameAPI {
 
     static func collection() async throws -> Collection { try await api.request("game/collection/") }
     static func leaderboard() async throws -> Leaderboard { try await api.request("game/leaderboard/") }
+    static func finds() async throws -> Finds { try await api.request("game/finds/") }
 }

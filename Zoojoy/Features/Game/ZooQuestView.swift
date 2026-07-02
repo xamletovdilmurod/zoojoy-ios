@@ -65,6 +65,7 @@ final class ZooQuestVM: ObservableObject {
     @Published var creatures: [GameAPI.Creature] = []
     @Published var collection: GameAPI.Collection?
     @Published var leaderboard: [GameAPI.LeaderRow] = []
+    @Published var finds: [GameAPI.Find] = []
     @Published var toast: String?
     @Published var busy = false
 
@@ -76,6 +77,9 @@ final class ZooQuestVM: ObservableObject {
     func loadCollection() async { collection = try? await GameAPI.collection() }
     func loadLeaderboard() async {
         if let b = try? await GameAPI.leaderboard() { leaderboard = b.leaderboard }
+    }
+    func loadFinds() async {
+        if let f = try? await GameAPI.finds() { finds = f.finds }
     }
 
     func capture(_ creature: GameAPI.Creature, at c: CLLocationCoordinate2D) async -> Bool {
@@ -140,7 +144,7 @@ struct ZooQuestView: View {
             if let toast = vm.toast { toastView(toast) }
         }
         .safeAreaInset(edge: .top) { header }
-        .onAppear { loc.start(); Task { await vm.loadCollection() } }
+        .onAppear { loc.start(); Task { await vm.loadCollection(); await vm.loadFinds() } }
         .onDisappear { loc.stop() }
         .onChange(of: loc.coord?.latitude) { _, _ in
             if let c = loc.coord { Task { await vm.refreshNearby(c) } }
@@ -213,6 +217,9 @@ private struct QuestMapTab: View {
     @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var selected: GameAPI.Creature?
     @State private var showPlace = false
+    @State private var showFinds = false
+    /// The find whose spot is highlighted on the map after a ticker/list tap.
+    @State private var focusedFind: GameAPI.Find?
 
     private var sortedNearby: [GameAPI.Creature] {
         vm.creatures.sorted { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
@@ -228,12 +235,24 @@ private struct QuestMapTab: View {
                     .stroke(QuestTint.rarity(c.rarity).opacity(0.35), lineWidth: 1)
                 Annotation(c.title, coordinate: c.coord) { CreaturePin(creature: c) { focus(c) } }
             }
+            if let f = focusedFind {
+                Annotation("", coordinate: .init(latitude: f.lat, longitude: f.lon)) {
+                    FoundSpotMarker(find: f) { focusedFind = nil }
+                }
+            }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .overlay(alignment: .top) { FindsTicker(finds: vm.finds) { jump(to: $0) } }
         .overlay(alignment: .bottom) { nearbyCarousel }
         .overlay(alignment: .bottomTrailing) { placeButton }
         .sheet(item: $selected) { c in CaptureSheet(creature: c, vm: vm, coord: loc.coord) }
         .sheet(isPresented: $showPlace) { PlaceSheet(vm: vm, coord: loc.coord) }
+        .sheet(isPresented: $showFinds) {
+            FindsSheet(finds: vm.finds) { f in
+                showFinds = false
+                jump(to: f)
+            }
+        }
     }
 
     private func focus(_ c: GameAPI.Creature) {
@@ -244,11 +263,28 @@ private struct QuestMapTab: View {
         selected = c
     }
 
+    /// Fly to the exact spot a find happened and highlight it.
+    private func jump(to f: GameAPI.Find) {
+        focusedFind = f
+        withAnimation(.easeInOut(duration: 0.6)) {
+            camera = .region(MKCoordinateRegion(center: .init(latitude: f.lat, longitude: f.lon),
+                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)))
+        }
+    }
+
     private var placeButton: some View {
-        Button { showPlace = true } label: {
-            Image(systemName: "plus").font(.title2.bold()).foregroundStyle(.white)
-                .frame(width: 56, height: 56).background(QuestTint.grad, in: Circle())
-                .shadow(color: QuestTint.violet.opacity(0.4), radius: 12, y: 5)
+        VStack(spacing: 12) {
+            Button { showFinds = true } label: {
+                Image(systemName: "sparkle.magnifyingglass").font(.title3.bold()).foregroundStyle(QuestTint.violet)
+                    .frame(width: 48, height: 48).background(.regularMaterial, in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.15)))
+                    .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+            }
+            Button { showPlace = true } label: {
+                Image(systemName: "plus").font(.title2.bold()).foregroundStyle(.white)
+                    .frame(width: 56, height: 56).background(QuestTint.grad, in: Circle())
+                    .shadow(color: QuestTint.violet.opacity(0.4), radius: 12, y: 5)
+            }
         }
         .padding(.trailing, 18).padding(.bottom, 156)
     }
@@ -265,6 +301,151 @@ private struct QuestMapTab: View {
             }
             .padding(.bottom, 76)
         }
+    }
+}
+
+/// "N минут назад" for the finds feed.
+func questAgo(_ s: Int) -> String {
+    if s < 90 { return t("quest.justNow", "только что") }
+    let m = s / 60
+    if m < 60 { return "\(m) " + t("quest.minAgo", "мин назад") }
+    let h = m / 60
+    if h < 24 { return "\(h) " + t("quest.hourAgo", "ч назад") }
+    return "\(h / 24) " + t("quest.dayAgo", "дн назад")
+}
+
+/// Auto-cycling social banner over the map: "🎉 Азиза нашла «Барсика» · 12 мин
+/// назад". Tapping flies the map to the exact spot the animal was found.
+private struct FindsTicker: View {
+    let finds: [GameAPI.Find]
+    let onTap: (GameAPI.Find) -> Void
+    @State private var index = 0
+    private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        if !finds.isEmpty {
+            let f = finds[index % finds.count]
+            Button { onTap(f) } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().fill(QuestTint.rarity(f.rarity).opacity(0.22)).frame(width: 34, height: 34)
+                        if let u = f.creaturePhoto, let url = URL(string: u) {
+                            AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+                                .frame(width: 30, height: 30).clipShape(Circle())
+                        } else {
+                            Image(systemName: "pawprint.fill").font(.caption).foregroundStyle(QuestTint.rarity(f.rarity))
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(f.hunterName) " + t("quest.found", "нашёл(а)") + " «\(f.creatureTitle)»")
+                            .font(.footnote.weight(.bold)).lineLimit(1)
+                        HStack(spacing: 5) {
+                            Circle().fill(QuestTint.rarity(f.rarity)).frame(width: 6, height: 6)
+                            Text(questAgo(f.agoSeconds) + " · " + t("quest.tapToSee", "показать место"))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "location.fill").font(.caption).foregroundStyle(QuestTint.violet)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.14)))
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16).padding(.top, 10)
+            .id(index % finds.count)
+            .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                    removal: .opacity))
+            .onReceive(timer) { _ in
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { index += 1 }
+            }
+        }
+    }
+}
+
+/// Marker dropped at the exact spot a find happened — pulsing halo + the
+/// hunter's name, so "где нашли" is unmistakable. Tap to dismiss.
+private struct FoundSpotMarker: View {
+    let find: GameAPI.Find
+    let onDismiss: () -> Void
+    @State private var pulse = false
+
+    var body: some View {
+        Button(action: onDismiss) {
+            VStack(spacing: 4) {
+                ZStack {
+                    Circle().stroke(QuestTint.rarity(find.rarity), lineWidth: 2)
+                        .frame(width: 46, height: 46)
+                        .scaleEffect(pulse ? 1.5 : 1).opacity(pulse ? 0 : 0.7)
+                        .animation(.easeOut(duration: 1.3).repeatForever(autoreverses: false), value: pulse)
+                    Circle().fill(.white).frame(width: 40, height: 40)
+                        .overlay(Circle().stroke(QuestTint.rarity(find.rarity), lineWidth: 2.5))
+                        .shadow(radius: 4)
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title3).foregroundStyle(.green)
+                }
+                Text("\(find.hunterName) · " + questAgo(find.agoSeconds))
+                    .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.black.opacity(0.75), in: Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .onAppear { pulse = true }
+    }
+}
+
+/// The full finds feed — who found what, with a jump-to-map action per row.
+private struct FindsSheet: View {
+    let finds: [GameAPI.Find]
+    let onShow: (GameAPI.Find) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(finds) { f in
+                Button { onShow(f) } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle().stroke(QuestTint.rarity(f.rarity), lineWidth: 2).frame(width: 48, height: 48)
+                            if let u = f.creaturePhoto, let url = URL(string: u) {
+                                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                                    .frame(width: 42, height: 42).clipShape(Circle())
+                            } else {
+                                Image(systemName: "pawprint.fill").foregroundStyle(QuestTint.rarity(f.rarity))
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(f.hunterName) " + t("quest.found", "нашёл(а)") + " «\(f.creatureTitle)»")
+                                .font(.subheadline.weight(.semibold)).lineLimit(2)
+                            HStack(spacing: 6) {
+                                Text(QuestTint.rarityLabel(f.rarity)).font(.caption2.bold())
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(QuestTint.rarity(f.rarity).opacity(0.18), in: Capsule())
+                                Text("+\(f.points) ★").font(.caption2.bold()).foregroundStyle(.orange)
+                                Text(questAgo(f.agoSeconds)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "location.circle.fill")
+                            .font(.title2).foregroundStyle(QuestTint.violet)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+            .navigationTitle(t("quest.finds", "Находки"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(t("common.done", "Готово")) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -512,21 +693,45 @@ private struct QuestCollectionTab: View {
 
 private struct QuestBoardTab: View {
     @ObservedObject var vm: ZooQuestVM
+
+    private func medal(_ rank: Int) -> some View {
+        Group {
+            switch rank {
+            case 1: Image(systemName: "medal.fill").foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.16))
+            case 2: Image(systemName: "medal.fill").foregroundStyle(Color(white: 0.72))
+            case 3: Image(systemName: "medal.fill").foregroundStyle(Color(red: 0.80, green: 0.52, blue: 0.28))
+            default: Text("\(rank)").font(.subheadline.bold()).foregroundStyle(.secondary)
+            }
+        }
+        .font(.title3)
+        .frame(width: 34)
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
                 ForEach(vm.leaderboard) { r in
                     HStack(spacing: 12) {
-                        Text("\(r.rank)").font(.headline).frame(width: 30)
-                            .foregroundStyle(r.rank <= 3 ? AnyShapeStyle(QuestTint.grad) : AnyShapeStyle(Color.secondary))
-                        Text(r.name).fontWeight(r.isMe ? .bold : .regular)
+                        medal(r.rank)
+                        Circle()
+                            .fill(QuestTint.grad.opacity(r.rank <= 3 ? 1 : 0.35))
+                            .frame(width: 36, height: 36)
+                            .overlay(Text(String(r.name.prefix(1)).uppercased())
+                                .font(.subheadline.bold()).foregroundStyle(.white))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(r.name).font(.subheadline).fontWeight(r.isMe ? .heavy : .semibold).lineLimit(1)
+                            Text("\(r.catches) " + t("quest.catches", "находок"))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                         Spacer()
                         Text("\(r.points) ★").font(.subheadline.bold())
-                        Text("· \(r.catches)").font(.caption).foregroundStyle(.secondary)
+                            .foregroundStyle(r.rank <= 3 ? .orange : .primary)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(r.isMe ? QuestTint.violet.opacity(0.12) : Color(.secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 12))
+                    .background(r.isMe ? QuestTint.violet.opacity(0.14) : Color(.secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(r.isMe ? QuestTint.violet.opacity(0.5) : .clear, lineWidth: 1))
                 }
             }
             .padding(.horizontal, 16).padding(.top, 60).padding(.bottom, 100)
