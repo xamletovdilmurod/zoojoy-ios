@@ -105,4 +105,17 @@ enum GameAPI {
     static func leaderboard() async throws -> Leaderboard { try await api.request("game/leaderboard/") }
     static func finds() async throws -> Finds { try await api.request("game/finds/") }
     static func lostPets() async throws -> [LostPet] { try await api.request("lost-pets/?all=1") }
+
+    struct FoundResult: Decodable {
+        let ok: Bool?
+        let conversationId: Int?
+        let pawsAwarded: Int?
+        let detail: String?
+    }
+    private struct FoundBody: Encodable { let lat: Double?; let lon: Double? }
+    /// "Я нашёл его": messages the owner (server opens the chat) + awards paws.
+    static func reportFound(_ reportId: Int, lat: Double?, lon: Double?) async throws -> FoundResult {
+        try await api.request("lost-pets/\(reportId)/found/", method: .post,
+                              body: FoundBody(lat: lat, lon: lon))
+    }
 }

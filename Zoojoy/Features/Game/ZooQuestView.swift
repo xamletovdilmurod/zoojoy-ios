@@ -284,6 +284,16 @@ private struct QuestMapTab: View {
     /// Active hunt target — «Начать поиск» guides the player to it.
     @State private var hunt: GameAPI.Creature?
     @State private var selectedLost: GameAPI.LostPet?
+    /// In-app walking route (real MKDirections geometry) + who it leads to.
+    @State private var routePoints: [CLLocationCoordinate2D] = []
+    @State private var routeLost: GameAPI.LostPet?
+    @State private var followMe = false
+    /// One-shot guards + the found-report celebration/chat flow.
+    @State private var autoCaught = false
+    @State private var reportingFound = false
+    @State private var foundChat: FoundChatRef?
+
+    struct FoundChatRef: Identifiable { let id: Int; let paws: Int }
 
     private var sortedNearby: [GameAPI.Creature] {
         vm.creatures.sorted { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
@@ -309,7 +319,11 @@ private struct QuestMapTab: View {
                     FoundSpotMarker(find: f) { focusedFind = nil }
                 }
             }
-            if let target = hunt, let me = loc.coord {
+            if !routePoints.isEmpty {
+                MapPolyline(coordinates: routePoints)
+                    .stroke(QuestTint.violet,
+                            style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            } else if let target = hunt, let me = loc.coord {
                 MapPolyline(coordinates: [me, target.coord])
                     .stroke(QuestTint.violet.opacity(0.75),
                             style: StrokeStyle(lineWidth: 3, dash: [7, 6]))
@@ -320,34 +334,174 @@ private struct QuestMapTab: View {
             VStack(spacing: 8) {
                 FindsTicker(finds: vm.finds) { jump(to: $0) }
                 if let target = hunt { huntHUD(target) }
+                if let pet = routeLost { lostRouteHUD(pet) }
             }
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 10) {
-                if hunt == nil, !sortedNearby.isEmpty { startHuntButton }
+                if hunt == nil, routeLost == nil, !sortedNearby.isEmpty { startHuntButton }
                 nearbyCarousel
             }
         }
-        .overlay(alignment: .bottomTrailing) { placeButton }
-        .sheet(item: $selected) { c in CaptureSheet(creature: c, vm: vm, coord: loc.coord) }
+        .overlay(alignment: .bottomTrailing) {
+            VStack(spacing: 12) {
+                if hunt != nil || routeLost != nil { recenterButton }
+                placeButton
+            }
+        }
+        .sheet(item: $selected) { c in
+            CaptureSheet(creature: c, vm: vm, coord: loc.coord) { target in
+                selected = nil
+                hunt = target
+                Task { await buildRoute(to: target.coord) }
+            }
+        }
         .sheet(isPresented: $showPlace) { PlaceSheet(vm: vm, coord: loc.coord) }
-        .sheet(item: $selectedLost) { p in LostPetSheet(pet: p) }
+        .sheet(item: $selectedLost) { p in
+            LostPetSheet(pet: p) { pet in
+                selectedLost = nil
+                routeLost = pet
+                autoCaught = false
+                if let dest = pet.coord { Task { await buildRoute(to: dest) } }
+            }
+        }
         .sheet(isPresented: $showFinds) {
             FindsSheet(finds: vm.finds) { f in
                 showFinds = false
                 jump(to: f)
             }
         }
+        .sheet(item: $foundChat) { chat in
+            NavigationStack {
+                ConversationView(conversationId: chat.id)
+            }
+        }
         .onChange(of: vm.creatures) { _, list in
             // The hunted creature disappears from the list once caught (or
             // deactivated) — advance to the next nearest target.
             if let h = hunt, !list.contains(where: { $0.id == h.id }) {
+                routePoints = []
+                autoCaught = false
                 hunt = list.min { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
                 if let next = hunt {
                     focusCamera(next.coord)
                 }
             }
         }
+        .onChange(of: loc.coord?.latitude) { _, _ in
+            guard let me = loc.coord else { return }
+            // Follow mode: keep the camera on the walker while a route is live.
+            if followMe, hunt != nil || routeLost != nil {
+                withAnimation(.easeInOut(duration: 0.5)) {
+                    camera = .region(MKCoordinateRegion(center: me,
+                        span: MKCoordinateSpan(latitudeDelta: 0.004, longitudeDelta: 0.004)))
+                }
+            }
+            // ARRIVAL — creature: the system notices and catches automatically.
+            if let target = hunt, !autoCaught,
+               questDistanceM(me, target.coord) <= target.catchRadiusM {
+                autoCaught = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                Task { _ = await vm.capture(target, at: me) }
+            }
+        }
+    }
+
+    /// Real walking geometry via MKDirections; falls back to a straight line.
+    private func buildRoute(to dest: CLLocationCoordinate2D) async {
+        followMe = true
+        guard let me = loc.coord else { return }
+        let req = MKDirections.Request()
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: me))
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: dest))
+        req.transportType = .walking
+        if let route = try? await MKDirections(request: req).calculate().routes.first {
+            let poly = route.polyline
+            var coords = [CLLocationCoordinate2D](repeating: .init(), count: poly.pointCount)
+            poly.getCoordinates(&coords, range: NSRange(location: 0, length: poly.pointCount))
+            routePoints = coords
+        } else {
+            routePoints = [me, dest]
+        }
+        focusCamera(me)
+    }
+
+    private var recenterButton: some View {
+        Button {
+            followMe = true
+            if let me = loc.coord { focusCamera(me) }
+        } label: {
+            Image(systemName: "location.fill").font(.title3.bold())
+                .foregroundStyle(followMe ? QuestTint.violet : Color.secondary)
+                .frame(width: 48, height: 48).background(.regularMaterial, in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.15)))
+                .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+        }
+    }
+
+    /// Route panel for a LOST pet: live distance, and on arrival the big
+    /// «Я нашёл его!» — messages the owner + opens the chat to arrange
+    /// the handover, with paws as a thank-you.
+    private func lostRouteHUD(_ pet: GameAPI.LostPet) -> some View {
+        let dist = (loc.coord != nil && pet.coord != nil) ? questDistanceM(loc.coord!, pet.coord!) : nil
+        let arrived = (dist ?? .max) <= 80
+        return VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().stroke(Color.red, lineWidth: 2.5).frame(width: 44, height: 44)
+                    if let u = pet.photoUrl ?? pet.animal.primaryImageUrl, let url = URL(string: u) {
+                        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
+                            .frame(width: 38, height: 38).clipShape(Circle())
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pet.animal.title).font(.subheadline.weight(.bold)).lineLimit(1)
+                    if let dist {
+                        Label(arrived ? t("quest.lostArrived", "Вы на месте — осмотритесь!") : questDistanceText(dist),
+                              systemImage: arrived ? "eye.fill" : "figure.walk")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(arrived ? .green : .secondary)
+                            .contentTransition(.numericText())
+                    }
+                }
+                Spacer(minLength: 6)
+                Button { routeLost = nil; routePoints = []; followMe = false } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                }
+            }
+            if arrived {
+                Button {
+                    guard !reportingFound else { return }
+                    reportingFound = true
+                    Task {
+                        defer { reportingFound = false }
+                        if let r = try? await GameAPI.reportFound(pet.id, lat: loc.coord?.latitude, lon: loc.coord?.longitude),
+                           r.ok == true, let chatId = r.conversationId {
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            vm.toast = "🎉 +\(r.pawsAwarded ?? 100) 🐾 " + t("quest.ownerNotified", "Владелец уведомлён!")
+                            routeLost = nil; routePoints = []; followMe = false
+                            foundChat = FoundChatRef(id: chatId, paws: r.pawsAwarded ?? 100)
+                        } else {
+                            vm.toast = t("quest.foundFailed", "Не удалось отправить — попробуйте ещё раз")
+                        }
+                    }
+                } label: {
+                    Label(t("quest.iFoundIt", "Я нашёл его! Сообщить владельцу"),
+                          systemImage: "hands.sparkles.fill")
+                        .font(.subheadline.weight(.black)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(Color.green.gradient, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .disabled(reportingFound)
+            }
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .stroke(arrived ? Color.green.opacity(0.6) : Color.red.opacity(0.35), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
+        .padding(.horizontal, 16)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     // MARK: Hunt mode
@@ -357,8 +511,9 @@ private struct QuestMapTab: View {
         Button {
             guard let target = sortedNearby.first else { return }
             hunt = target
+            autoCaught = false
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            focusCamera(target.coord)
+            Task { await buildRoute(to: target.coord) }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "location.north.circle.fill").font(.title3)
@@ -408,15 +563,13 @@ private struct QuestMapTab: View {
                 .disabled(vm.busy)
             } else {
                 Button {
-                    let item = MKMapItem(placemark: MKPlacemark(coordinate: target.coord))
-                    item.name = target.title
-                    item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+                    Task { await buildRoute(to: target.coord) }
                 } label: {
                     Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
                         .font(.title2).foregroundStyle(QuestTint.violet)
                 }
             }
-            Button { hunt = nil } label: {
+            Button { hunt = nil; routePoints = []; followMe = false } label: {
                 Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
             }
         }
@@ -620,6 +773,7 @@ private struct LostPetPin: View {
 /// Details for a lost pet on the map: where it was last seen, reward, contact.
 private struct LostPetSheet: View {
     let pet: GameAPI.LostPet
+    var onRoute: (GameAPI.LostPet) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     private var photo: String? { pet.photoUrl ?? pet.animal.primaryImageUrl }
@@ -668,20 +822,18 @@ private struct LostPetSheet: View {
                 }
                 .buttonStyle(.plain)
             }
-            if let coord = pet.coord {
+            if pet.coord != nil {
                 Button {
-                    let item = MKMapItem(placemark: MKPlacemark(coordinate: coord))
-                    item.name = pet.animal.title
-                    item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+                    onRoute(pet)
                 } label: {
-                    Label(t("quest.route", "Проложить маршрут"), systemImage: "figure.walk")
+                    Label(t("quest.routeFollow", "Проложить маршрут — иду искать"), systemImage: "figure.walk")
                         .font(.headline).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 13)
                         .background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 16))
                 }
                 .buttonStyle(.plain)
             }
-            Text(t("quest.lostHint", "Видели его? Свяжитесь с владельцем — вы можете спасти чью-то семью."))
+            Text(t("quest.lostHint", "Дойдите до места по маршруту — если найдёте питомца, нажмите «Я нашёл его», и владелец сразу получит сообщение."))
                 .font(.caption2).foregroundStyle(.tertiary).multilineTextAlignment(.center)
         }
         .padding(20)
@@ -888,6 +1040,7 @@ private struct CaptureSheet: View {
     let creature: GameAPI.Creature
     @ObservedObject var vm: ZooQuestVM
     let coord: CLLocationCoordinate2D?
+    var onRoute: (GameAPI.Creature) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -905,9 +1058,7 @@ private struct CaptureSheet: View {
                 if let d = creature.distanceM { Text("· \(d) " + t("quest.m", "м")).font(.caption).foregroundStyle(.secondary) }
             }
             Button {
-                let item = MKMapItem(placemark: MKPlacemark(coordinate: creature.coord))
-                item.name = creature.title
-                item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+                onRoute(creature)
             } label: {
                 Label(t("quest.route", "Проложить маршрут"), systemImage: "figure.walk")
                     .font(.subheadline.bold()).foregroundStyle(QuestTint.violet)
