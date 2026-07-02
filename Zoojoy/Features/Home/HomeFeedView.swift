@@ -185,6 +185,7 @@ struct HomeFeedView: View {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
 
+                    if remote.config?.suggestsUpdate == true { updateBanner }
                     if let a = remote.config?.announcement, a.enabled, a.id != announceDismissed {
                         announcementBanner(a)
                     }
@@ -363,6 +364,43 @@ struct HomeFeedView: View {
             .padding(.top, 28)
             .homeRise(3, appeared)
         }
+    }
+
+    /// Gentle "a newer version exists" card — driven by latest_build in the
+    /// remote config, links straight to the App Store page.
+    private var updateBanner: some View {
+        Button {
+            if let url = remote.config?.storeURL { UIApplication.shared.open(url) }
+        } label: {
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(hex: 0x34C759), Color(hex: 0x30B0C7)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: "arrow.down.app.fill")
+                        .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t("update.availableTitle", "Доступна новая версия"))
+                        .font(.system(size: 13.5, weight: .heavy)).foregroundStyle(.primary)
+                    Text(t("update.availableSub", "Обновите Zoojoy — новые функции уже ждут"))
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                Text(t("update.get", "Обновить"))
+                    .font(.system(size: 12, weight: .black)).foregroundStyle(.white)
+                    .padding(.horizontal, 13).padding(.vertical, 7)
+                    .background(Color(hex: 0x34C759), in: Capsule())
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color(hex: 0x34C759).opacity(0.3), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, 6).padding(.bottom, 4)
     }
 
     /// Server-pushed announcement — Farruh edits /ota/app-config.json on the

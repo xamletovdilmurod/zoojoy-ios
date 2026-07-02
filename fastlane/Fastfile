@@ -54,3 +54,52 @@ platform :ios do
     )
   end
 end
+
+platform :ios do
+  desc "App Store build + TestFlight upload (release train)"
+  lane :release_build do
+    setup_ci
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_KEY_CONTENT"),
+      is_key_content_base64: true
+    )
+
+    sh("cd .. && xcodegen generate")
+
+    # Distribution signing via the match storage repo (appstore track). If the
+    # cert/profile already live there this is a pure download; otherwise match
+    # creates them with the API key.
+    match(
+      type: "appstore",
+      readonly: false,
+      api_key: api_key
+    )
+
+    profile = ENV["sigh_com.zoojoy.app_appstore_profile-name"] || "match AppStore com.zoojoy.app"
+    team = ENV.fetch("DEVELOPMENT_TEAM")
+
+    build_app(
+      scheme: "Zoojoy",
+      export_method: "app-store",
+      output_directory: "build",
+      output_name: "Zoojoy-release.ipa",
+      xcargs: "DEVELOPMENT_TEAM=#{team} " \
+              "PROVISIONING_PROFILE_SPECIFIER=\"#{profile}\" " \
+              "CODE_SIGN_IDENTITY=\"Apple Distribution\" " \
+              "CODE_SIGN_STYLE=Manual",
+      export_options: {
+        signingStyle: "manual",
+        teamID: team,
+        provisioningProfiles: { "com.zoojoy.app" => profile }
+      }
+    )
+
+    upload_to_testflight(
+      api_key: api_key,
+      skip_waiting_for_build_processing: true
+    )
+  end
+end

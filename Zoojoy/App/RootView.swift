@@ -6,9 +6,13 @@ struct RootView: View {
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ObservedObject private var remoteConfig = RemoteConfig.shared
+
     var body: some View {
         ZStack {
-            if showLaunch {
+            if remoteConfig.config?.forcesUpdate == true {
+                ForceUpdateView(storeURL: remoteConfig.config?.storeURL)
+            } else if showLaunch {
                 // Hold the branded splash while we validate the session AND
                 // warm the first content (so the user never lands on empty
                 // tabs). On a transient boot failure we keep the splash but

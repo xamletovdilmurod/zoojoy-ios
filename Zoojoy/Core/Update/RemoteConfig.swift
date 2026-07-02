@@ -16,11 +16,60 @@ struct AppRemoteConfig: Decodable, Equatable {
     let announcement: Announcement?
     let flags: [String: Bool]?
     let texts: [String: String]?
+    /// Update steering: builds BELOW `minBuild` get a blocking "please update"
+    /// screen; builds below `latestBuild` get a gentle Home banner. Both link
+    /// to `storeUrl`. Absent keys = no gating (old configs stay valid).
+    let minBuild: Int?
+    let latestBuild: Int?
+    let storeUrl: String?
 
     func flag(_ key: String, default def: Bool = true) -> Bool { flags?[key] ?? def }
     func text(_ key: String) -> String? {
         guard let v = texts?[key], !v.isEmpty else { return nil }
         return v
+    }
+
+    static var currentBuild: Int {
+        Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
+    }
+    var forcesUpdate: Bool { (minBuild ?? 0) > Self.currentBuild }
+    var suggestsUpdate: Bool { (latestBuild ?? 0) > Self.currentBuild }
+    var storeURL: URL? {
+        URL(string: (storeUrl?.isEmpty == false ? storeUrl! : "https://apps.apple.com/app/id6763213025"))
+    }
+}
+
+/// Full-screen blocking gate shown when the server's `min_build` outgrows this
+/// binary — the escape hatch that lets us retire broken builds without waiting
+/// for users to update on their own.
+struct ForceUpdateView: View {
+    let storeURL: URL?
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 64))
+                .foregroundStyle(Color(hex: 0xFF6B6B))
+            Text(t("update.requiredTitle", "Нужно обновление"))
+                .font(.title2.bold())
+            Text(t("update.requiredBody", "Эта версия Zoojoy устарела. Обновите приложение, чтобы продолжить — это займёт минуту."))
+                .font(.subheadline).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+            Button {
+                if let url = storeURL { UIApplication.shared.open(url) }
+            } label: {
+                Text(t("update.openStore", "Обновить в App Store"))
+                    .font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 15)
+                    .background(Color(hex: 0xFF6B6B), in: RoundedRectangle(cornerRadius: 16))
+            }
+            .padding(.horizontal, 28)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.zjBackground.ignoresSafeArea())
     }
 }
 
@@ -37,8 +86,9 @@ final class RemoteConfig: ObservableObject {
 
     private init() {
         // Paint instantly from the last-known config; refresh in background.
+        let dec = JSONDecoder(); dec.keyDecodingStrategy = .convertFromSnakeCase
         if let d = UserDefaults.standard.data(forKey: cacheKey),
-           let c = try? JSONDecoder().decode(AppRemoteConfig.self, from: d) {
+           let c = try? dec.decode(AppRemoteConfig.self, from: d) {
             config = c
         }
     }
@@ -57,7 +107,8 @@ final class RemoteConfig: ObservableObject {
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
-            let c = try JSONDecoder().decode(AppRemoteConfig.self, from: data)
+            let dec = JSONDecoder(); dec.keyDecodingStrategy = .convertFromSnakeCase
+            let c = try dec.decode(AppRemoteConfig.self, from: data)
             UserDefaults.standard.set(Date(), forKey: lastKey)
             UserDefaults.standard.set(data, forKey: cacheKey)
             if c != config { config = c }
