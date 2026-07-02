@@ -81,6 +81,15 @@ final class ZoyaChatModel: ObservableObject {
     }
     func clearHistory() { conversations = []; newConversation() }
 
+    /// Streaming-time mutation: grow the last bubble WITHOUT re-encoding the
+    /// whole store per token; callers persist() once when the stream ends.
+    func appendStreamDelta(_ piece: String) {
+        guard conversations.indices.contains(idx),
+              let last = conversations[idx].messages.indices.last else { return }
+        conversations[idx].messages[last].text += piece
+    }
+    func persistNow() { persist() }
+
     private struct MRow: Codable { let role: String; let text: String }
     private struct CRow: Codable { let id: UUID; let title: String; let messages: [MRow]; let updatedAt: Date }
     private func persist() {
@@ -130,7 +139,41 @@ final class ZoyaChatModel: ObservableObject {
 
     private func deliver(_ text: String, history: [SupportAIAPI.Turn], image: String?) {
         sending = true
-        Task { _ = await deliverAwaiting(text, history: history, image: image) }
+        Task {
+            // Live-typing path: tokens land in the bubble as Zoya writes them.
+            // Any failure BEFORE the first token falls back to the plain call.
+            var streamedAny = false
+            do {
+                for try await event in SupportAIAPI.stream(text, history: history, image: image) {
+                    switch event {
+                    case .delta(let piece):
+                        if !streamedAny {
+                            streamedAny = true
+                            sending = false
+                            messages.append(.init(role: .assistant, text: piece))
+                        } else {
+                            appendStreamDelta(piece)
+                        }
+                    case .status:
+                        break
+                    case .done:
+                        sending = false
+                        persistNow()
+                    case .failure(let msg):
+                        if !streamedAny {
+                            sending = false
+                            streamedAny = true
+                            messages.append(.init(role: .assistant, text: msg))
+                        }
+                    }
+                }
+                sending = false
+                if streamedAny { return }
+            } catch {
+                if streamedAny { sending = false; return }
+            }
+            _ = await deliverAwaiting(text, history: history, image: image)
+        }
     }
 
     @discardableResult
