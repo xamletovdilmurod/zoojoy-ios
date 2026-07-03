@@ -193,6 +193,7 @@ struct SignedInView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: tour.active)
         .fullScreenCover(isPresented: $showZoya) { ZoyaChatView() }
+        .task { PushRegistrar.register() }
         .dismissKeyboardOnTap()
         // Floating round-video mini-player, hosted at the signed-in root so it
         // keeps playing and follows you across tabs / out of the chat. Shows

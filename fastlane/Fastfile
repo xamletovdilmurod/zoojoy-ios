@@ -103,3 +103,43 @@ platform :ios do
     )
   end
 end
+
+platform :ios do
+  desc "One-time: enable Push Notifications on the App ID and regenerate both profiles"
+  lane :enable_push do
+    setup_ci
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_KEY_CONTENT"),
+      is_key_content_base64: true
+    )
+
+    require "spaceship"
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key: Base64.decode64(ENV.fetch("ASC_KEY_CONTENT"))
+    )
+    bundle = Spaceship::ConnectAPI::BundleId.all.find { |b| b.identifier == "com.zoojoy.app" }
+    UI.user_error!("bundle id com.zoojoy.app not found") unless bundle
+    existing = (bundle.get_capabilities.map(&:capability_type) rescue [])
+    if existing.include?("PUSH_NOTIFICATIONS")
+      UI.message("Push capability already enabled")
+    else
+      begin
+        bundle.create_capability("PUSH_NOTIFICATIONS")
+      rescue => e
+        UI.message("create_capability helper failed (#{e}), trying raw API")
+        Spaceship::ConnectAPI::BundleIdCapability.create(
+          bundle_id_id: bundle.id, capability_type: "PUSH_NOTIFICATIONS")
+      end
+      UI.success("Push capability enabled on com.zoojoy.app")
+    end
+
+    # Regenerate BOTH profiles so they carry the aps-environment entitlement.
+    match(type: "development", readonly: false, force: true, api_key: api_key)
+    match(type: "appstore",    readonly: false, force: true, api_key: api_key)
+  end
+end

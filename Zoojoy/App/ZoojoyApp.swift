@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ZoojoyApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     @StateObject private var auth = AuthStore()
     /// App language (RU/UZ). Keying the root on `loc.lang` rebuilds the tree
     /// when the language changes so every `t(...)` re-resolves live.
