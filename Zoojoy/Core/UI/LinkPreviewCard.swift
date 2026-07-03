@@ -95,13 +95,20 @@ struct LinkPreviewCard: View {
     }
 }
 
-/// First http(s) URL inside a text, for deciding when to show a preview.
+/// First web URL inside a text, for deciding when to show a preview. Bare
+/// domains ("zoojoy.uz") come out of the detector as http:// — App Transport
+/// Security blocks plain HTTP fetches outright, so links are upgraded to
+/// https (which is also what the in-app browser should open).
 func firstLinkURL(in text: String) -> URL? {
     guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
     let range = NSRange(text.startIndex..., in: text)
     for match in detector.matches(in: text, options: [], range: range) {
-        if let url = match.url, url.scheme == "https" || url.scheme == "http" {
-            return url
+        guard let url = match.url else { continue }
+        if url.scheme == "https" { return url }
+        if url.scheme == "http" {
+            var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            comps?.scheme = "https"
+            return comps?.url ?? url
         }
     }
     return nil
