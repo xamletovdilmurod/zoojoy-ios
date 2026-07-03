@@ -29,10 +29,21 @@ struct DirectoryView: View {
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
+    @State private var showMap = false
+
     var body: some View {
         content
             .navigationTitle(t("home.directoryTitle", "Справочник"))
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showMap = true } label: {
+                        Image(systemName: "map.fill")
+                    }
+                    .accessibilityLabel(t("directory.mapTitle", "Карта мест"))
+                }
+            }
+            .navigationDestination(isPresented: $showMap) { DirectoryMapView() }
             .navigationDestination(for: String.self) { category in
                 DirectoryCategoryView(category: category)
             }

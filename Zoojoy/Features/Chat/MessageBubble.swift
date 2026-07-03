@@ -36,6 +36,9 @@ struct MessageBubble: View {
     @State private var browser = InAppBrowser()
     @State private var imageItem: ImageViewerItem?
     @State private var fileItem: FilePreviewItem?
+    /// System share sheet target — "скачать/сохранить" on file messages.
+    @State private var shareItem: ShareURLItem?
+    @State private var fetchingShare = false
     @State private var showLocation = false
     @StateObject private var fileDownload = MediaDownloadModel(kind: .file, autoDownload: false)
     /// Shared animated-emoji catalog — lets a plain sent emoji play its GIF.
@@ -249,6 +252,13 @@ struct MessageBubble: View {
         default:
             if let jumbo = jumboEmojis {
                 JumboEmojiView(emojis: jumbo, store: emojiStore)
+            } else if let link = firstLinkURL(in: message.text) {
+                VStack(alignment: .leading, spacing: 6) {
+                    textLine
+                    LinkPreviewCard(url: link,
+                                    tint: mine ? Color(red: 0.75, green: 0.89, blue: 1.0) : .pink) { browser.open($0) }
+                        .frame(maxWidth: 240)
+                }
             } else {
                 textLine
             }
@@ -331,11 +341,57 @@ struct MessageBubble: View {
                     }
                 }
                 Spacer(minLength: 4)
+                Button { downloadAndShare() } label: {
+                    if fetchingShare {
+                        ProgressView().controlSize(.small)
+                            .frame(width: 30, height: 30)
+                    } else {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(mine ? .white.opacity(0.9) : .pink)
+                            .frame(width: 30, height: 30)
+                            .background((mine ? Color.white.opacity(0.15) : Color.pink.opacity(0.1)),
+                                        in: Circle())
+                    }
+                }
+                .buttonStyle(.plain)
             }
             .padding(6)
             .frame(maxWidth: 240, alignment: .leading)
         }
         .buttonStyle(.plain)
+        .sheet(item: $shareItem) { item in ShareSheet(items: [item.url]) }
+    }
+
+    /// «Скачать»: ensure a LOCAL copy exists (named like the original file),
+    /// then raise the system share sheet — Save to Files, AirDrop, etc.
+    private func downloadAndShare() {
+        if fetchingShare { return }
+        let name = message.attachmentName
+            ?? message.attachmentURL?.lastPathComponent ?? "file"
+        if let local = message.localMediaURL, local.isFileURL {
+            shareItem = ShareURLItem(url: local)
+            return
+        }
+        if let ready = fileDownload.localURL {
+            shareItem = ShareURLItem(url: ready)
+            return
+        }
+        guard let remote = message.attachmentURL else { return }
+        fetchingShare = true
+        Task {
+            defer { fetchingShare = false }
+            do {
+                let (tmp, _) = try await URLSession.shared.download(from: remote)
+                let dest = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(name)
+                try? FileManager.default.removeItem(at: dest)
+                try FileManager.default.moveItem(at: tmp, to: dest)
+                shareItem = ShareURLItem(url: dest)
+            } catch {
+                // transient network failure — the button simply stays available
+            }
+        }
     }
 
     private var fileIcon: String {

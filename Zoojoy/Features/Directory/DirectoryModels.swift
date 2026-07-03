@@ -29,6 +29,9 @@ struct DirectoryCard: Decodable, Identifiable {
     var isEmergency: Bool = false
     var logoUrl: String = ""
     var description: String = ""
+    var address: String = ""
+    var latitude: Double? = nil
+    var longitude: Double? = nil
 }
 
 /// A phone number with an optional moderator-supplied eyebrow
