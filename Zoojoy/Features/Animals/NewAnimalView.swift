@@ -27,6 +27,10 @@ final class NewAnimalViewModel: ObservableObject {
     @Published var images: [AnimalsAPI.UploadImage] = []
     @Published var previews: [UIImage] = []
 
+    // On-device identifier suggestion from the primary photo (non-destructive).
+    @Published var suggestedSpecies: String?
+    @Published var suggestedBreed: String?
+
     @Published var busy = false
     @Published var error: String?
 
@@ -34,6 +38,13 @@ final class NewAnimalViewModel: ObservableObject {
         let loaded = await PhotoLoader.load(pickerItems, limit: 5)
         images = loaded
         previews = loaded.compactMap { UIImage(data: $0.data) }
+        if let hero = previews.first, let guess = await PetIdentifier.identify(hero) {
+            suggestedSpecies = guess.species
+            suggestedBreed = guess.breed
+        } else {
+            suggestedSpecies = nil
+            suggestedBreed = nil
+        }
     }
 
     /// Validates the given step. Returns an error string when blocked.
@@ -242,6 +253,24 @@ struct NewAnimalView: View {
                             }
                         }
                     }
+                }
+                if let breed = model.suggestedBreed {
+                    Button {
+                        model.breed = breed
+                        if let sp = model.suggestedSpecies, model.species != sp { model.species = sp }
+                        model.suggestedBreed = nil
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sparkles").foregroundStyle(.pink)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(t("create.aiGuessLabel", "Похоже на породу")).font(.caption).foregroundStyle(.secondary)
+                                Text(breed).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            }
+                            Spacer()
+                            Text(t("create.aiFill", "Заполнить")).font(.caption.weight(.bold)).foregroundStyle(.pink)
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             Section(t("create.listingLabel", "Тип объявления")) {
