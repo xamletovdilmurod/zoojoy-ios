@@ -16,7 +16,11 @@ final class LlamaEngine: @unchecked Sendable {
         if !LlamaEngine.backendReady { llama_backend_init(); LlamaEngine.backendReady = true }
 
         var mparams = llama_model_default_params()
-        mparams.n_gpu_layers = 999                       // offload all layers to Metal
+        #if targetEnvironment(simulator)
+        mparams.n_gpu_layers = 0     // Metal compute is unreliable in the Simulator → run on CPU
+        #else
+        mparams.n_gpu_layers = 999   // offload all layers to Metal on device
+        #endif
         guard let m = llama_model_load_from_file(modelPath, mparams) else { return nil }
 
         var cparams = llama_context_default_params()

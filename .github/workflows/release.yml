@@ -15,6 +15,8 @@ jobs:
           xcode-version: latest-stable
       - name: Install xcodegen
         run: brew install xcodegen
+      - name: Fetch llama.cpp xcframework (on-device Zoya LLM runtime)
+        run: ./scripts/fetch_llama.sh
       - name: Set up Ruby + fastlane
         uses: ruby/setup-ruby@v1
         with:

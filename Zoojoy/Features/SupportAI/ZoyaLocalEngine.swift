@@ -15,13 +15,24 @@ final class ZoyaLocalEngine: ObservableObject {
 
     var isSupported: Bool { store.spec != nil }
 
-    /// Download (if needed) + load the model. Idempotent; safe to call on demand.
+    /// Load the model if it's already downloaded. Does NOT download — the user
+    /// triggers the download explicitly via `download()`.
     func prepare() async {
+        guard isSupported, engine == nil, store.isReady else { return }
+        await loadEngine()
+    }
+
+    /// Download the model (with progress) then load it. Bound to the "Скачать ИИ" button.
+    func download() async {
         guard isSupported, engine == nil, !preparing else { return }
+        await store.ensureDownloaded()
+        await loadEngine()
+    }
+
+    private func loadEngine() async {
+        guard engine == nil, !preparing, store.isReady, let path = store.modelURL?.path else { return }
         preparing = true
         defer { preparing = false }
-        await store.ensureDownloaded()
-        guard case .ready = store.state, let path = store.modelURL?.path else { return }
         let loaded = await Task.detached(priority: .userInitiated) { LlamaEngine(modelPath: path) }.value
         engine = loaded
         ready = (loaded != nil)
@@ -42,18 +53,36 @@ final class ZoyaLocalEngine: ObservableObject {
     /// full text, or nil if there is no usable local model.
     func answer(_ userText: String,
                 history: [(role: String, text: String)],
+                maxTokens: Int = 400,
                 onDelta: @escaping @MainActor (String) -> Void) async -> String? {
         guard let engine else { return nil }
         let prompt = Self.chatML(system: ZoyaPrompt.system, history: history, user: userText)
         return await Task.detached(priority: .userInitiated) { [engine] in
             var full = ""
-            engine.generate(prompt: prompt, maxTokens: 400) { chunk in
+            engine.generate(prompt: prompt, maxTokens: maxTokens) { chunk in
                 full += chunk
                 Task { @MainActor in onDelta(chunk) }
             }
             return full
         }.value
     }
+
+    #if DEBUG
+    /// Launch-time validation: with env ZOYA_SELFTEST=1, load the model and
+    /// generate one answer, printing it so the wrapper can be verified from the
+    /// console without driving the UI.
+    func selfTestIfRequested() async {
+        guard ProcessInfo.processInfo.environment["ZOYA_SELFTEST"] == "1" else { return }
+        print("ZOYA_SELFTEST: supported=\(isSupported) downloaded=\(store.isReady) — preparing…")
+        await prepare()
+        guard ready else { print("ZOYA_SELFTEST: NOT READY state=\(store.state)"); return }
+        print("ZOYA_SELFTEST: generating…")
+        let out = await answer("Привет! В двух словах: как добавить питомца?", history: [], maxTokens: 40) { chunk in
+            print("ZOYA_TOK|\(chunk)")
+        }
+        print("ZOYA_SELFTEST_OUT_START>>>\(out ?? "nil")<<<ZOYA_SELFTEST_OUT_END")
+    }
+    #endif
 
     private static func chatML(system: String,
                                history: [(role: String, text: String)],

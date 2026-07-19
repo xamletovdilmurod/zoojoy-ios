@@ -323,6 +323,7 @@ struct ZoyaChatView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                ZoyaModelBanner()
                 messagesList
                 if let img = model.pendingImage { attachmentChip(img) }
                 inputBar

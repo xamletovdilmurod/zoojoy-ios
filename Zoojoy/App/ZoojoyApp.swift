@@ -36,6 +36,11 @@ struct ZoojoyApp: App {
                     NetworkMonitor.shared.start()
                     await auth.bootstrap()
                 }
+                .task {
+                    #if DEBUG
+                    await ZoyaLocalEngine.shared.selfTestIfRequested()
+                    #endif
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { updater.checkIfDue(); RemoteConfig.shared.refreshIfDue() }
                 }

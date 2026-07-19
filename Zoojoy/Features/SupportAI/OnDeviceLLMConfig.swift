@@ -35,9 +35,18 @@ struct LocalModelSpec {
         url: URL(string: "https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf")!,
         approxBytes: 2_100_000_000)
 
+    // Simulator-only: Apple's Metal compute is broken in the Simulator, so the
+    // model runs on CPU there — the 3B/7B are far too slow. This tiny model keeps
+    // the sim demo usable. Real devices never see it (they use Metal + 3B/7B).
+    static let halfB = LocalModelSpec(
+        name: "Qwen2.5-0.5B-Instruct",
+        fileName: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        url: URL(string: "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf")!,
+        approxBytes: 410_000_000)
+
     static var forThisDevice: LocalModelSpec? {
         #if targetEnvironment(simulator)
-        return threeB   // the Mac sim reports 16 GB; use the 3B so testing is snappy
+        return halfB    // CPU-only in the sim → smallest model so it's testable
         #else
         switch LLMTier.current {
         case .large: return sevenB
