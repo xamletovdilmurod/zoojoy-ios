@@ -271,6 +271,7 @@ struct SettingsView: View {
 
     private var zoyaSection: some View {
         Section(t("settings.zoya.section", "AI-помощник")) {
+            ZoyaOfflineModelRow()
             Button { showZoya = true } label: {
                 Label(t("settings.zoya.open", "Открыть чат с Zoya"), systemImage: "bubbles.and.sparkles.fill")
             }
@@ -287,6 +288,69 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
             }
         }
+    }
+}
+
+/// Offline-AI (on-device Zoya) download entry for Settings — mirrors the chat
+/// banner's state machine as a grouped settings row: download + size when not
+/// downloaded, live progress while downloading, "Готов" once on disk, retry on
+/// failure, and nothing on devices too small to run a local model.
+private struct ZoyaOfflineModelRow: View {
+    @ObservedObject private var local = ZoyaLocalEngine.shared
+    @ObservedObject private var store = ZoyaLocalEngine.shared.store
+
+    var body: some View {
+        switch store.state {
+        case .unsupported:
+            EmptyView()
+
+        case .notDownloaded:
+            Button { Task { await local.download() } } label: {
+                HStack(spacing: 12) {
+                    ProfileIconChip(systemName: "arrow.down.circle.fill", tint: profileCoral)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t("settings.zoya.dlTitle", "Скачать офлайн-ИИ")).foregroundStyle(.primary)
+                        Text("\(store.spec?.name ?? "Qwen") · ~\(sizeText) · \(t("zoya.dlSub", "без интернета"))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Text(t("zoya.dlAction", "Скачать"))
+                        .font(.caption.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(profileCoral, in: Capsule())
+                }
+            }
+
+        case .downloading(let p):
+            HStack(spacing: 12) {
+                ProfileIconChip(systemName: "arrow.down.circle", tint: profileCoral)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(String(format: t("zoya.dlProgress", "Загрузка ИИ… %d%%"), Int(p * 100)))
+                        .font(.subheadline)
+                    ProgressView(value: p).tint(profileCoral)
+                }
+            }
+
+        case .ready:
+            HStack(spacing: 12) {
+                ProfileIconChip(systemName: "checkmark.seal.fill", tint: .green)
+                Text(t("settings.zoya.ready", "Офлайн-ИИ готов")).foregroundStyle(.primary)
+                Spacer()
+            }
+
+        case .failed:
+            Button { Task { await local.download() } } label: {
+                HStack(spacing: 12) {
+                    ProfileIconChip(systemName: "exclamationmark.triangle.fill", tint: .orange)
+                    Text(t("settings.zoya.dlFailed", "Не удалось скачать — повторить")).foregroundStyle(.primary)
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private var sizeText: String {
+        String(format: "%.1f ГБ", Double(store.spec?.approxBytes ?? 0) / 1_073_741_824)
     }
 }
 

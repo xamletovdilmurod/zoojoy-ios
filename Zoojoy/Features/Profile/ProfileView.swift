@@ -119,7 +119,7 @@ struct ProfileView: View {
             // the scroll content below itself.
             .toolbar(.hidden, for: .navigationBar)
             .ignoresSafeArea(.container, edges: .top)
-            .overlay(alignment: .top) { topChrome.padding(.top, topInset) }
+            .overlay(alignment: .top) { topChrome }
         .environmentObject(store)
         .task { await store.load(); await store.loadCounts() }
         // Re-fetch /users/me/ each time the profile appears so the listings /
@@ -291,11 +291,16 @@ struct ProfileView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        .padding(.top, topInset)
         .background {
             if headerCollapsed {
-                Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(edges: .top)
+                Color.zjGroupedBackground
+                    .ignoresSafeArea(edges: .top)
                     .transition(.opacity)
             }
+        }
+        .overlay(alignment: .bottom) {
+            if headerCollapsed { Divider().transition(.opacity) }
         }
         .animation(.easeInOut(duration: 0.2), value: headerCollapsed)
     }
