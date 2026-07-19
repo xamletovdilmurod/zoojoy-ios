@@ -30,6 +30,8 @@ final class NewAnimalViewModel: ObservableObject {
     // On-device identifier suggestion from the primary photo (non-destructive).
     @Published var suggestedSpecies: String?
     @Published var suggestedBreed: String?
+    // On-device advisory photo check (never blocks; server stays authoritative).
+    @Published var moderationNote: String?
 
     @Published var busy = false
     @Published var error: String?
@@ -38,13 +40,17 @@ final class NewAnimalViewModel: ObservableObject {
         let loaded = await PhotoLoader.load(pickerItems, limit: 5)
         images = loaded
         previews = loaded.compactMap { UIImage(data: $0.data) }
-        if let hero = previews.first, let guess = await PetIdentifier.identify(hero) {
+        guard let hero = previews.first else {
+            suggestedSpecies = nil; suggestedBreed = nil; moderationNote = nil
+            return
+        }
+        if let guess = await PetIdentifier.identify(hero) {
             suggestedSpecies = guess.species
             suggestedBreed = guess.breed
         } else {
-            suggestedSpecies = nil
-            suggestedBreed = nil
+            suggestedSpecies = nil; suggestedBreed = nil
         }
+        moderationNote = (await Moderation.check(hero)).advice
     }
 
     /// Validates the given step. Returns an error string when blocked.
@@ -271,6 +277,10 @@ struct NewAnimalView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                }
+                if let note = model.moderationNote {
+                    Label(note, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
                 }
             }
             Section(t("create.listingLabel", "Тип объявления")) {

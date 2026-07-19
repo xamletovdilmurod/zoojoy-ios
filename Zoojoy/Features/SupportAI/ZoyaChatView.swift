@@ -199,6 +199,22 @@ final class ZoyaChatModel: ObservableObject {
     private func deliver(_ text: String, history: [SupportAIAPI.Turn], image: String?) {
         sending = true
         Task {
+            // On-device Zoya first — offline, instant, private. Only when the local
+            // model is loaded, the query is in scope, and there's no image (images
+            // need the server's vision tool). Falls through to server on a miss.
+            if image == nil, ZoyaLocalEngine.shared.canAnswerLocally(text) {
+                let hist = history.map { (role: $0.role, text: $0.content) }
+                var started = false
+                let full = await ZoyaLocalEngine.shared.answer(text, history: hist) { piece in
+                    if !started {
+                        started = true; self.sending = false
+                        self.messages.append(.init(role: .assistant, text: piece))
+                    } else {
+                        self.appendStreamDelta(piece)
+                    }
+                }
+                if let full, !full.isEmpty { self.sending = false; self.persistNow(); return }
+            }
             // Live-typing path: tokens land in the bubble as Zoya writes them.
             // Any failure BEFORE the first token falls back to the plain call.
             var streamedAny = false
@@ -330,6 +346,7 @@ struct ZoyaChatView: View {
             .sheet(isPresented: $showTalk) { ZoyaTalkView(model: model) }
             .sheet(isPresented: $showConversations) { ZoyaConversationsDrawer(model: model, isPresented: $showConversations) }
             .onAppear { model.greetIfEmpty() }
+            .task { await ZoyaLocalEngine.shared.prepare() }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 Task {

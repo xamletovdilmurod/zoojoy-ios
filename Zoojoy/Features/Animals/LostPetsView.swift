@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 @MainActor
 final class LostPetsViewModel: ObservableObject {
@@ -33,6 +34,9 @@ final class LostPetsViewModel: ObservableObject {
 struct LostAnimalsView: View {
     @StateObject private var model = LostPetsViewModel()
     @Namespace private var heroNS
+    @StateObject private var matcher = LostPetMatcher()
+    @State private var foundItem: PhotosPickerItem?
+    @State private var showMatches = false
 
     var body: some View {
         Group {
@@ -61,6 +65,11 @@ struct LostAnimalsView: View {
         .zjScreen()
         .navigationTitle(t("home.shortLostPets", "Потеряшки"))
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                PhotosPicker(selection: $foundItem, matching: .images) {
+                    Label(t("lostMatch.findAction", "Я нашёл"), systemImage: "sparkle.magnifyingglass")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button(t("lostPets.cityAll", "Все города")) { model.city = nil; Task { await model.load() } }
@@ -72,6 +81,17 @@ struct LostAnimalsView: View {
                 }
             }
         }
+        .onChange(of: foundItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let img = UIImage(data: data) {
+                    showMatches = true
+                    await matcher.run(query: img, reports: model.reports)
+                }
+            }
+        }
+        .sheet(isPresented: $showMatches) { LostPetMatchResults(matcher: matcher) }
         .task { if model.reports.isEmpty { await model.load() } }
         .sectionNavStack()
     }

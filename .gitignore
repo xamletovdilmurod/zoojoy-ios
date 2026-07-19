@@ -27,3 +27,7 @@ vendor/
 
 # macOS
 .DS_Store
+
+Vendor/llama.xcframework/
+Vendor/*.zip
+*.gguf

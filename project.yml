@@ -18,6 +18,10 @@ targets:
   Zoojoy:
     type: application
     platform: iOS
+    dependencies:
+      - framework: Vendor/llama.xcframework
+        embed: true
+        codeSign: true
     sources:
       - path: Zoojoy
         excludes:
