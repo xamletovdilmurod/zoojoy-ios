@@ -128,7 +128,7 @@ struct SignedInView: View {
     @AppStorage("pref.theme") private var theme = "system"
     @StateObject private var profileStore = ProfileStore()
     /// Bound tab selection; the shell fires a selection haptic on change.
-    @State private var tab = 0
+    @State private var tab = ProcessInfo.processInfo.environment["ZJ_OPEN_PROFILE"] == "1" ? 4 : 0
     /// Zoya support-assistant cover, opened from the center tab-bar item.
     @State private var showZoya = false
     /// Guided app tour — started from the Home offer; drives the real tabs.

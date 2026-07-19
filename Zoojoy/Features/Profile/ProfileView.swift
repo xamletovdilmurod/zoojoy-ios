@@ -58,10 +58,6 @@ struct ProfileView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var store = ProfileStore()
     @State private var showLogoutConfirm = false
-    /// True once the big hero avatar has scrolled away — glides a compact
-    /// avatar+name into the nav-bar title. Stored (not derived from a live
-    /// offset) so the body only recomputes when it flips.
-    @State private var headerCollapsed = false
     /// Drives the staggered section entrance on first appear.
     @State private var appeared = false
     /// Full-screen experiences folded in from the former «Ещё» hub.
@@ -97,7 +93,6 @@ struct ProfileView: View {
 
     var body: some View {
             ScrollView {
-                ScrollOffsetReporter(space: "profileScroll")
                 if store.loading && me == nil {
                     ProfileSkeleton()
                 } else if let error = store.error, me == nil {
@@ -108,15 +103,10 @@ struct ProfileView: View {
                 }
             }
             .background(Color.zjGroupedBackground)
-            .scrollOffset(space: "profileScroll") { y in
-                let collapsed = y > 120
-                if collapsed != headerCollapsed { headerCollapsed = collapsed }
-            }
             .zjScreen()
-            // Hide the system nav bar entirely (like Home) and float a custom top
-            // bar over the wallpaper — only this lets the pattern run to the VERY
-            // top behind the buttons; a merely-transparent system bar still insets
-            // the scroll content below itself.
+            // System nav bar hidden (like Home); two glass controls float over the
+            // hero card. No scroll-driven collapse or avatar shrink — the hero is
+            // just the first item and scrolls away, so there's zero per-frame jank.
             .toolbar(.hidden, for: .navigationBar)
             .ignoresSafeArea(.container, edges: .top)
             .overlay(alignment: .top) { topChrome }
@@ -138,8 +128,8 @@ struct ProfileView: View {
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 0) {
-            telegramHeader
-            rise(0) { statTiles }
+            heroCard
+            rise(0) { statsBar }
             if isPremium || canSeePremiumUpsell { rise(1) { premiumRow } }
             if !isPremium, canSeePremiumUpsell { rise(1) { premiumCTA } }
             rise(2) { communitySection }
@@ -171,193 +161,177 @@ struct ProfileView: View {
                        value: appeared)
     }
 
-    // MARK: Telegram-style header
+    // MARK: Hero card
 
-    /// Clean centered header (Telegram "My Profile"): a big circular avatar
-    /// that grows on pull-down and shrinks + parallax-fades as you scroll up,
-    /// handing off to the compact avatar+name in the nav bar (`collapsedTitle`).
-    /// True once the user has chosen a profile colour and/or pattern — then the
-    /// header paints the tiled wallpaper behind the identity and the text flips
-    /// to white for contrast, Telegram-style.
-    private var hasHeaderBackdrop: Bool {
-        !(me?.profileBackgroundColor ?? "").isEmpty || !(me?.profileBackgroundText ?? "").isEmpty
-    }
+    /// A single premium "membership card" hero: rich brand gradient with soft
+    /// brand glows, a glowing circular avatar, the identity, and a glass role
+    /// pill. It's just the first item in the scroll, so it scrolls away on its
+    /// own — no collapse state, no per-frame avatar shrink, no jank.
+    private var heroCard: some View {
+        VStack(spacing: 14) {
+            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 108, corner: 54)
+                .overlay(Circle().strokeBorder(.white.opacity(0.92), lineWidth: 4))
+                .background(Circle().fill(.white.opacity(0.30)).blur(radius: 14).padding(-8))
+                .shadow(color: .black.opacity(0.35), radius: 18, y: 9)
 
-    private var telegramHeader: some View {
-        VStack(spacing: 10) {
-            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 96, corner: 48)
-                .overlay(Circle().stroke(hasHeaderBackdrop ? Color.white.opacity(0.9) : Color.zjBackground, lineWidth: 3))
-                .shadow(color: .black.opacity(hasHeaderBackdrop ? 0.28 : 0.12), radius: 10, y: 4)
-                .scrollAvatarEffect()
-
-            VStack(spacing: 3) {
-                HStack(spacing: 6) {
+            VStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Text(me?.displayName ?? me?.name ?? t("tabs.profile", "Профиль"))
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(hasHeaderBackdrop ? Color.white : Color.primary)
-                        .shadow(color: .black.opacity(hasHeaderBackdrop ? 0.35 : 0), radius: 4, y: 1)
+                        .font(.system(size: 25, weight: .heavy))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                     if let icon = me?.emojiStatusIcon?.imageURL {
-                        AnimatedImage(url: icon, contentMode: .fit).frame(width: 22, height: 22)
+                        AnimatedImage(url: icon, contentMode: .fit).frame(width: 24, height: 24)
                     }
                     if me?.isVerified == true {
-                        Image(systemName: "checkmark.seal.fill").foregroundStyle(.blue).font(.subheadline)
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(.white)
+                            .font(.system(size: 18, weight: .bold))
                     }
                 }
-                Text("@\(me?.username ?? "")" + (me?.city.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
-                    .font(.subheadline)
-                    .foregroundStyle(hasHeaderBackdrop ? Color.white.opacity(0.85) : Color.secondary)
-                    .shadow(color: .black.opacity(hasHeaderBackdrop ? 0.3 : 0), radius: 3, y: 1)
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+
+                Text("@\(me?.username ?? "")" + (me?.city.map { $0.isEmpty ? "" : "  ·  \($0)" } ?? ""))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
-                if isStaff { staffBadge.padding(.top, 4) }
+                    .shadow(color: .black.opacity(0.2), radius: 4, y: 1)
+
+                if isStaff { staffPill.padding(.top, 6) }
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 58)
-        .padding(.bottom, hasHeaderBackdrop ? 20 : 6)
-        .padding(.horizontal, 20)
-        .background(alignment: .top) { headerBackdrop }
+        .padding(.top, 50)
+        .padding(.bottom, 30)
+        .padding(.horizontal, 24)
+        .background { heroBackground }
+        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous)
+            .strokeBorder(.white.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
+        .padding(.horizontal, 12)
+        .padding(.top, topInset + 6)
     }
 
-    /// Telegram-style tiled wallpaper behind the header: full-bleed up under the
-    /// nav buttons, curved at the bottom so it reads as a header sheet.
-    @ViewBuilder private var headerBackdrop: some View {
-        if hasHeaderBackdrop {
-            // Round the bottom FIRST (at the full extended height), THEN lift the
-            // tile 400pt upward so the wallpaper runs under the status bar and
-            // keeps covering during pull-down overscroll (Telegram-style).
-            // Clipping after the negative padding would cut the upward bleed off,
-            // leaving the status-bar band uncovered. Order matters — don't swap.
-            ProfileHeroBackground(colorHex: me?.profileBackgroundColor,
-                                  iconSlug: me?.profileBackgroundText)
-                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 28,
-                                                  bottomTrailingRadius: 28,
-                                                  style: .continuous))
-                .padding(.top, -400)
+    /// The hero gradient: the user's chosen colour (if any) or the brand
+    /// coral→violet, lifted with two soft brand glows and a top sheen.
+    private var heroBackground: some View {
+        let picked = (me?.profileBackgroundColor).flatMap {
+            $0.isEmpty ? nil : Color(profileHex: $0)
+        }
+        return ZStack {
+            if let c = picked {
+                LinearGradient(colors: [c.opacity(0.96), c],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            } else {
+                LinearGradient(colors: [profileViolet, profileCoral, profileCoralLight],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            RadialGradient(colors: [profileCoral.opacity(0.55), .clear],
+                           center: UnitPoint(x: 0.12, y: -0.05), startRadius: 0, endRadius: 340)
+            RadialGradient(colors: [profileViolet.opacity(0.45), .clear],
+                           center: UnitPoint(x: 1.02, y: 0.55), startRadius: 0, endRadius: 320)
+            LinearGradient(colors: [.white.opacity(0.16), .clear],
+                           startPoint: .top, endPoint: .center)
+                .allowsHitTesting(false)
         }
     }
 
-    private var staffBadge: some View {
+    /// Glass role pill for staff / admins, styled to sit on the gradient.
+    private var staffPill: some View {
         HStack(spacing: 6) {
-            Image(systemName: me?.isSuperuser == true ? "shield.fill" : "eye.fill")
+            Image(systemName: me?.isSuperuser == true ? "shield.lefthalf.filled" : "eye.fill")
             Text(me?.isSuperuser == true ? t("dashboard.admin", "АДМИН") : t("profileOwner.badgeMod", "МОДЕРАТОР"))
         }
-        .font(.system(size: 10, weight: .black))
-        .tracking(1)
-        .foregroundStyle(me?.isSuperuser == true ? .red : .orange)
-        .padding(.horizontal, 10).padding(.vertical, 4)
-        .background((me?.isSuperuser == true ? Color.red : Color.orange).opacity(0.1), in: Capsule())
+        .font(.system(size: 11, weight: .heavy))
+        .tracking(1.2)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
     }
 
-    /// Compact avatar + name that glides into the nav-bar title once the big
-    /// hero scrolls away. Lives in the toolbar's `principal` slot; invisible
-    /// (and inert) until collapsed, so at rest the hero owns the identity.
-    private var collapsedTitle: some View {
-        HStack(spacing: 8) {
-            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 30, corner: 9)
-            Text(me?.displayName ?? me?.name ?? t("tabs.profile", "Профиль"))
-                .font(.headline)
-                .lineLimit(1)
-            if me?.isVerified == true {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.blue).font(.caption)
-            }
-        }
-        .opacity(headerCollapsed ? 1 : 0)
-        .offset(y: headerCollapsed ? 0 : 8)
-        .scaleEffect(headerCollapsed ? 1 : 0.85, anchor: .center)
-        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: headerCollapsed)
-        .allowsHitTesting(false)
-        .accessibilityHidden(!headerCollapsed)
-    }
-
-    /// Custom top bar floated over the wallpaper (the system nav bar is hidden so
-    /// the pattern reaches the very top): settings · collapsed identity · edit.
-    /// A material backing fades in once the hero scrolls away.
+    /// Two glass controls floated at the very top over the hero card: settings
+    /// (left) and edit (right). Always visible — no collapse swap, no jank.
     private var topChrome: some View {
-        HStack(spacing: 10) {
+        HStack {
             RouterLink {
                 SettingsView().environmentObject(store)
-            } label: {
-                topChip(systemName: "gearshape")
-            }
-            Spacer(minLength: 8)
-            collapsedTitle
-            Spacer(minLength: 8)
+            } label: { topChip(systemName: "gearshape") }
+            Spacer()
             RouterLink {
                 EditProfileView().environmentObject(store)
-            } label: {
-                topChip(systemName: "square.and.pencil")
-            }
+            } label: { topChip(systemName: "square.and.pencil") }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .padding(.top, topInset)
-        .background {
-            if headerCollapsed {
-                Color.zjGroupedBackground
-                    .ignoresSafeArea(edges: .top)
-                    .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if headerCollapsed { Divider().transition(.opacity) }
-        }
-        .animation(.easeInOut(duration: 0.2), value: headerCollapsed)
+        .padding(.horizontal, 22)
+        .padding(.top, topInset + 6)
     }
 
     private func topChip(systemName: String) -> some View {
         Image(systemName: systemName)
-            .font(.system(size: 19, weight: .semibold))
-            .foregroundStyle(.primary)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.white)
             .frame(width: 42, height: 42)
             .background(.ultraThinMaterial, in: Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+            .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
+            .shadow(color: .black.opacity(0.20), radius: 6, y: 3)
     }
 
-    // MARK: Stat tiles
+    // MARK: Stats bar
 
-    private var statTiles: some View {
-        HStack(spacing: 10) {
-            RouterLink {
-                MyAnimalsView()
-            } label: {
-                StatTile(icon: "square.stack.3d.up.fill",
-                         value: String(me?.listingsCount ?? store.listingsCountLive ?? 0), label: t("profileOwner.statListings", "Объявления"), tint: profileCoral)
+    /// One unified glass stats strip (Объявления · Заявки · Лапки), each
+    /// segment individually tappable — replaces the three detached tiles.
+    private var statsBar: some View {
+        HStack(spacing: 0) {
+            RouterLink { MyAnimalsView() } label: {
+                statSegment(icon: "square.stack.3d.up.fill", tint: profileCoral,
+                            value: String(me?.listingsCount ?? store.listingsCountLive ?? 0),
+                            label: t("profileOwner.statListings", "Объявления"))
             }
-            RouterLink {
-                AdoptionListView()
-            } label: {
-                StatTile(icon: "doc.text.fill",
-                         value: String(me?.requestsCount ?? store.requestsCountLive ?? 0), label: t("profileOwner.statRequests", "Заявки"), tint: profileViolet)
+            statDivider
+            RouterLink { AdoptionListView() } label: {
+                statSegment(icon: "doc.text.fill", tint: profileViolet,
+                            value: String(me?.requestsCount ?? store.requestsCountLive ?? 0),
+                            label: t("profileOwner.statRequests", "Заявки"))
             }
-            RouterLink {
-                PawsView().environmentObject(store)
-            } label: {
-                StatTile(icon: "pawprint.fill",
-                         value: String(me?.pawsBalance ?? 0), label: t("profileOwner.statPaws", "Лапки"), tint: profileCoral)
+            statDivider
+            RouterLink { PawsView().environmentObject(store) } label: {
+                statSegment(icon: "pawprint.fill", tint: profileCoralLight,
+                            value: String(me?.pawsBalance ?? 0),
+                            label: t("profileOwner.statPaws", "Лапки"))
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.top, 18)
+        .background(Color.zjGroupedElevated,
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(.primary.opacity(0.06), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.top, 14)
     }
 
-    private struct StatTile: View {
-        let icon: String, value: String, label: String, tint: Color
-        var body: some View {
-            VStack(alignment: .leading, spacing: 6) {
-                ProfileIconChip(systemName: icon, tint: tint, size: 36)
-                Text(value).font(.system(size: 24, weight: .black))
-                Text(label.uppercased())
-                    .font(.system(size: 10.5, weight: .bold))
-                    .tracking(0.6)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Color.zjGroupedElevated,
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    private func statSegment(icon: String, tint: Color, value: String, label: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(tint)
+            Text(value)
+                .font(.system(size: 22, weight: .black))
+                .foregroundStyle(.primary)
+                .lineLimit(1).minimumScaleFactor(0.55)
+            Text(label.uppercased())
+                .font(.system(size: 9.5, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .contentShape(Rectangle())
+    }
+
+    private var statDivider: some View {
+        Rectangle().fill(.primary.opacity(0.08)).frame(width: 1, height: 36)
     }
 
     private var premiumRow: some View {

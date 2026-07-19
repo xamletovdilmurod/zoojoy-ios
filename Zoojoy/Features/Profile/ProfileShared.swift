@@ -66,15 +66,20 @@ struct ProfileHeroBackground: View {
     private let cell: CGFloat = 64
 
     var body: some View {
-        base
-            .overlay { pattern }
-            .overlay {
-                if colorHex?.isEmpty == false {
-                    LinearGradient(colors: [.clear, .black.opacity(0.18)],
-                                   startPoint: .center, endPoint: .bottom)
-                        .allowsHitTesting(false)
-                }
-            }
+        ZStack {
+            base
+            // Soft brand glows give depth without washing out a picked colour.
+            RadialGradient(colors: [profileCoral.opacity(0.34), .clear],
+                           center: UnitPoint(x: 0.22, y: 0.04), startRadius: 0, endRadius: 320)
+            RadialGradient(colors: [profileViolet.opacity(0.26), .clear],
+                           center: UnitPoint(x: 0.92, y: 0.30), startRadius: 0, endRadius: 300)
+            pattern   // a faint woven texture, not a busy grid
+            // Fade toward the bottom so the header melts into the page + keeps
+            // any text crisp.
+            LinearGradient(colors: [.white.opacity(0.05), .clear, .black.opacity(0.32)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder private var pattern: some View {
@@ -117,7 +122,7 @@ struct ProfileHeroBackground: View {
                     .foregroundStyle(.white)
             }
         }
-        .opacity(0.22)
+        .opacity(0.10)
     }
 }
 
