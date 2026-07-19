@@ -18,9 +18,23 @@ final class TokenStore: @unchecked Sendable {
 
     private func loadIfNeeded() {
         guard !loaded else { return }
-        cachedAccess = Keychain.get("access")
-        cachedRefresh = Keychain.get("refresh")
+        cachedAccess = Keychain.get("access") ?? FileTokenBackup.read("access")
+        cachedRefresh = Keychain.get("refresh") ?? FileTokenBackup.read("refresh")
         loaded = true
+    }
+
+    /// Keychain is the primary store (survives reinstalls on device). If the
+    /// Keychain write fails (Simulator / ad-hoc builds), fall back to the file
+    /// store so the session still survives a cold restart. When the Keychain
+    /// write succeeds the fallback copy is removed, so it's a no-op on device.
+    private static func persist(_ value: String?, key: String) {
+        if let value {
+            if Keychain.set(value, for: key) { FileTokenBackup.delete(key) }
+            else { FileTokenBackup.write(value, key: key) }
+        } else {
+            Keychain.delete(key)
+            FileTokenBackup.delete(key)
+        }
     }
 
     var access: String? {
@@ -28,8 +42,7 @@ final class TokenStore: @unchecked Sendable {
         set {
             lock.withLock {
                 cachedAccess = newValue
-                if let newValue { Keychain.set(newValue, for: "access") }
-                else { Keychain.delete("access") }
+                Self.persist(newValue, key: "access")
             }
         }
     }
@@ -39,8 +52,7 @@ final class TokenStore: @unchecked Sendable {
         set {
             lock.withLock {
                 cachedRefresh = newValue
-                if let newValue { Keychain.set(newValue, for: "refresh") }
-                else { Keychain.delete("refresh") }
+                Self.persist(newValue, key: "refresh")
             }
         }
     }

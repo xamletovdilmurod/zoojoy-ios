@@ -55,6 +55,15 @@ struct MeDetail: Codable, Identifiable, Equatable {
     /// Display name with the same fallback chain the shared `User` uses.
     var name: String { displayName ?? fullName ?? username ?? "Профиль" }
 
+    /// Effective premium access. Staff and superusers already receive every
+    /// premium capability server-side (profile decorations via the is_staff
+    /// bypass, the top reaction cap, …), so they count as premium for every UI
+    /// gate — otherwise they see the "Откройте Premium" acquisition card while
+    /// already owning the perks.
+    var hasPremiumFeatures: Bool {
+        isPremiumActive == true || isStaff == true || isSuperuser == true
+    }
+
     var avatarURL: URL? { avatarUrl.flatMap(URL.init(string:)) }
 
     var initials: String {

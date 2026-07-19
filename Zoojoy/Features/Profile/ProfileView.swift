@@ -70,8 +70,21 @@ struct ProfileView: View {
 
     private var me: MeDetail? { store.me }
     private var isStaff: Bool { staffHint || me?.isStaff == true || me?.isSuperuser == true }
-    private var isPremium: Bool { me?.isPremiumActive == true }
+    private var isPremium: Bool { me?.hasPremiumFeatures == true }
     private var canSeePremiumUpsell: Bool { me?.isStaff == true || me?.isSuperuser == true }
+
+    /// Device top safe-area inset (status bar / Dynamic Island). The profile
+    /// scroll ignores the top safe area so the tiled wallpaper bleeds under the
+    /// status bar; the floating top bar re-insets itself by this much to sit
+    /// below the clock. Read from the key window since the overlay lives in the
+    /// safe-area-ignoring region and can't read the inset locally.
+    private var topInset: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?
+            .safeAreaInsets.top ?? 47
+    }
 
     /// Builds the referral invite URL with the code safely percent-encoded
     /// as a query item, so a code with reserved characters can never make
@@ -105,7 +118,8 @@ struct ProfileView: View {
             // top behind the buttons; a merely-transparent system bar still insets
             // the scroll content below itself.
             .toolbar(.hidden, for: .navigationBar)
-            .overlay(alignment: .top) { topChrome }
+            .ignoresSafeArea(.container, edges: .top)
+            .overlay(alignment: .top) { topChrome.padding(.top, topInset) }
         .environmentObject(store)
         .task { await store.load(); await store.loadCounts() }
         // Re-fetch /users/me/ each time the profile appears so the listings /
@@ -209,15 +223,17 @@ struct ProfileView: View {
     /// nav buttons, curved at the bottom so it reads as a header sheet.
     @ViewBuilder private var headerBackdrop: some View {
         if hasHeaderBackdrop {
-            // ignoresSafeArea is inert inside scroll content — extend the tile
-            // 400pt upward instead, so the wallpaper runs under the status bar
-            // and keeps covering during pull-down overscroll (Telegram-style).
+            // Round the bottom FIRST (at the full extended height), THEN lift the
+            // tile 400pt upward so the wallpaper runs under the status bar and
+            // keeps covering during pull-down overscroll (Telegram-style).
+            // Clipping after the negative padding would cut the upward bleed off,
+            // leaving the status-bar band uncovered. Order matters — don't swap.
             ProfileHeroBackground(colorHex: me?.profileBackgroundColor,
                                   iconSlug: me?.profileBackgroundText)
-                .padding(.top, -400)
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 28,
                                                   bottomTrailingRadius: 28,
                                                   style: .continuous))
+                .padding(.top, -400)
         }
     }
 

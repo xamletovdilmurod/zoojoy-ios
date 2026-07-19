@@ -54,7 +54,7 @@ struct SettingsView: View {
 
     private var me: MeDetail? { store.me }
     private var dmPrivacySelected: String { dmPrivacyOptimistic ?? me?.dmPrivacy ?? "everyone" }
-    private var canUsePremiumDecor: Bool { me?.isStaff == true || me?.isSuperuser == true }
+    private var canUsePremiumDecor: Bool { me?.hasPremiumFeatures == true }
 
     private var dmOptions: [(key: String, icon: String, label: String, sub: String)] {
         [

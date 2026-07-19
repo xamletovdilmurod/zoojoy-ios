@@ -7,7 +7,12 @@ import Security
 enum Keychain {
     private static let service = "uz.zoojoy.tokens"
 
-    static func set(_ value: String, for key: String) {
+    /// Returns true only if the value is actually stored. Callers rely on the
+    /// result to fall back to `FileTokenBackup` when the Keychain is unavailable
+    /// (Simulator / ad-hoc builds can return errSecMissingEntitlement and drop
+    /// the write silently).
+    @discardableResult
+    static func set(_ value: String, for key: String) -> Bool {
         let data = Data(value.utf8)
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -17,7 +22,13 @@ enum Keychain {
         SecItemDelete(query as CFDictionary)
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(query as CFDictionary, nil)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        #if DEBUG
+        if status != errSecSuccess {
+            print("[Keychain] write failed for \(key): OSStatus \(status)")
+        }
+        #endif
+        return status == errSecSuccess
     }
 
     static func get(_ key: String) -> String? {
