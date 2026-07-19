@@ -70,18 +70,6 @@ struct ProfileView: View {
     private var canSeePremiumUpsell: Bool { me?.isStaff == true || me?.isSuperuser == true }
 
     /// Device top safe-area inset (status bar / Dynamic Island). The profile
-    /// scroll ignores the top safe area so the tiled wallpaper bleeds under the
-    /// status bar; the floating top bar re-insets itself by this much to sit
-    /// below the clock. Read from the key window since the overlay lives in the
-    /// safe-area-ignoring region and can't read the inset locally.
-    private var topInset: CGFloat {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?
-            .safeAreaInsets.top ?? 47
-    }
-
     /// Builds the referral invite URL with the code safely percent-encoded
     /// as a query item, so a code with reserved characters can never make
     /// `URL(string:)` return nil (which a force-unwrap would have crashed on).
@@ -108,8 +96,6 @@ struct ProfileView: View {
             // hero card. No scroll-driven collapse or avatar shrink — the hero is
             // just the first item and scrolls away, so there's zero per-frame jank.
             .toolbar(.hidden, for: .navigationBar)
-            .ignoresSafeArea(.container, edges: .top)
-            .overlay(alignment: .top) { topChrome }
         .environmentObject(store)
         .task { await store.load(); await store.loadCounts() }
         // Re-fetch /users/me/ each time the profile appears so the listings /
@@ -163,16 +149,28 @@ struct ProfileView: View {
 
     // MARK: Hero card
 
-    /// A single premium "membership card" hero: rich brand gradient with soft
-    /// brand glows, a glowing circular avatar, the identity, and a glass role
-    /// pill. It's just the first item in the scroll, so it scrolls away on its
-    /// own — no collapse state, no per-frame avatar shrink, no jank.
+    /// A single premium "membership card" hero: rich brand gradient with a
+    /// faint watermark of the chosen icon, a glowing avatar, the identity, and
+    /// a glass role pill. The settings + edit controls live ON the card, so they
+    /// scroll away WITH it — nothing pins over the content, and there's no
+    /// collapse state, no per-frame avatar shrink, no jank.
     private var heroCard: some View {
-        VStack(spacing: 14) {
-            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 108, corner: 54)
+        VStack(spacing: 12) {
+            HStack {
+                RouterLink {
+                    SettingsView().environmentObject(store)
+                } label: { topChip(systemName: "gearshape") }
+                Spacer()
+                RouterLink {
+                    EditProfileView().environmentObject(store)
+                } label: { topChip(systemName: "square.and.pencil") }
+            }
+
+            ProfileAvatar(url: me?.avatarURL, initials: me?.initials ?? "?", size: 106, corner: 53)
                 .overlay(Circle().strokeBorder(.white.opacity(0.92), lineWidth: 4))
                 .background(Circle().fill(.white.opacity(0.30)).blur(radius: 14).padding(-8))
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 9)
+                .padding(.top, 2)
 
             VStack(spacing: 6) {
                 HStack(spacing: 7) {
@@ -202,16 +200,16 @@ struct ProfileView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 50)
+        .padding(.top, 14)
         .padding(.bottom, 30)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 18)
         .background { heroBackground }
         .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous)
             .strokeBorder(.white.opacity(0.14), lineWidth: 1))
         .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
         .padding(.horizontal, 12)
-        .padding(.top, topInset + 6)
+        .padding(.top, 6)
     }
 
     /// The hero gradient: the user's chosen colour (if any) or the brand
@@ -232,9 +230,50 @@ struct ProfileView: View {
                            center: UnitPoint(x: 0.12, y: -0.05), startRadius: 0, endRadius: 340)
             RadialGradient(colors: [profileViolet.opacity(0.45), .clear],
                            center: UnitPoint(x: 1.02, y: 0.55), startRadius: 0, endRadius: 320)
+            heroPattern   // the chosen icon, faint, as a woven watermark
             LinearGradient(colors: [.white.opacity(0.16), .clear],
                            startPoint: .top, endPoint: .center)
                 .allowsHitTesting(false)
+        }
+    }
+
+    /// The user's chosen background icon tiled as a faint watermark across the
+    /// card. On the vibrant gradient a low-opacity glyph reads as texture (like
+    /// Telegram's pattern fills), not the busy grid it was on a flat fill.
+    @ViewBuilder private var heroPattern: some View {
+        if let slug = me?.profileBackgroundText, !slug.isEmpty {
+            let kind = ProfileBackgroundIcon.kind(for: slug)
+            GeometryReader { geo in
+                let cell: CGFloat = 60
+                let cols = max(2, Int((geo.size.width / cell).rounded(.up)) + 1)
+                let rows = max(2, Int((geo.size.height / cell).rounded(.up)) + 1)
+                let cw = geo.size.width / CGFloat(cols)
+                let ch = geo.size.height / CGFloat(rows)
+                ZStack {
+                    ForEach(0..<rows, id: \.self) { row in
+                        ForEach(0..<cols, id: \.self) { col in
+                            let offset = row % 2 == 0 ? 0 : cw / 2
+                            patternTile(kind)
+                                .position(x: cw * (CGFloat(col) + 0.5) + offset,
+                                          y: ch * (CGFloat(row) + 0.5))
+                        }
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            .clipped()
+        }
+    }
+
+    @ViewBuilder private func patternTile(_ kind: ProfileBackgroundIcon.Kind) -> some View {
+        switch kind {
+        case .emoji(let char):
+            Text(char).font(.system(size: 22)).opacity(0.10)
+        case .symbol(let name):
+            Image(systemName: name)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.white)
+                .opacity(0.09)
         }
     }
 
@@ -250,22 +289,6 @@ struct ProfileView: View {
         .padding(.horizontal, 14).padding(.vertical, 6)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
-    }
-
-    /// Two glass controls floated at the very top over the hero card: settings
-    /// (left) and edit (right). Always visible — no collapse swap, no jank.
-    private var topChrome: some View {
-        HStack {
-            RouterLink {
-                SettingsView().environmentObject(store)
-            } label: { topChip(systemName: "gearshape") }
-            Spacer()
-            RouterLink {
-                EditProfileView().environmentObject(store)
-            } label: { topChip(systemName: "square.and.pencil") }
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, topInset + 6)
     }
 
     private func topChip(systemName: String) -> some View {
