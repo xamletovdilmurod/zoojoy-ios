@@ -1,17 +1,22 @@
 import Foundation
 
 /// Which on-device model this phone can run, decided by physical RAM — the real
-/// constraint for a llama.cpp model held resident. Newer/bigger phones get the
-/// 7B; 6 GB phones get the 3B; anything smaller falls back to server Zoya.
+/// constraint for a llama.cpp model held resident. iOS jetsam kills an app that
+/// exceeds its per-device memory limit (~2 GB on 4 GB phones), so the tier must
+/// match RAM, not marketing: an 8 GB phone gets the 7B, a 6 GB phone the 3B, a
+/// 4 GB phone a 1.5B that actually fits, and only truly tiny devices fall back
+/// to server Zoya.
 enum LLMTier {
-    case large   // ~8 GB (iPhone 15 Pro / 16 / 17)  -> Qwen 7B
-    case small   // ~6 GB (iPhone 12–15, base 15)      -> Qwen 3B
-    case none    // < 6 GB                              -> server Zoya only
+    case large   // ~8 GB (iPhone 15 Pro / 16 / 17)          -> Qwen 7B
+    case small   // ~6 GB (13 Pro, 14, 15, Pro models)        -> Qwen 3B
+    case tiny    // ~4 GB (iPhone 11, 12, 13, 13 mini, SE)    -> Qwen 1.5B
+    case none    // ≤ 3 GB (older SE / XR)                    -> server Zoya only
 
     static var current: LLMTier {
         let gb = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
         if gb >= 7.4 { return .large }
         if gb >= 5.4 { return .small }
+        if gb >= 3.4 { return .tiny }
         return .none
     }
 }
@@ -35,6 +40,15 @@ struct LocalModelSpec {
         url: URL(string: "https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf")!,
         approxBytes: 2_100_000_000)
 
+    // 4 GB phones (iPhone 11/12/13, SE) can't hold the 3B without a jetsam kill,
+    // so they get the 1.5B — ~1 GB resident with Metal, comfortably under the
+    // per-app limit, and still a capable Russian/Uzbek chat model.
+    static let onePointFiveB = LocalModelSpec(
+        name: "Qwen2.5-1.5B-Instruct",
+        fileName: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        url: URL(string: "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf")!,
+        approxBytes: 1_120_000_000)
+
     // Simulator-only: Apple's Metal compute is broken in the Simulator, so the
     // model runs on CPU there — the 3B/7B are far too slow. This tiny model keeps
     // the sim demo usable. Real devices never see it (they use Metal + 3B/7B).
@@ -51,6 +65,7 @@ struct LocalModelSpec {
         switch LLMTier.current {
         case .large: return sevenB
         case .small: return threeB
+        case .tiny:  return onePointFiveB
         case .none:  return nil
         }
         #endif
