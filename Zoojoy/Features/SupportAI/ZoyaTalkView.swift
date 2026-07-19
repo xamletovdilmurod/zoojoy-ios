@@ -289,6 +289,7 @@ struct ZoyaTalkView: View {
         .background(Color(.systemBackground).ignoresSafeArea())
         .animation(.easeInOut(duration: 0.2), value: voice.phase)
         .onAppear { voice.model = model; voice.requestAuth() }
+        .task { await ZoyaLocalEngine.shared.prepare() }
         .onDisappear { voice.endSession() }
     }
 

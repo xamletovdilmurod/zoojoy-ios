@@ -134,12 +134,24 @@ final class ZoyaChatModel: ObservableObject {
         guard !clean.isEmpty else { return nil }
         let history = turns()
         messages.append(.init(role: .user, text: clean))
+        // On-device Zoya first — offline + private; server on a miss.
+        if ZoyaLocalEngine.shared.canAnswerLocally(clean) {
+            let hist = history.map { (role: $0.role, text: $0.content) }
+            var started = false
+            let full = await ZoyaLocalEngine.shared.answer(clean, history: hist) { piece in
+                if !started { started = true; self.messages.append(.init(role: .assistant, text: piece)) }
+                else { self.appendStreamDelta(piece) }
+            }
+            if let full, !full.isEmpty { self.persistNow(); return full }
+        }
         return await deliverAwaiting(clean, history: history, image: nil)
     }
 
     /// Voice-mode send: streams the reply and hands out SENTENCE-sized chunks
     /// as they complete, so speech can start ~seconds in instead of waiting
     /// for the whole answer. Returns the full reply (or nil on total failure).
+    /// Tries on-device Zoya FIRST (offline, private, instant) exactly like the
+    /// text chat's `deliver`; only falls through to server streaming on a miss.
     func streamVoice(_ text: String, onChunk: @escaping (String) -> Void) async -> String? {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
@@ -163,19 +175,30 @@ final class ZoyaChatModel: ObservableObject {
                 if !piece.isEmpty { onChunk(piece) }
             }
         }
+        func ingest(_ d: String) {
+            full += d
+            buf += d
+            if !appended {
+                appended = true
+                messages.append(.init(role: .assistant, text: d))
+            } else {
+                appendStreamDelta(d)
+            }
+            flushSentences()
+        }
+
+        // On-device Zoya first — offline, private; in-scope queries only.
+        if ZoyaLocalEngine.shared.canAnswerLocally(clean) {
+            let hist = history.map { (role: $0.role, text: $0.content) }
+            let local = await ZoyaLocalEngine.shared.answer(clean, history: hist) { piece in ingest(piece) }
+            if let local, !local.isEmpty { flushSentences(force: true); persistNow(); return full }
+        }
+
         do {
             for try await event in SupportAIAPI.stream(clean, history: history, image: nil) {
                 switch event {
                 case .delta(let d):
-                    full += d
-                    buf += d
-                    if !appended {
-                        appended = true
-                        messages.append(.init(role: .assistant, text: d))
-                    } else {
-                        appendStreamDelta(d)
-                    }
-                    flushSentences()
+                    ingest(d)
                 case .status:
                     break
                 case .done:
