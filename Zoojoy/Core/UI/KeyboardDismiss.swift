@@ -69,5 +69,31 @@ private struct KeyboardDismissInstaller: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool { true }
+
+        /// Ignore taps that land on text input (or its caret / selection edit
+        /// menu / any control). Without this, tapping the field to reposition
+        /// the caret or to hit "Paste" also fired this window-level tap →
+        /// resignFirstResponder → the keyboard dismissed before the field
+        /// could act, so paste never worked. Now text editing behaves natively;
+        /// only taps on genuinely empty background dismiss the keyboard.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldReceive touch: UITouch
+        ) -> Bool {
+            var view = touch.view
+            while let current = view {
+                if current is UITextField || current is UITextView || current is UIControl {
+                    return false
+                }
+                let name = String(describing: type(of: current))
+                if name.contains("TextField") || name.contains("TextView")
+                    || name.contains("TextInput") || name.contains("Selection")
+                    || name.contains("EditMenu") || name.contains("Callout") {
+                    return false
+                }
+                view = current.superview
+            }
+            return true
+        }
     }
 }
