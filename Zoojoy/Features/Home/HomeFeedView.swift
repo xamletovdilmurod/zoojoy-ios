@@ -627,9 +627,12 @@ private struct MastheadHeader: View {
     @Namespace private var inkNS
 
     // AA-tuned palette on Telegram-night.
-    private let ink = Color(hex: 0xF2F4F7)
-    private let muted = Color(hex: 0x7C899B)
-    private let rule = Color(hex: 0x2A3140)
+    @Environment(\.colorScheme) private var scheme
+    // Masthead colours adapt to the active scheme — the dark values were
+    // near-white/near-black and vanished in light mode.
+    private var ink: Color   { scheme == .dark ? Color(hex: 0xF2F4F7) : Color(hex: 0x1A1A1A) }
+    private var muted: Color { scheme == .dark ? Color(hex: 0x7C899B) : Color(hex: 0x8A8A8E) }
+    private var rule: Color  { scheme == .dark ? Color(hex: 0x2A3140) : Color(hex: 0xE3E0DA) }
     private let orange = Color(hex: 0xFF8C61)
     private let violet = Color(hex: 0x7C5CFC)
 
