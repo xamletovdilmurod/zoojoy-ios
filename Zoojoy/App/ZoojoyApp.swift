@@ -11,9 +11,12 @@ struct ZoojoyApp: App {
     /// so the choice actually applies app-wide — otherwise the picker did
     /// nothing visible.
     @AppStorage("pref.theme") private var theme = "system"
-    /// Over-the-air updater (ad-hoc beta channel). Polls our origin on
-    /// foreground; harmless/no-op in the App Store build.
+    /// Over-the-air updater (ad-hoc beta channel only). Compiled out of the
+    /// App Store build behind `ALLOW_OTA` so the store binary never contains the
+    /// `itms-services://` install scheme (Guideline 2.5.2).
+    #if ALLOW_OTA
     @StateObject private var updater = UpdateChecker.shared
+    #endif
     @Environment(\.scenePhase) private var scenePhase
 
     private var scheme: ColorScheme? {
@@ -42,8 +45,14 @@ struct ZoojoyApp: App {
                     #endif
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { updater.checkIfDue(); RemoteConfig.shared.refreshIfDue() }
+                    if phase == .active {
+                        RemoteConfig.shared.refreshIfDue()
+                        #if ALLOW_OTA
+                        updater.checkIfDue()
+                        #endif
+                    }
                 }
+                #if ALLOW_OTA
                 .alert(t("update.available", "Доступно обновление"), isPresented: Binding(
                     get: { updater.available != nil },
                     set: { if !$0 { updater.available = nil } }
@@ -57,6 +66,7 @@ struct ZoojoyApp: App {
                         Text("Zoojoy \(v.shortVersion)" + (v.notes.map { "\n\($0)" } ?? ""))
                     }
                 }
+                #endif
         }
     }
 }

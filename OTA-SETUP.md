@@ -18,7 +18,18 @@ binary, Guideline 2.5.2). Three independent tracks, never cross-signed:
   `https://upload.zoojoy.uz/ota/version.json` on foreground (throttled 1/h),
   and if `build > CFBundleVersion` shows an "Доступно обновление" alert whose
   **Обновить** button opens the `itms-services://` install URL. Wired in
-  `ZoojoyApp.swift` via `scenePhase`. Harmless/no-op in the store build.
+  `ZoojoyApp.swift` via `scenePhase`.
+
+  **⚠️ 2.5.2 — compiled out of the App Store build.** The updater (and the
+  `itms-services://` string) is gated behind the `ALLOW_OTA` Swift compilation
+  condition in BOTH `UpdateChecker.swift` and `ZoojoyApp.swift`. `ALLOW_OTA` is
+  set **only** by the ad-hoc `beta_ota` lane's xcargs (see below) and is NEVER
+  defined in `release.yml`, so the store binary contains no self-install scheme.
+  A runtime "the alert never fires in the store build" guard is NOT enough —
+  Apple statically greps the binary for `itms-services://` and rejected exactly
+  that (Submission edb0f609, build 175, Guideline 2.5.2). Do not remove the
+  `#if ALLOW_OTA` gates or reference `UpdateChecker` from any always-compiled
+  code path.
 - **Server** — `https://upload.zoojoy.uz/ota/` is live (nginx `location /ota/`,
   direct origin, no Cloudflare, no redirect, `Cache-Control: no-store`, correct
   content-types: `.plist`→text/xml, `.json`→application/json, `.ipa`→octet-stream,
@@ -48,7 +59,7 @@ lane :beta_ota do
         force_for_new_devices: true, readonly: false, api_key: api_key)
   build_app(scheme: "Zoojoy", export_method: "ad-hoc",
             output_name: "Zoojoy-beta.ipa",
-            xcargs: "PRODUCT_BUNDLE_IDENTIFIER=com.zoojoy.app.beta PRODUCT_NAME='Zoojoy Beta'")
+            xcargs: "PRODUCT_BUNDLE_IDENTIFIER=com.zoojoy.app.beta PRODUCT_NAME='Zoojoy Beta' SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) ALLOW_OTA'")
 end
 ```
 

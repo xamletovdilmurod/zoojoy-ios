@@ -7,10 +7,14 @@ import UIKit
 /// URL so iOS downloads + reinstalls the re-signed `.ipa`. No App Store review,
 /// reaches only our UDID-registered ad-hoc devices.
 ///
-/// Harmless in the App Store build: the manifest targets the BETA bundle id and
-/// `version.json` never advertises a build newer than the store binary, so the
-/// alert never shows there. The updater is only a network fetch + a system-URL
-/// open — it never downloads or executes code, so it is Guideline 2.5.2-safe.
+/// COMPILED OUT of the App Store build. This whole file is gated behind the
+/// `ALLOW_OTA` Swift compilation condition, which is set ONLY by the ad-hoc
+/// `beta_ota` CI lane (via xcargs) and NEVER by `release.yml`. Apple's static
+/// analysis greps the compiled binary for the `itms-services://` scheme string,
+/// so a runtime "this never fires in the store build" guard is not enough — that
+/// shipped once and was rejected under Guideline 2.5.2. Excluding the source is
+/// the only thing that keeps the string out of the store binary entirely.
+#if ALLOW_OTA
 struct OTAVersion: Decodable {
     let build: Int            // monotonic CFBundleVersion of the latest beta
     let shortVersion: String  // marketing string, e.g. "1.5.0"
@@ -69,3 +73,4 @@ final class UpdateChecker: ObservableObject {
         UIApplication.shared.open(url)
     }
 }
+#endif
