@@ -246,6 +246,35 @@ struct AuthGoogleButton: View {
     }
 }
 
+/// "Continue with Telegram" button — Telegram-blue card with a paper-plane
+/// mark. Opens the bot-driven signup / login flow (phone-share verified).
+struct AuthTelegramButton: View {
+    var label: String? = nil
+    var disabled: Bool = false
+    let action: () -> Void
+
+    private static let tgBlue = Color(red: 0.157, green: 0.635, blue: 0.859)   // #28A2DB
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(label ?? t("auth.telegram.signIn", "Войти через Telegram"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(Self.tgBlue)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(disabled ? 0.45 : 1)
+        }
+        .disabled(disabled)
+    }
+}
+
 /// Google "G" four-colour mark — four arcs of the brand ring plus the
 /// blue crossbar, drawn with SwiftUI shapes so it stays crisp at any
 /// size and ships no asset.

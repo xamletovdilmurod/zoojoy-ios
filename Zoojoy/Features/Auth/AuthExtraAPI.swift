@@ -86,6 +86,41 @@ enum AuthExtraAPI {
         return try await api.request("auth/google/verify-code/", method: .post, body: Body(verifyToken: verifyToken, code: code), authed: false)
     }
 
+    // MARK: Telegram
+
+    struct TelegramStart: Decodable {
+        let token: String
+        let botUsername: String
+        let deepLink: String
+        let pollInterval: Int?
+        let expiresIn: Int?
+    }
+
+    /// `POST /auth/telegram/start/` → { token, deep_link, … }. `kind` is
+    /// "signup" or "login" — it only changes the bot's copy; both link one
+    /// Telegram id to one account.
+    static func telegramStart(kind: String) async throws -> TelegramStart {
+        struct Body: Encodable { let kind: String }
+        return try await api.request("auth/telegram/start/", method: .post, body: Body(kind: kind), authed: false)
+    }
+
+    /// `POST /auth/telegram/exchange/` — poll with the session `token`, or pass
+    /// the bot link's `exchange` token. `status == "ok"` carries the JWT pair;
+    /// any other status means "keep polling".
+    struct TelegramExchange: Decodable {
+        let status: String
+        let created: Bool?
+        let access: String?
+        let refresh: String?
+        let user: User?
+    }
+
+    static func telegramExchange(token: String? = nil, exchange: String? = nil) async throws -> TelegramExchange {
+        struct Body: Encodable { let token: String?; let exchange: String? }
+        return try await api.request("auth/telegram/exchange/", method: .post,
+                                     body: Body(token: token, exchange: exchange), authed: false)
+    }
+
     /// `POST /auth/2fa/verify/` → { access, refresh, user }. Reused by
     /// the add-account and Google-code flows that own their own state.
     static func verify2FA(pendingToken: String, cloudPassword: String) async throws -> AuthTokenResponse {

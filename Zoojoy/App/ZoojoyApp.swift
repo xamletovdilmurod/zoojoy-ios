@@ -52,6 +52,9 @@ struct ZoojoyApp: App {
                         #endif
                     }
                 }
+                .onOpenURL { url in
+                    Task { await auth.handleDeepLink(url) }
+                }
                 #if ALLOW_OTA
                 .alert(t("update.available", "Доступно обновление"), isPresented: Binding(
                     get: { updater.available != nil },

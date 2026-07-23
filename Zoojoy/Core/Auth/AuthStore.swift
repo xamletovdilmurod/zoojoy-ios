@@ -198,6 +198,20 @@ final class AuthStore: ObservableObject {
         signIn(access: access, refresh: refresh, user: user)
     }
 
+    /// Handle an incoming `zoojoy://…` deep link. Currently the Telegram bot's
+    /// "Открыть Zoojoy" button (`zoojoy://telegram-auth?exchange=…`): redeem the
+    /// one-time token for the JWT pair and sign in. No-op for anything else.
+    func handleDeepLink(_ url: URL) async {
+        guard url.scheme == "zoojoy", url.host == "telegram-auth" else { return }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        guard let exchange = items.first(where: { $0.name == "exchange" })?.value,
+              !exchange.isEmpty else { return }
+        if let r = try? await AuthExtraAPI.telegramExchange(exchange: exchange),
+           r.status == "ok", let a = r.access, let rf = r.refresh, let u = r.user {
+            signIn(access: a, refresh: rf, user: u)
+        }
+    }
+
     private func message(for error: Error) -> String {
         (error as? APIError)?.errorDescription ?? error.localizedDescription
     }

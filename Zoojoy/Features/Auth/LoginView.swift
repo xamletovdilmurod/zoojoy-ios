@@ -15,6 +15,7 @@ struct LoginView: View {
     @State private var showRegister = false
     @State private var showForgot = false
     @State private var showGoogle = false
+    @State private var showTelegram = false
     @State private var appeared = false
     @FocusState private var focus: Field?
 
@@ -62,6 +63,7 @@ struct LoginView: View {
             NavigationStack { ForgotPasswordView() }.presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showGoogle) { GoogleAuthView() }
+        .sheet(isPresented: $showTelegram) { TelegramAuthView(kind: "login") }
     }
 
     private var hero: some View {
@@ -172,6 +174,12 @@ struct LoginView: View {
                 showGoogle = true
             }
             .authAppear(appeared, index: 9)
+
+            AuthTelegramButton {
+                focus = nil
+                showTelegram = true
+            }
+            .authAppear(appeared, index: 10)
         }
         .padding(20)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -194,7 +202,7 @@ struct LoginView: View {
             .font(.system(size: 14))
         }
         .padding(.top, 22)
-        .authAppear(appeared, index: 10)
+        .authAppear(appeared, index: 11)
     }
 
     private var eyeToggle: some View {

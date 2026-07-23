@@ -106,6 +106,12 @@ struct RegisterView: View {
                         showGoogle = true
                     }
                     .authAppear(appeared, index: 11)
+
+                    AuthTelegramButton(label: t("auth.telegram.signUp", "Регистрация через Telegram"),
+                                       disabled: !model.agreed) {
+                        showTelegram = true
+                    }
+                    .authAppear(appeared, index: 11)
                     if !model.agreed {
                         Text(t("auth.acceptTermsForGoogle", "Сначала примите условия выше, чтобы войти через Google."))
                             .font(.system(size: 11))
@@ -143,9 +149,11 @@ struct RegisterView: View {
             Text(t("auth.checkEmailBody", "Мы отправили письмо для подтверждения на вашу почту. Откройте ссылку из письма, затем войдите."))
         }
         .sheet(isPresented: $showGoogle) { GoogleAuthView() }
+        .sheet(isPresented: $showTelegram) { TelegramAuthView(kind: "signup") }
     }
 
     @State private var showGoogle = false
+    @State private var showTelegram = false
 
     private var passwordsMatch: Bool {
         !model.password1.isEmpty && model.password1 == model.password2
