@@ -326,6 +326,8 @@ private struct QuestMapTab: View {
     @State private var autoCaught = false
     @State private var reportingFound = false
     @State private var foundChat: FoundChatRef?
+    /// The full-screen Zoojoy navigator target (creature or lost pet).
+    @State private var navTarget: NavTarget?
 
     struct FoundChatRef: Identifiable { let id: Int; let paws: Int }
 
@@ -379,8 +381,9 @@ private struct QuestMapTab: View {
     }
 
     /// Drive the warmer/colder read + haptic pinger from each location fix.
+    /// Silent while the full-screen navigator is up — it owns the haptics then.
     private func updateApproach(at me: CLLocationCoordinate2D) {
-        guard let target = activeTarget else {
+        guard navTarget == nil, let target = activeTarget else {
             pinger.stop(); lastApproachDist = nil; warmer = nil; return
         }
         let d = questDistanceM(me, target)
@@ -389,6 +392,37 @@ private struct QuestMapTab: View {
         }
         lastApproachDist = d
         pinger.update(distanceM: d, active: !autoCaught && d > activeCatchRadius)
+    }
+
+    /// Build the full-screen navigator target for a creature — arrive = catch.
+    private func creatureNav(_ c: GameAPI.Creature) -> NavTarget {
+        NavTarget(id: "c\(c.id)", coord: c.coord, title: c.title, photoUrl: c.photoUrl,
+                  tint: QuestTint.rarity(c.rarity), catchRadiusM: c.catchRadiusM,
+                  arriveLabel: t("quest.catch", "Поймать")) { me in
+            await vm.capture(c, at: me)
+        }
+    }
+
+    /// …and for a lost pet — arrive = report found + open the owner chat.
+    private func lostNav(_ p: GameAPI.LostPet) -> NavTarget? {
+        guard let coord = p.coord else { return nil }
+        return NavTarget(id: "l\(p.id)", coord: coord, title: p.animal.title,
+                         photoUrl: p.photoUrl ?? p.animal.primaryImageUrl,
+                         tint: .red, catchRadiusM: 80,
+                         arriveLabel: t("quest.foundIt", "Я нашёл его!")) { me in
+            guard let r = try? await GameAPI.reportFound(p.id, lat: me.latitude, lon: me.longitude),
+                  r.ok == true else {
+                await MainActor.run { vm.toast = t("quest.foundFailed", "Не удалось отправить — попробуйте ещё раз") }
+                return false
+            }
+            await MainActor.run {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                vm.toast = "🎉 +\(r.pawsAwarded ?? 100) 🐾 " + t("quest.ownerNotified", "Владелец уведомлён!")
+                routeLost = nil
+                if let chatId = r.conversationId { foundChat = FoundChatRef(id: chatId, paws: r.pawsAwarded ?? 100) }
+            }
+            return true
+        }
     }
 
     var body: some View {
@@ -458,7 +492,7 @@ private struct QuestMapTab: View {
             CaptureSheet(creature: c, vm: vm, coord: loc.coord) { target in
                 selected = nil
                 hunt = target
-                Task { await buildRoute(to: target.coord) }
+                navTarget = creatureNav(target)
             }
         }
         .sheet(isPresented: $showPlace) { PlaceSheet(vm: vm, coord: loc.coord) }
@@ -467,7 +501,7 @@ private struct QuestMapTab: View {
                 selectedLost = nil
                 routeLost = pet
                 autoCaught = false
-                if let dest = pet.coord { Task { await buildRoute(to: dest) } }
+                if let nt = lostNav(pet) { navTarget = nt }
             }
         }
         .sheet(isPresented: $showFinds) {
@@ -480,6 +514,9 @@ private struct QuestMapTab: View {
             NavigationStack {
                 ConversationView(conversationId: chat.id)
             }
+        }
+        .fullScreenCover(item: $navTarget) { target in
+            ZoojoyNavigatorView(loc: loc, target: target)
         }
         .onChange(of: vm.creatures) { _, list in
             // The hunted creature disappears from the list once caught (or
@@ -701,7 +738,7 @@ private struct QuestMapTab: View {
             hunt = target
             autoCaught = false
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            Task { await buildRoute(to: target.coord) }
+            navTarget = creatureNav(target)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "location.north.circle.fill").font(.title3)
@@ -765,7 +802,7 @@ private struct QuestMapTab: View {
                 .disabled(vm.busy)
             } else {
                 Button {
-                    Task { await buildRoute(to: target.coord) }
+                    navTarget = creatureNav(target)
                 } label: {
                     Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
                         .font(.title2).foregroundStyle(QuestTint.violet)
