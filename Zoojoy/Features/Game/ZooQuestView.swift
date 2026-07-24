@@ -54,22 +54,38 @@ final class GameLocation: NSObject, ObservableObject, CLLocationManagerDelegate 
     private let mgr = CLLocationManager()
     @Published var coord: CLLocationCoordinate2D?
     @Published var denied = false
+    /// Compass heading in degrees (0 = north, clockwise). Drives the direction
+    /// beacon + proximity radar arrows so they point at the animal in the real
+    /// world, not just relative to map-north.
+    @Published var heading: CLLocationDirection?
 
     override init() {
         super.init()
         mgr.delegate = self
         mgr.desiredAccuracy = kCLLocationAccuracyBest
+        mgr.headingFilter = 2   // degrees — smooth but responsive arrow
     }
-    func start() { mgr.requestWhenInUseAuthorization(); mgr.startUpdatingLocation() }
-    func stop() { mgr.stopUpdatingLocation() }
+    func start() {
+        mgr.requestWhenInUseAuthorization()
+        mgr.startUpdatingLocation()
+        if CLLocationManager.headingAvailable() { mgr.startUpdatingHeading() }
+    }
+    func stop() { mgr.stopUpdatingLocation(); mgr.stopUpdatingHeading() }
 
     func locationManager(_ m: CLLocationManager, didUpdateLocations locs: [CLLocation]) {
         guard let l = locs.last else { return }
         Task { @MainActor in self.coord = l.coordinate }
     }
+    func locationManager(_ m: CLLocationManager, didUpdateHeading h: CLHeading) {
+        guard h.headingAccuracy >= 0 else { return }   // negative = invalid
+        let deg = h.trueHeading >= 0 ? h.trueHeading : h.magneticHeading
+        Task { @MainActor in self.heading = deg }
+    }
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         switch m.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways: m.startUpdatingLocation()
+        case .authorizedWhenInUse, .authorizedAlways:
+            m.startUpdatingLocation()
+            if CLLocationManager.headingAvailable() { m.startUpdatingHeading() }
         case .denied, .restricted: Task { @MainActor in self.denied = true }
         default: break
         }
@@ -294,11 +310,16 @@ private struct QuestMapTab: View {
     @State private var routeMetersLeft: Int?
     @State private var offRouteTicks = 0
     @State private var rerouting = false
+    /// Final-approach aids: metal-detector haptics + warmer/colder read.
+    @StateObject private var pinger = QuestHapticPinger()
+    @State private var lastApproachDist: Int?
+    @State private var warmer: Bool?
 
     struct QuestNavStep: Equatable {
         let text: String
         let endLat: Double
         let endLon: Double
+        var icon: String = "arrow.up"   // maneuver glyph, computed from geometry
         var end: CLLocationCoordinate2D { .init(latitude: endLat, longitude: endLon) }
     }
     /// One-shot guards + the found-report celebration/chat flow.
@@ -310,6 +331,64 @@ private struct QuestMapTab: View {
 
     private var sortedNearby: [GameAPI.Creature] {
         vm.creatures.sorted { ($0.distanceM ?? .max) < ($1.distanceM ?? .max) }
+    }
+
+    // MARK: Navigator (beacon / radar) helpers
+
+    /// Whoever the player is currently navigating to (creature or lost pet).
+    private var activeTarget: CLLocationCoordinate2D? { hunt?.coord ?? routeLost?.coord }
+    /// Distance at which "you're there" — a creature's real catch radius, or 80 m for a lost pet.
+    private var activeCatchRadius: Int { hunt?.catchRadiusM ?? 80 }
+    /// A stable key so we can react when navigation is cancelled/advanced.
+    private var activeTargetKey: String? {
+        if let h = hunt { return "c\(h.id)" }
+        if let p = routeLost { return "l\(p.id)" }
+        return nil
+    }
+    /// Arrow rotation: real-world bearing to the target minus the compass heading,
+    /// so it points where to actually walk (falls back to map-north without a compass).
+    private func beaconAngle(_ target: CLLocationCoordinate2D) -> Double {
+        guard let me = loc.coord else { return 0 }
+        return questBearing(from: me, to: target) - (loc.heading ?? 0)
+    }
+
+    /// Compass puck pointing at the target while it's still a walk away.
+    @ViewBuilder private var directionBeacon: some View {
+        if let target = activeTarget, let me = loc.coord, !autoCaught,
+           questDistanceM(me, target) > 140 {
+            QuestDirectionBeacon(relativeAngle: beaconAngle(target),
+                                 distanceM: questDistanceM(me, target))
+                .padding(.leading, 18).padding(.bottom, 156)
+                .transition(.scale.combined(with: .opacity))
+        }
+    }
+
+    /// Pulsing finder for the final ~140 m, where street routing can't help.
+    @ViewBuilder private var proximityRadar: some View {
+        if let target = activeTarget, let me = loc.coord, !autoCaught,
+           questDistanceM(me, target) <= 140 {
+            let d = questDistanceM(me, target)
+            QuestProximityRadar(relativeAngle: beaconAngle(target),
+                                distanceM: d,
+                                warmer: warmer,
+                                inRange: d <= activeCatchRadius)
+                .offset(y: -24)
+                .allowsHitTesting(false)
+                .transition(.scale.combined(with: .opacity))
+        }
+    }
+
+    /// Drive the warmer/colder read + haptic pinger from each location fix.
+    private func updateApproach(at me: CLLocationCoordinate2D) {
+        guard let target = activeTarget else {
+            pinger.stop(); lastApproachDist = nil; warmer = nil; return
+        }
+        let d = questDistanceM(me, target)
+        if let prev = lastApproachDist, abs(prev - d) >= 2 {
+            withAnimation(.easeInOut(duration: 0.3)) { warmer = d < prev }
+        }
+        lastApproachDist = d
+        pinger.update(distanceM: d, active: !autoCaught && d > activeCatchRadius)
     }
 
     var body: some View {
@@ -333,6 +412,9 @@ private struct QuestMapTab: View {
                 }
             }
             if !routePoints.isEmpty {
+                MapPolyline(coordinates: routePoints)
+                    .stroke(.white.opacity(0.9),
+                            style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
                 MapPolyline(coordinates: routePoints)
                     .stroke(QuestTint.violet,
                             style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
@@ -369,6 +451,9 @@ private struct QuestMapTab: View {
                 placeButton
             }
         }
+        .overlay(alignment: .bottomLeading) { directionBeacon }
+        .overlay { proximityRadar }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: activeTargetKey)
         .sheet(item: $selected) { c in
             CaptureSheet(creature: c, vm: vm, coord: loc.coord) { target in
                 selected = nil
@@ -413,14 +498,20 @@ private struct QuestMapTab: View {
         .onChange(of: loc.coord?.latitude) { _, _ in
             guard let me = loc.coord else { return }
             updateNavigation(at: me)
+            updateApproach(at: me)
             // ARRIVAL — creature: the system notices and catches automatically.
             if let target = hunt, !autoCaught,
                questDistanceM(me, target.coord) <= target.catchRadiusM {
                 autoCaught = true
+                pinger.stop()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 Task { _ = await vm.capture(target, at: me) }
             }
         }
+        .onChange(of: activeTargetKey) { _, key in
+            if key == nil { pinger.stop(); warmer = nil; lastApproachDist = nil }
+        }
+        .onDisappear { pinger.stop() }
     }
 
     /// Real walking navigation via MKDirections: asks for alternates and takes
@@ -447,6 +538,19 @@ private struct QuestMapTab: View {
                 step.polyline.getCoordinates(&end, range: NSRange(location: 0, length: step.polyline.pointCount))
                 return QuestNavStep(text: step.instructions,
                                     endLat: end.last!.latitude, endLon: end.last!.longitude)
+            }
+            // Maneuver glyphs from geometry: the turn made at each step's end is
+            // the bearing change from the segment leading in vs the one leading
+            // out. Last step = arrival. Language-independent (no text parsing).
+            let pts = [me] + navSteps.map(\.end)
+            for i in navSteps.indices {
+                if i >= navSteps.count - 1 {
+                    navSteps[i].icon = "mappin.and.ellipse"
+                } else {
+                    let incoming = questBearing(from: pts[i], to: pts[i + 1])
+                    let outgoing = questBearing(from: pts[i + 1], to: pts[i + 2])
+                    navSteps[i].icon = questManeuverIcon(turn: outgoing - incoming)
+                }
             }
         } else {
             routePoints = [me, dest]
@@ -494,29 +598,16 @@ private struct QuestMapTab: View {
         }
     }
 
-    /// "Через 120 м — поверните налево · осталось 550 м" — the nav strip shown
-    /// inside both route HUDs while steps remain.
+    /// Turn-by-turn banner shown inside both route HUDs while steps remain:
+    /// maneuver glyph, distance to the turn, the instruction, remaining + ETA.
     @ViewBuilder private var navRow: some View {
         if let me = loc.coord, let step = navSteps.first {
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
-                    .font(.subheadline).foregroundStyle(QuestTint.violet)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(step.text).font(.caption.weight(.semibold)).lineLimit(2)
-                    HStack(spacing: 6) {
-                        Text(t("quest.navIn", "через") + " " + questDistanceText(questDistanceM(me, step.end)))
-                        if let left = routeMetersLeft {
-                            Text("· " + t("quest.navLeft", "осталось") + " " + questDistanceText(left)
-                                 + " · ~\(max(1, left / 75)) " + t("quest.navMin", "мин"))
-                        }
-                    }
-                    .font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if rerouting { ProgressView().controlSize(.small) }
-            }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(QuestTint.violet.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            QuestManeuverBanner(
+                icon: step.icon,
+                distanceToTurnM: questDistanceM(me, step.end),
+                instruction: step.text,
+                remainingM: routeMetersLeft,
+                rerouting: rerouting)
         }
     }
 
