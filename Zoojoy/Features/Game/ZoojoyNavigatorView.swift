@@ -36,7 +36,7 @@ struct ZoojoyNavigatorView: View {
         }
     }
 
-    @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var routeVersion = 0
     @State private var routePoints: [CLLocationCoordinate2D] = []
     @State private var steps: [Step] = []
     @State private var remainingM: Int?
@@ -45,7 +45,6 @@ struct ZoojoyNavigatorView: View {
     @State private var following = true
     @State private var showSteps = false
     @State private var busy = false
-    @State private var arrivedFlash = false
 
     @StateObject private var pinger = QuestHapticPinger()
     @State private var lastDist: Int?
@@ -81,7 +80,6 @@ struct ZoojoyNavigatorView: View {
         }
         .task { await buildRoute() }
         .onChange(of: loc.coord?.latitude) { _, _ in onFix() }
-        .onChange(of: loc.heading) { _, _ in refollow() }
         .onDisappear { pinger.stop() }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: closeApproach)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: inRange)
@@ -91,37 +89,22 @@ struct ZoojoyNavigatorView: View {
     // MARK: Map
 
     private var mapLayer: some View {
-        Map(position: $camera) {
-            UserAnnotation()
-            if !routePoints.isEmpty {
-                MapPolyline(coordinates: routePoints)
-                    .stroke(.white.opacity(0.95), style: StrokeStyle(lineWidth: 11, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: routePoints)
-                    .stroke(LinearGradient(colors: [target.tint, QuestTint.violet],
-                                           startPoint: .top, endPoint: .bottom),
-                            style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
-            }
-            Annotation("", coordinate: target.coord) { destinationMarker }
+        ZStack(alignment: .bottomLeading) {
+            ZoojoyMapView(user: loc.coord,
+                          heading: loc.heading ?? 0,
+                          route: routePoints,
+                          routeVersion: routeVersion,
+                          destination: target.coord,
+                          destinationTint: target.tint,
+                          following: following,
+                          onUserPan: { if following { following = false } })
+            Text("© OpenStreetMap  © CARTO")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.leading, 10).padding(.bottom, 96)
         }
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: false))
-        .tint(target.tint)
-    }
-
-    private var destinationMarker: some View {
-        ZStack {
-            Circle().fill(target.tint.opacity(0.25)).frame(width: 60, height: 60)
-                .scaleEffect(arrivedFlash ? 1.3 : 1).opacity(arrivedFlash ? 0 : 1)
-            Circle().fill(target.tint).frame(width: 40, height: 40)
-                .overlay(Circle().stroke(.white, lineWidth: 3))
-                .shadow(color: .black.opacity(0.3), radius: 5, y: 2)
-            if let u = target.photoUrl, let url = URL(string: u) {
-                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
-                    .frame(width: 34, height: 34).clipShape(Circle())
-            } else {
-                Image(systemName: "pawprint.fill").font(.subheadline.bold()).foregroundStyle(.white)
-            }
-        }
-        .onAppear { withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { arrivedFlash = true } }
     }
 
     // MARK: Maneuver header (top)
@@ -208,7 +191,7 @@ struct ZoojoyNavigatorView: View {
         VStack {
             HStack {
                 Spacer()
-                Button { following.toggle(); following ? refollow() : fitOverview() } label: {
+                Button { following.toggle() } label: {
                     Image(systemName: following ? "location.north.line.fill" : "map.fill")
                         .font(.title3.bold()).foregroundStyle(following ? QuestTint.violet : .primary)
                         .frame(width: 46, height: 46).background(.ultraThinMaterial, in: Circle())
@@ -289,55 +272,28 @@ struct ZoojoyNavigatorView: View {
 
     private func buildRoute() async {
         guard let me = loc.coord else { return }
-        let req = MKDirections.Request()
-        req.source = MKMapItem(placemark: MKPlacemark(coordinate: me))
-        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: target.coord))
-        req.transportType = .walking
-        req.requestsAlternateRoutes = true
-        let routes = (try? await MKDirections(request: req).calculate().routes) ?? []
-        if let route = routes.min(by: { $0.expectedTravelTime < $1.expectedTravelTime }) {
-            let poly = route.polyline
-            var coords = [CLLocationCoordinate2D](repeating: .init(), count: poly.pointCount)
-            poly.getCoordinates(&coords, range: NSRange(location: 0, length: poly.pointCount))
-            routePoints = coords
-            remainingM = Int(route.distance)
-            var built: [Step] = route.steps.compactMap { s in
-                guard !s.instructions.isEmpty, s.polyline.pointCount > 0 else { return nil }
-                var end = [CLLocationCoordinate2D](repeating: .init(), count: s.polyline.pointCount)
-                s.polyline.getCoordinates(&end, range: NSRange(location: 0, length: s.polyline.pointCount))
-                return Step(text: s.instructions, end: end.last!, icon: "arrow.up")
-            }
-            let pts = [me] + built.map(\.end)
-            for i in built.indices {
-                if i >= built.count - 1 { built[i].icon = "mappin.and.ellipse" }
-                else {
-                    let incoming = questBearing(from: pts[i], to: pts[i + 1])
-                    let outgoing = questBearing(from: pts[i + 1], to: pts[i + 2])
-                    built[i].icon = questManeuverIcon(turn: outgoing - incoming)
-                }
-            }
-            steps = built
+        if let r = await OSMRouter.walk(from: me, to: target.coord), r.coords.count > 1 {
+            routePoints = r.coords
+            remainingM = r.distanceM
+            steps = r.steps.map { Step(text: $0.text, end: $0.end, icon: $0.icon) }
         } else {
+            // OSM router unreachable → straight line so the beacon still guides.
             routePoints = [me, target.coord]
             remainingM = questDistanceM(me, target.coord)
             steps = []
         }
+        routeVersion += 1
         offRouteTicks = 0
         following = true
-        refollow()
     }
 
     private func onFix() {
         guard let me = loc.coord else { return }
         remainingM = questDistanceM(me, target.coord)
         while let s = steps.first, questDistanceM(me, s.end) < 15 { steps.removeFirst() }
-        // trim walked path + reroute when far off it
+        // off-route → reroute (the custom map follows via the props, no camera math here)
         if routePoints.count > 1 {
-            var nearest = Int.max, idx = 0
-            for (i, p) in routePoints.enumerated() {
-                let d = questDistanceM(me, p); if d < nearest { nearest = d; idx = i }
-            }
-            if idx > 0, nearest < 35 { routePoints.removeFirst(idx) }
+            let nearest = routePoints.map { questDistanceM(me, $0) }.min() ?? 0
             if nearest > 45 {
                 offRouteTicks += 1
                 if offRouteTicks >= 2, !rerouting {
@@ -353,26 +309,6 @@ struct ZoojoyNavigatorView: View {
         }
         lastDist = d
         pinger.update(distanceM: d, active: !inRange)
-        refollow()
-    }
-
-    private func refollow() {
-        guard following, let me = loc.coord else { return }
-        withAnimation(.easeInOut(duration: 0.35)) {
-            camera = .camera(MapCamera(centerCoordinate: me,
-                                       distance: 240, heading: loc.heading ?? 0, pitch: 58))
-        }
-    }
-
-    private func fitOverview() {
-        let pts = routePoints.isEmpty ? [loc.coord, target.coord].compactMap { $0 } : routePoints
-        guard !pts.isEmpty else { return }
-        let lats = pts.map(\.latitude), lons = pts.map(\.longitude)
-        let center = CLLocationCoordinate2D(latitude: (lats.min()! + lats.max()!) / 2,
-                                            longitude: (lons.min()! + lons.max()!) / 2)
-        let span = MKCoordinateSpan(latitudeDelta: max(0.004, (lats.max()! - lats.min()!) * 1.5),
-                                    longitudeDelta: max(0.004, (lons.max()! - lons.min()!) * 1.5))
-        withAnimation(.easeInOut(duration: 0.5)) { camera = .region(.init(center: center, span: span)) }
     }
 
     private func end() { pinger.stop(); dismiss() }
