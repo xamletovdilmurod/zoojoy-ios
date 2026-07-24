@@ -291,7 +291,8 @@ struct ZooQuestView: View {
 private struct QuestMapTab: View {
     @ObservedObject var vm: ZooQuestVM
     @ObservedObject var loc: GameLocation
-    @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var focusReq: QuestFocus?
+    @State private var focusToken = 0
     @State private var selected: GameAPI.Creature?
     @State private var showPlace = false
     @State private var showFinds = false
@@ -339,6 +340,11 @@ private struct QuestMapTab: View {
 
     /// Whoever the player is currently navigating to (creature or lost pet).
     private var activeTarget: CLLocationCoordinate2D? { hunt?.coord ?? routeLost?.coord }
+    /// Dashed line hint on the browse map from the player to the active hunt.
+    private var huntLineCoords: [CLLocationCoordinate2D] {
+        if let h = hunt, let me = loc.coord { return [me, h.coord] }
+        return []
+    }
     /// Distance at which "you're there" — a creature's real catch radius, or 80 m for a lost pet.
     private var activeCatchRadius: Int { hunt?.catchRadiusM ?? 80 }
     /// A stable key so we can react when navigation is cancelled/advanced.
@@ -426,46 +432,24 @@ private struct QuestMapTab: View {
     }
 
     var body: some View {
-        Map(position: $camera) {
-            UserAnnotation()
-            ForEach(vm.creatures) { c in
-                // Catch-radius ring so players see exactly how close they must get.
-                MapCircle(center: c.coord, radius: CLLocationDistance(c.catchRadiusM))
-                    .foregroundStyle(QuestTint.rarity(c.rarity).opacity(0.10))
-                    .stroke(QuestTint.rarity(c.rarity).opacity(0.35), lineWidth: 1)
-                Annotation(c.title, coordinate: c.coord) { CreaturePin(creature: c) { focus(c) } }
-            }
-            ForEach(vm.lostPets) { p in
-                if let coord = p.coord {
-                    Annotation("", coordinate: coord) { LostPetPin(pet: p) { selectedLost = p } }
-                }
-            }
-            if let f = focusedFind {
-                Annotation("", coordinate: .init(latitude: f.lat, longitude: f.lon)) {
-                    FoundSpotMarker(find: f) { focusedFind = nil }
-                }
-            }
-            if !routePoints.isEmpty {
-                MapPolyline(coordinates: routePoints)
-                    .stroke(.white.opacity(0.9),
-                            style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: routePoints)
-                    .stroke(QuestTint.violet,
-                            style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                ForEach(Array(navSteps.enumerated()), id: \.offset) { _, step in
-                    Annotation("", coordinate: step.end) {
-                        Circle().fill(.white)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(QuestTint.violet, lineWidth: 2.5))
-                    }
-                }
-            } else if let target = hunt, let me = loc.coord {
-                MapPolyline(coordinates: [me, target.coord])
-                    .stroke(QuestTint.violet.opacity(0.75),
-                            style: StrokeStyle(lineWidth: 3, dash: [7, 6]))
-            }
+        ZoojoyBrowseMapView(
+            creatures: vm.creatures,
+            lostPets: vm.lostPets,
+            focusedFind: focusedFind,
+            user: loc.coord,
+            huntLine: huntLineCoords,
+            focus: focusReq,
+            focusToken: focusToken,
+            onSelectCreature: { focus($0) },
+            onSelectLost: { selectedLost = $0 },
+            onSelectFind: { _ in focusedFind = nil })
+        .overlay(alignment: .bottomTrailing) {
+            Text("© OpenStreetMap  © CARTO")
+                .font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.trailing, 8).padding(.bottom, 80)
         }
-        .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
                 FindsTicker(finds: vm.finds) { jump(to: $0) }
@@ -595,11 +579,6 @@ private struct QuestMapTab: View {
             navSteps = []
         }
         offRouteTicks = 0
-        // Yandex/Google-style follow: heading-up camera that rotates with the
-        // walker; MapKit keeps tracking until the user pans away.
-        withAnimation(.easeInOut(duration: 0.6)) {
-            camera = .userLocation(followsHeading: true, fallback: .automatic)
-        }
     }
 
     /// Live navigation upkeep on every location fix: trim the walked part of
@@ -650,13 +629,10 @@ private struct QuestMapTab: View {
 
     private var recenterButton: some View {
         Button {
-            followMe = true
-            withAnimation(.easeInOut(duration: 0.4)) {
-                camera = .userLocation(followsHeading: true, fallback: .automatic)
-            }
+            focusReq = .me; focusToken += 1
         } label: {
             Image(systemName: "location.fill").font(.title3.bold())
-                .foregroundStyle(followMe ? QuestTint.violet : Color.secondary)
+                .foregroundStyle(QuestTint.violet)
                 .frame(width: 48, height: 48).background(.regularMaterial, in: Circle())
                 .overlay(Circle().stroke(.white.opacity(0.15)))
                 .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
@@ -815,27 +791,18 @@ private struct QuestMapTab: View {
     }
 
     private func focusCamera(_ coord: CLLocationCoordinate2D) {
-        withAnimation(.easeInOut(duration: 0.6)) {
-            camera = .region(MKCoordinateRegion(center: coord,
-                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)))
-        }
+        focusReq = .at(coord); focusToken += 1
     }
 
     private func focus(_ c: GameAPI.Creature) {
-        withAnimation(.easeInOut) {
-            camera = .region(MKCoordinateRegion(center: c.coord,
-                span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)))
-        }
+        focusReq = .at(c.coord); focusToken += 1
         selected = c
     }
 
     /// Fly to the exact spot a find happened and highlight it.
     private func jump(to f: GameAPI.Find) {
         focusedFind = f
-        withAnimation(.easeInOut(duration: 0.6)) {
-            camera = .region(MKCoordinateRegion(center: .init(latitude: f.lat, longitude: f.lon),
-                span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)))
-        }
+        focusReq = .at(.init(latitude: f.lat, longitude: f.lon)); focusToken += 1
     }
 
     private var placeButton: some View {
@@ -933,7 +900,7 @@ private struct FindsTicker: View {
 
 /// Marker dropped at the exact spot a find happened — pulsing halo + the
 /// hunter's name, so "где нашли" is unmistakable. Tap to dismiss.
-private struct FoundSpotMarker: View {
+struct FoundSpotMarker: View {
     let find: GameAPI.Find
     let onDismiss: () -> Void
     @State private var pulse = false
@@ -965,7 +932,7 @@ private struct FoundSpotMarker: View {
 
 /// Alert-style pin at the spot a REAL pet was last seen — red pulsing ring,
 /// the pet's photo and a «ПРОПАЛ» ribbon. Finding these actually helps someone.
-private struct LostPetPin: View {
+struct LostPetPin: View {
     let pet: GameAPI.LostPet
     let tap: () -> Void
     @State private var pulse = false
@@ -1189,7 +1156,7 @@ private struct FindsSheet: View {
     }
 }
 
-private struct CreaturePin: View {
+struct CreaturePin: View {
     let creature: GameAPI.Creature
     let tap: () -> Void
     @State private var bob = false

@@ -21,10 +21,25 @@ enum OSMRouter {
     }
     struct NavLeg { let text: String; let icon: String; let end: CLLocationCoordinate2D }
 
-    /// Walking route over OSM roads. Public FOSSGIS Valhalla (no key); returns
-    /// nil on any failure so the caller can fall back to a straight line.
+    /// Route hosts, tried in order: our self-hosted Valhalla on prod first,
+    /// then the public FOSSGIS server as a fallback. Caller falls back to a
+    /// straight line if both fail.
+    private static let hosts = [
+        "https://upload.zoojoy.uz/osm/route",
+        "https://valhalla1.openstreetmap.de/route",
+    ]
+
+    /// Walking route over OSM roads (Valhalla pedestrian). Tries each host in
+    /// turn; returns nil only if every host fails.
     static func walk(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) async -> Route? {
-        guard let url = URL(string: "https://valhalla1.openstreetmap.de/route") else { return nil }
+        for host in hosts {
+            if let r = await request(host, from: from, to: to) { return r }
+        }
+        return nil
+    }
+
+    private static func request(_ host: String, from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) async -> Route? {
+        guard let url = URL(string: host) else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
