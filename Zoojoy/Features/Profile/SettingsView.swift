@@ -87,6 +87,7 @@ struct SettingsView: View {
             dmSection
             zoyaSection
             logoutSection
+            creditsSection
         }
         .navigationTitle(t("profile.settings", "Настройки"))
         .navigationBarTitleDisplayMode(.inline)
@@ -278,6 +279,20 @@ struct SettingsView: View {
             Button(role: .destructive) { confirmClearZoya = true } label: {
                 Label(t("settings.zoya.clear", "Очистить историю с Zoya"), systemImage: "trash")
             }
+        }
+    }
+
+    /// Attribution required by our Telegram licence — some chat interactions
+    /// (composer, voice / round-video recording, media picker) are modeled on
+    /// Telegram's UX.
+    private var creditsSection: some View {
+        Section {
+            Text(t("settings.about.credits",
+                   "Некоторые функции чата вдохновлены Telegram."))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } header: {
+            Text(t("settings.about.section", "О приложении"))
         }
     }
 
