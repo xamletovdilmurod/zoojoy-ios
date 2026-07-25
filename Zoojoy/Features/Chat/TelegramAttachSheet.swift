@@ -24,6 +24,15 @@ struct TelegramAttachSheet: View {
     /// Optional caption typed once items are selected (rides the album).
     @State private var caption: String = ""
 
+    // ── Telegram-style hold-and-drag multi-select ──────────────────────
+    // Visible cell frames (assetID → frame in the "grid" space) so a pan can
+    // hit-test which photo is under the finger. A HORIZONTAL sweep selects;
+    // a vertical drag scrolls (mirrors TGMediaPickerSelectionGestureRecognizer).
+    @State private var cellFrames: [String: CGRect] = [:]
+    @State private var dragActive = false        // a horizontal select-sweep is in progress
+    @State private var dragFailed = false        // this drag was a vertical scroll — ignore
+    @State private var dragSelecting = true      // sweep sets cells to selected (true) or cleared
+
     private let gap: CGFloat = 2
     private let columns = 3
 
@@ -156,8 +165,55 @@ struct TelegramAttachSheet: View {
                             side: side,
                             onTap: { toggle(asset) }
                         )
+                        .background(GeometryReader { p in
+                            Color.clear.preference(key: CellFramesKey.self,
+                                                   value: [asset.localIdentifier: p.frame(in: .named("grid"))])
+                        })
                     }
                 }
+                .simultaneousGesture(selectionDrag)
+            }
+            .coordinateSpace(name: "grid")
+            .onPreferenceChange(CellFramesKey.self) { cellFrames = $0 }
+        }
+    }
+
+    /// Telegram hold-and-drag: a HORIZONTAL sweep across cells selects (or
+    /// clears) each photo it passes over; a vertical drag is left to the scroll
+    /// view. The first cell's state decides whether the sweep adds or removes.
+    private var selectionDrag: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("grid"))
+            .onChanged { v in
+                if dragFailed { return }
+                if !dragActive {
+                    let dx = abs(v.translation.width), dy = abs(v.translation.height)
+                    if dy > dx { dragFailed = true; return }        // vertical → scroll, not select
+                    guard dx >= 8 else { return }
+                    let startID = assetID(at: v.startLocation)
+                    dragSelecting = startID.map { !selectedIDs.contains($0) } ?? true
+                    dragActive = true
+                    if let s = startID { dragSet(s, selecting: dragSelecting) }
+                }
+                if let id = assetID(at: v.location) { dragSet(id, selecting: dragSelecting) }
+            }
+            .onEnded { _ in dragActive = false; dragFailed = false }
+    }
+
+    /// The photo whose (grid-space) frame contains a point, if any.
+    private func assetID(at point: CGPoint) -> String? {
+        cellFrames.first { $0.value.contains(point) }?.key
+    }
+
+    /// Force a photo to the sweep's target state (respecting the 10-item cap).
+    private func dragSet(_ id: String, selecting: Bool) {
+        let isSel = selectedIDs.contains(id)
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            if selecting, !isSel, selectedIDs.count < 10 {
+                selectedIDs.append(id)
+                UISelectionFeedbackGenerator().selectionChanged()
+            } else if !selecting, isSel {
+                selectedIDs.removeAll { $0 == id }
+                UISelectionFeedbackGenerator().selectionChanged()
             }
         }
     }
@@ -283,6 +339,15 @@ struct TelegramAttachSheet: View {
 }
 
 // MARK: - Gallery cell
+
+/// Visible cell frames (assetID → frame in the grid coordinate space), so the
+/// select-sweep pan can find which photo is under the finger.
+private struct CellFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
 
 /// One photo/video thumbnail with a Telegram selection bubble (an empty
 /// white-ringed circle, or a filled blue circle carrying the 1-based pick

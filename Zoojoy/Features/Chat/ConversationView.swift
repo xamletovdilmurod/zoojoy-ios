@@ -80,6 +80,8 @@ struct ConversationView: View {
     @State private var scrollViewportHeight: CGFloat = 0
     /// Tapped album cell → full-screen image viewer.
     @State private var albumLightbox: ImageViewerItem?
+    /// Tapped photo → conversation-wide swipeable gallery (all chat photos).
+    @State private var galleryItem: ImageGalleryItem?
     /// Tapped album cell that is a VIDEO → full-screen player.
     @State private var albumVideo: AlbumVideoItem?
 
@@ -277,6 +279,7 @@ struct ConversationView: View {
             }
         }
         .imageViewer(item: $albumLightbox)
+        .imageGallery(item: $galleryItem)
         .fullScreenCover(item: $albumVideo) { item in
             AlbumVideoPlayer(remoteURL: item.remote, localURL: item.local) { albumVideo = nil }
                 .presentationBackground(.black)
@@ -733,13 +736,31 @@ struct ConversationView: View {
             isPinned: model.isMessagePinned(msg),
             onTogglePin: { model.isMessagePinned(msg) ? model.unpin(msg) : model.pin(msg) },
             onStopLive: model.liveLocationMessageId == msg.id ? { model.stopLiveLocation() } : nil,
-            canForward: !model.forwardingDisabled
+            canForward: !model.forwardingDisabled,
+            onOpenImage: { openPhoto($0) }
         )
         .background {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color.pink.opacity(highlighted ? 0.16 : 0))
                 .padding(.horizontal, -6)
                 .animation(.easeInOut(duration: 0.3), value: highlighted)
+        }
+    }
+
+    /// Open a swipeable gallery of EVERY photo in the chat, starting at the
+    /// tapped one — Telegram-style "swipe to the next photo". Videos are left to
+    /// their own player; a photo not in the list falls back to the single viewer.
+    private func openPhoto(_ tapped: Message) {
+        let photos = model.messages.filter { $0.kind == .image }
+        let items = photos.map {
+            ImageViewerItem(url: $0.displayImageURL, local: $0.localMediaURL,
+                            caption: $0.text.isEmpty ? nil : $0.text)
+        }
+        if let idx = photos.firstIndex(where: { $0.stableKey == tapped.stableKey }) {
+            galleryItem = ImageGalleryItem(items: items, index: idx)
+        } else {
+            albumLightbox = ImageViewerItem(url: tapped.displayImageURL, local: tapped.localMediaURL,
+                                            caption: tapped.text.isEmpty ? nil : tapped.text)
         }
     }
 
@@ -787,15 +808,13 @@ struct ConversationView: View {
             if mine { Spacer(minLength: 40) }
             AlbumBubble(messages: group, mine: mine) { idx in
                 let m = group[idx]
-                let caption = group.compactMap { $0.text.isEmpty ? nil : $0.text }.first
                 if m.kind == .video {
                     // Play the video member (download-then-play handles both an
                     // own optimistic local file and a received remote clip).
                     albumVideo = AlbumVideoItem(remote: m.attachmentURL, local: m.localMediaURL)
-                } else if let url = m.displayImageURL {
-                    albumLightbox = ImageViewerItem(url: url, caption: caption)
-                } else if let local = m.localMediaURL {
-                    albumLightbox = ImageViewerItem(url: nil, local: local, caption: caption)
+                } else {
+                    // Swipe through all chat photos, starting at this album cell.
+                    openPhoto(m)
                 }
             }
             if !mine { Spacer(minLength: 40) }

@@ -32,6 +32,10 @@ struct MessageBubble: View {
     /// False when the chat has "restrict saving" on — hides the Forward
     /// action (the server also refuses, this just matches the UI).
     var canForward: Bool = true
+    /// When set, tapping a photo opens the conversation-wide swipeable gallery
+    /// (starting at this message) instead of this bubble's single viewer — so
+    /// you can swipe between all the photos in the chat.
+    var onOpenImage: ((Message) -> Void)? = nil
 
     @State private var browser = InAppBrowser()
     @State private var imageItem: ImageViewerItem?
@@ -303,9 +307,13 @@ struct MessageBubble: View {
                           uploadProgress: message.uploadProgress ?? 0,
                           bytes: message.attachmentSize,
                           width: 240, height: imageHeight) {
-            imageItem = ImageViewerItem(url: message.displayImageURL,
-                                        local: message.localMediaURL,
-                                        caption: message.text.isEmpty ? nil : message.text)
+            if let onOpenImage {
+                onOpenImage(message)
+            } else {
+                imageItem = ImageViewerItem(url: message.displayImageURL,
+                                            local: message.localMediaURL,
+                                            caption: message.text.isEmpty ? nil : message.text)
+            }
         }
     }
 
