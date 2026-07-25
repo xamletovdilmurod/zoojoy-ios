@@ -382,20 +382,34 @@ struct ChatComposer: View {
         .animation(.linear(duration: 0.05), value: voice.meterLevels)
     }
 
-    /// Floating lock chip above the mic while a hold is in progress —
-    /// slide the finger up onto it to lock hands-free recording.
+    /// Telegram-style slide-up lock: a 40×60 vertical pill floating above the
+    /// mic. The padlock closes and the chip lifts toward the finger as it slides
+    /// up, snapping to locked hands-free at the threshold (mirrors Telegram's
+    /// `LockView`).
     private var lockedHint: some View {
-        VStack {
-            Image(systemName: "lock.fill")
-                .font(.caption)
-                .foregroundStyle(.white)
-                .padding(8)
-                .background(Color.pink, in: Circle())
-                .padding(.trailing, 16)
-                .padding(.bottom, 70)
+        // 0 → 1 as the finger rises from rest to the lock threshold.
+        let progress = min(1, max(0, dragOffset.height / lockThreshold))
+        return VStack(spacing: 5) {
+            Image(systemName: progress > 0.85 ? "lock.fill" : "lock.open.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.pink)
+                .contentTransition(.symbolEffect(.replace))
+            Image(systemName: "chevron.up")
+                .font(.system(size: 10, weight: .heavy))
+                .foregroundStyle(.secondary)
+                .opacity(1 - progress)
+                .offset(y: -progress * 3)
         }
+        .frame(width: 40, height: 60)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.15), lineWidth: 1))
+        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        .scaleEffect(1 + progress * 0.06)
+        .offset(y: -progress * 8)
+        .padding(.trailing, 10)
+        .padding(.bottom, 66)
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .transition(.scale.combined(with: .opacity))
+        .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
     // MARK: - Recording control
