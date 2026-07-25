@@ -317,58 +317,89 @@ struct ChatComposer: View {
     // MARK: - Recording tray (in place of the input row)
 
     private var recordingTray: some View {
-        HStack(spacing: 12) {
-            if !locked {
-                Button { cancelRecording() } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.red)
-                }
-                .transition(.opacity)
-            }
-
-            Circle()
-                .fill(Color(red: 0.953, green: 0.239, blue: 0.169))   // Telegram rec red #F33D2B
-                .frame(width: 9, height: 9)
-                .opacity(holdActive || locked ? 1 : 0.3)
-                .modifier(BlinkModifier())
-
-            Text(VoiceMessageView.fmt(voice.elapsed))
-                .font(.subheadline.monospacedDigit().weight(.semibold))
-                .foregroundStyle(.primary)
-
-            liveWaveform
-
-            Spacer(minLength: 0)
-
+        HStack(spacing: 10) {
             if locked {
-                Text(t("composer.locked", "Зафиксировано"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Button { finishRecording(send: true) } label: {
-                    ZStack {
-                        Circle().fill(Color.pink).frame(width: 40, height: 40)
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.white)
-                            .offset(x: -1)
-                    }
+                // Locked hands-free: trash · dot+timer · waveform · send.
+                Button { cancelRecording() } label: {
+                    Image(systemName: "trash").font(.system(size: 18)).foregroundStyle(.red)
                 }
                 .buttonStyle(.plain)
+                recDot
+                timerLabel
+                liveWaveform
+                Spacer(minLength: 0)
+                Text(t("composer.locked", "Зафиксировано"))
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                lockedSendButton
             } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left")
-                        .font(.caption.weight(.bold))
-                    Text(aboutToCancel ? t("composer.releaseToCancel", "Отпустите для отмены") : t("composer.slideToCancel", "Влево — отмена"))
-                        .font(.caption2.weight(.medium))
-                }
-                .foregroundStyle(aboutToCancel ? .red : .secondary)
-                .offset(x: max(dragOffset.width / 3, -40))
+                // Held (Telegram layout): dot+timer left, slide-to-cancel
+                // centre, and the mic stays at the right with a live mic-level
+                // ripple pulsing behind it.
+                recDot
+                timerLabel
+                Spacer(minLength: 0)
+                slideToCancelRow
+                Spacer(minLength: 0)
+                micRipple
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+
+    private var recDot: some View {
+        Circle()
+            .fill(Color(red: 0.953, green: 0.239, blue: 0.169))   // Telegram rec red #F33D2B
+            .frame(width: 9, height: 9)
+            .opacity(holdActive || locked ? 1 : 0.3)
+            .modifier(BlinkModifier())
+    }
+
+    private var timerLabel: some View {
+        Text(VoiceMessageView.fmt(voice.elapsed))
+            .font(.subheadline.monospacedDigit().weight(.semibold))
+            .foregroundStyle(.primary)
+    }
+
+    /// "‹ slide to cancel" that translates left with the finger and flips red
+    /// when past the cancel threshold (Telegram's slideToCancel label).
+    private var slideToCancelRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.left").font(.caption.weight(.bold))
+            Text(aboutToCancel ? t("composer.releaseToCancel", "Отпустите для отмены")
+                               : t("composer.slideToCancel", "Влево — отмена"))
+                .font(.caption2.weight(.medium))
+        }
+        .foregroundStyle(aboutToCancel ? .red : .secondary)
+        .offset(x: max(dragOffset.width / 2, -70))
+        .opacity(aboutToCancel ? 1 : max(0.3, 1 + dragOffset.width / 120))
+    }
+
+    /// The mic held at the right during recording, with a soft circle that
+    /// expands with the live mic level (Telegram's 220pt micDecoration, scaled).
+    private var micRipple: some View {
+        let level = voice.meterLevels.last ?? 0
+        return ZStack {
+            Circle().fill(Color.pink.opacity(0.16))
+                .frame(width: 46 + level * 120, height: 46 + level * 120)
+            Image(systemName: "mic.fill").font(.system(size: 22)).foregroundStyle(.pink)
+        }
+        .frame(width: 48, height: 48)
+        .animation(.easeOut(duration: 0.12), value: level)
+    }
+
+    private var lockedSendButton: some View {
+        Button { finishRecording(send: true) } label: {
+            ZStack {
+                Circle().fill(Color.pink).frame(width: 40, height: 40)
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.white)
+                    .offset(x: -1)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     /// Live mic-level bars driven by `VoiceRecorder.meterLevels` so the
