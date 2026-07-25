@@ -33,7 +33,7 @@ struct TelegramAttachSheet: View {
     @State private var dragFailed = false        // this drag was a vertical scroll — ignore
     @State private var dragSelecting = true      // sweep sets cells to selected (true) or cleared
 
-    private let gap: CGFloat = 2
+    private let gap: CGFloat = 1   // Telegram uses 1pt gutters between grid cells
     private let columns = 3
 
     // The non-gallery shortcuts shown in the bottom row (gallery itself is the
@@ -390,21 +390,23 @@ private struct GalleryCell: View {
     }
 
     private var selectionBubble: some View {
+        // Telegram media-picker badge: 27pt circle, white ring + soft shadow,
+        // accent #0088FF fill with the numbered pick order (SF Rounded), empty
+        // (ring only) when unselected. Inset 3pt from the top-right.
         ZStack {
             if selected {
-                Circle().fill(Color(red: 0.04, green: 0.52, blue: 1.0))
+                Circle().fill(Color(red: 0.0, green: 0.533, blue: 1.0))
+                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
                 Text("\(order ?? 0)")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: (order ?? 0) < 10 ? 16 : 14, weight: .medium, design: .rounded))
                     .foregroundStyle(.white)
             } else {
-                Circle()
-                    .strokeBorder(Color.white, lineWidth: 1.6)
-                    .background(Circle().fill(Color.black.opacity(0.18)))
+                Circle().stroke(.white, lineWidth: 1.5)
             }
         }
-        .frame(width: 24, height: 24)
-        .shadow(color: .black.opacity(0.25), radius: 2)
-        .padding(6)
+        .frame(width: 27, height: 27)
+        .shadow(color: .black.opacity(0.22), radius: 2.5)
+        .padding(3)
     }
 
     @ViewBuilder

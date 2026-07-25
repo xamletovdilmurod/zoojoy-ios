@@ -215,9 +215,11 @@ struct ChatComposer: View {
             } label: {
                 ZStack {
                     Circle().fill(Color.pink).frame(width: 48, height: 48)
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 19, weight: .bold))
+                    // Telegram ships a paper-plane (SendIcon), not an up-arrow.
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(.white)
+                        .offset(x: -1)
                 }
             }
             .buttonStyle(.plain)
@@ -326,7 +328,7 @@ struct ChatComposer: View {
             }
 
             Circle()
-                .fill(.red)
+                .fill(Color(red: 0.953, green: 0.239, blue: 0.169))   // Telegram rec red #F33D2B
                 .frame(width: 9, height: 9)
                 .opacity(holdActive || locked ? 1 : 0.3)
                 .modifier(BlinkModifier())
@@ -346,9 +348,10 @@ struct ChatComposer: View {
                 Button { finishRecording(send: true) } label: {
                     ZStack {
                         Circle().fill(Color.pink).frame(width: 40, height: 40)
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 18, weight: .bold))
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(.white)
+                            .offset(x: -1)
                     }
                 }
                 .buttonStyle(.plain)

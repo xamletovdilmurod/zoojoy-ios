@@ -1278,7 +1278,7 @@ struct CircleRecorderView: View {
         .overlay(
             Circle()
                 .trim(from: 0, to: min(1, CGFloat(recTime) / 60))
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .frame(width: circleD, height: circleD)
                 .opacity(camera.isRecording ? 1 : 0)
