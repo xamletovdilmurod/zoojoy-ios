@@ -54,7 +54,7 @@ struct TelegramAttachSheet: View {
         }
         .background(Color.zjBackground.ignoresSafeArea())
         .presentationDetents([.fraction(0.62), .large])
-        .presentationDragIndicator(.hidden)
+        .presentationDragIndicator(.visible)   // Telegram's 36×5 grab pill
         .presentationBackground(Color.zjBackground)
         .task { library.load(filter: filter) }
     }
@@ -78,17 +78,22 @@ struct TelegramAttachSheet: View {
                 onSend(chosen, cap.isEmpty ? nil : cap)
             } label: {
                 ZStack {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 20, weight: .bold))
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.white)
+                        .offset(x: -1)
                         .frame(width: 48, height: 48)
-                        .background(Color(red: 0.04, green: 0.52, blue: 1.0), in: Circle())
+                        .background(Color(red: 0.0, green: 0.533, blue: 1.0), in: Circle())   // #0088FF
+                    // Telegram count pill on the send button: accent fill, white
+                    // number, ringed in the bar background so it reads over the
+                    // same-colour circle.
                     Text("\(selectedIDs.count)")
-                        .font(.caption2.bold())
-                        .foregroundStyle(Color(red: 0.04, green: 0.52, blue: 1.0))
-                        .frame(minWidth: 19, minHeight: 19)
-                        .background(.white, in: Circle())
-                        .offset(x: 18, y: -18)
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(Color(red: 0.0, green: 0.533, blue: 1.0), in: Circle())
+                        .overlay(Circle().stroke(Color.zjBackground, lineWidth: 2))
+                        .offset(x: 18, y: -16)
                 }
             }
         }
@@ -288,16 +293,16 @@ struct TelegramAttachSheet: View {
 
     private func shortcutTile(label: String, icon: String, tint: Color, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(active ? tint : .primary)
+                    .font(.system(size: 26, weight: .regular))
+                    .foregroundStyle(active ? tint : Color(red: 0.585, green: 0.585, blue: 0.585))   // #959595
                 Text(label)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(active ? tint : .secondary)
+                    .font(.system(size: 10, weight: active ? .medium : .regular))
+                    .foregroundStyle(active ? tint : Color(red: 0.585, green: 0.585, blue: 0.585))
                     .lineLimit(1)
             }
-            .frame(width: 58)
+            .frame(width: 64)
         }
         .buttonStyle(.plain)
     }
