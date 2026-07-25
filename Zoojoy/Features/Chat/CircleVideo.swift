@@ -1412,14 +1412,25 @@ struct CircleRecorderView: View {
                 .foregroundStyle(armedCancel ? Color.red : .white.opacity(0.85))
                 .offset(x: max(dx / 2, -70))
                 Spacer()
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Color.pink.opacity(0.55 + 0.45 * lockProgress), in: Circle())
-                    .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 1))
-                    .scaleEffect(1 + 0.12 * lockProgress)
-                    .offset(y: -28 * lockProgress)
+                // Telegram slide-up lock pill: the padlock closes + the chip
+                // lifts toward the finger as it slides up (same as the composer).
+                VStack(spacing: 5) {
+                    Image(systemName: lockProgress > 0.85 ? "lock.fill" : "lock.open.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .contentTransition(.symbolEffect(.replace))
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .opacity(1 - lockProgress)
+                        .offset(y: -lockProgress * 3)
+                }
+                .frame(width: 40, height: 60)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .environment(\.colorScheme, .dark)
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.2), lineWidth: 1))
+                .scaleEffect(1 + lockProgress * 0.06)
+                .offset(y: -lockProgress * 10)
             }
             .padding(.horizontal, 32)
             .padding(.bottom, 46)
