@@ -29,7 +29,16 @@ struct ImageViewerItem: Identifiable, Equatable {
         self.caption = caption
     }
 
-    var resolved: URL? { local ?? url }
+    /// Prefer a real local file, then the on-disk chat-media cache slot (keyed
+    /// by the STABLE resource id, so it survives the signed URL rotating /
+    /// expiring), and only fall back to the network URL for a photo that was
+    /// never cached. This is why a re-entered photo opens instantly instead of
+    /// graying out behind an expired `secure-chat-media` signature.
+    var resolved: URL? {
+        if let local, local.isFileURL { return local }
+        if let url, let cached = ChatMediaCache.cached(for: url, kind: .photo) { return cached }
+        return url
+    }
 }
 
 // MARK: - Viewer

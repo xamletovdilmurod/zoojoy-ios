@@ -259,9 +259,9 @@ final class MediaDownloadModel: NSObject, ObservableObject {
         cfg.timeoutIntervalForRequest = kind == .circle ? 60 : 30
         let session = URLSession(configuration: cfg)
         self.session = session
-        let task = session.downloadTask(with: url) { [weak self] tmpURL, _, error in
+        let task = session.downloadTask(with: url) { [weak self] tmpURL, response, error in
             guard let self else { return }
-            Task { @MainActor in self.finish(tmpURL: tmpURL, error: error) }
+            Task { @MainActor in self.finish(tmpURL: tmpURL, response: response, error: error) }
         }
         // Real-time fill: observe fractionCompleted off the task.
         observation = task.progress.observe(\.fractionCompleted) { [weak self] prog, _ in
@@ -282,9 +282,14 @@ final class MediaDownloadModel: NSObject, ObservableObject {
         progress = 0
     }
 
-    private func finish(tmpURL: URL?, error: Error?) {
+    private func finish(tmpURL: URL?, response: URLResponse?, error: Error?) {
         cleanupTask()
-        guard let tmpURL, error == nil, let remote else {
+        // Reject non-2xx (e.g. a 403 on an expired signed URL): a download
+        // "succeeds" with the error page AS the body, and caching that poisons
+        // the slot with un-decodable bytes → the photo grays permanently. Drop
+        // back to .initial so the bubble stays retryable instead.
+        let httpOK = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+        guard let tmpURL, error == nil, httpOK, let remote else {
             phase = .initial
             progress = 0
             return

@@ -49,17 +49,25 @@ struct AlbumBubble: View {
 /// ready video shows the play badge.
 private struct AlbumCell: View {
     let message: Message
+
+    /// Video poster source: the optimistic local clip, else the cached copy on
+    /// disk (keyed by stable id — survives the signed URL rotating), else the
+    /// remote URL. Keeps the cell from going blank on re-enter.
+    private var videoThumbURL: URL? {
+        if let local = message.localMediaURL, local.isFileURL { return local }
+        if let a = message.attachmentURL, let cached = ChatMediaCache.cached(for: a, kind: .file) { return cached }
+        return message.attachmentURL
+    }
+
     var body: some View {
         ZStack {
             Color(.secondarySystemFill)
-            if let local = message.localMediaURL, local.isFileURL,
-               message.kind == .image, let ui = UIImage(contentsOfFile: local.path) {
-                Image(uiImage: ui).resizable().scaledToFill()
-            } else if let url = message.displayImageURL {
-                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color(.secondarySystemFill) }
-            } else if message.kind == .video, let vurl = message.localMediaURL ?? message.attachmentURL {
-                // On re-enter the local temp file is gone; fall back to the server
-                // video URL so the frame still renders instead of a blank cell.
+            if message.kind == .image {
+                // Cache-aware (stable-key) — shows the pre-cached / downloaded
+                // bytes so a re-entered album paints instead of graying behind an
+                // expired secure-chat-media signature.
+                CachedAlbumImage(message: message)
+            } else if message.kind == .video, let vurl = videoThumbURL {
                 VideoThumb(url: vurl)
             }
             switch message.sendState {
@@ -80,6 +88,29 @@ private struct AlbumCell: View {
                 }
             }
         }
+    }
+}
+
+/// Album photo cell backed by the shared chat-media cache. Resolves through
+/// `MediaDownloadModel` (stable-key disk cache → pre-cached sent bytes, or an
+/// auto-download for a received photo), so a re-entered album paints from disk
+/// instead of graying behind an expired signed URL — the same path single
+/// photos already use via `DownloadableImage`.
+private struct CachedAlbumImage: View {
+    let message: Message
+    @StateObject private var dl = MediaDownloadModel(kind: .photo, autoDownload: true)
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else { Color(.secondarySystemFill) }
+        }
+        .onAppear { dl.bind(localURL: message.localMediaURL, remoteURL: message.displayImageURL) }
+        .onChange(of: message.displayImageURL) { _, u in
+            dl.bind(localURL: message.localMediaURL, remoteURL: u)
+        }
+        .task(id: dl.localURL) { image = dl.localURL.flatMap { UIImage(contentsOfFile: $0.path) } }
     }
 }
 
