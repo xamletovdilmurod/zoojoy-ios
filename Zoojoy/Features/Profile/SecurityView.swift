@@ -160,13 +160,17 @@ struct SecurityView: View {
         Section(t("security.changePassword", "Смена пароля")) {
             SecureField(t("security.currentPassword", "Текущий пароль"), text: $model.currentPw).textContentType(.password)
             SecureField(t("security.newPassword", "Новый пароль"), text: $model.newPw).textContentType(.newPassword)
+            if !model.newPw.isEmpty {
+                PasswordRulesView(password: model.newPw)
+                    .padding(.vertical, 4)
+            }
             Button {
                 Task { await model.changePassword() }
             } label: {
                 if model.cpBusy { ProgressView().frame(maxWidth: .infinity) }
                 else { Text(t("security.updatePassword", "Обновить пароль")).frame(maxWidth: .infinity) }
             }
-            .disabled(model.cpBusy)
+            .disabled(model.cpBusy || !PasswordRules.isValid(model.newPw))
         }
     }
 

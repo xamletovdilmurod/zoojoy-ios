@@ -61,6 +61,7 @@ struct RegisterView: View {
                                 .autocorrectionDisabled()
                                 .focused($focus, equals: .password1)
                             }
+                            PasswordRulesView(password: model.password1)
                         }
                         .authAppear(appeared, index: 5)
 
@@ -95,7 +96,8 @@ struct RegisterView: View {
                     AuthPrimaryButton(
                         title: t("auth.register", "Зарегистрироваться"),
                         busy: model.busy,
-                        disabled: model.captcha == nil || !model.agreed,
+                        disabled: model.captcha == nil || !model.agreed
+                                  || !PasswordRules.isValid(model.password1),
                         action: submit
                     )
                     .authAppear(appeared, index: 9)
@@ -344,6 +346,10 @@ final class RegisterModel: ObservableObject {
             error = t("auth.fillAllFields", "Заполните все поля"); return
         }
         guard password1 == password2 else { error = t("auth.passwordsDontMatch", "Пароли не совпадают"); return }
+        guard PasswordRules.isValid(password1) else {
+            error = t("auth.passwordTooWeak", "Пароль слишком простой — выполните все условия под полем.")
+            return
+        }
         guard agreed else { error = t("auth.confirmCommunityRules", "Подтвердите согласие с правилами сообщества."); return }
 
         busy = true

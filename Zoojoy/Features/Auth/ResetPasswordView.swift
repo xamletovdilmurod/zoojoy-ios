@@ -61,6 +61,7 @@ struct ResetPasswordView: View {
                     .autocorrectionDisabled()
                     .focused($focus, equals: .password)
                 }
+                PasswordRulesView(password: password)
             }
             .padding(.bottom, 14)
 
@@ -87,7 +88,7 @@ struct ResetPasswordView: View {
                 title: t("auth.resetPassword.submit", "Сохранить пароль"),
                 icon: nil,
                 busy: busy,
-                disabled: password.count < 1 || !passwordsMatch,
+                disabled: !passwordsMatch || !PasswordRules.isValid(password),
                 action: submit
             )
             Spacer(); Spacer()
@@ -104,7 +105,7 @@ struct ResetPasswordView: View {
     }
 
     private func submit() {
-        guard passwordsMatch, !busy else { return }
+        guard passwordsMatch, PasswordRules.isValid(password), !busy else { return }
         focus = nil
         error = nil
         busy = true
