@@ -33,6 +33,7 @@
 "auth.fullName": "Полное имя",
 "auth.repeatPassword": "Повтори пароль",
 "auth.minChars": "мин. 8 символов",
+"auth.checking": "Проверяем…",
 "password.rule.length": "От 8 символов",
 "password.rule.mix": "Буква и цифра",
 "password.rule.class": "Заглавная буква или символ",

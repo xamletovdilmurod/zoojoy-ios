@@ -33,6 +33,8 @@ struct RegisterView: View {
                         }
                         .authAppear(appeared, index: 2)
 
+                        FieldVerdictRow(verdict: model.emailVerdict, checking: model.checkingEmail)
+
                         field(t("auth.username", "Имя пользователя"), icon: "at", focusedField: .username) {
                             TextField(t("auth.usernamePlaceholder", "username"), text: $model.username)
                                 .textInputAutocapitalization(.never)
@@ -40,6 +42,9 @@ struct RegisterView: View {
                                 .focused($focus, equals: .username)
                         }
                         .authAppear(appeared, index: 3)
+
+                        FieldVerdictRow(verdict: model.usernameVerdict, checking: model.checkingUsername)
+                        usernameSuggestions
 
                         field(t("auth.fullName", "Полное имя"), icon: "person", focusedField: .fullName) {
                             TextField(t("auth.fullNamePlaceholder", "Имя Фамилия"), text: $model.fullName)
@@ -97,7 +102,8 @@ struct RegisterView: View {
                         title: t("auth.register", "Зарегистрироваться"),
                         busy: model.busy,
                         disabled: model.captcha == nil || !model.agreed
-                                  || !PasswordRules.isValid(model.password1),
+                                  || !PasswordRules.isValid(model.password1)
+                                  || !model.identityIsFree,
                         action: submit
                     )
                     .authAppear(appeared, index: 9)
@@ -159,6 +165,29 @@ struct RegisterView: View {
 
     private var passwordsMatch: Bool {
         !model.password1.isEmpty && model.password1 == model.password2
+    }
+
+    @ViewBuilder
+    private var usernameSuggestions: some View {
+        if let picks = model.usernameVerdict?.suggestions, !picks.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(picks, id: \.self) { pick in
+                        Button {
+                            model.username = pick
+                            model.scheduleAvailabilityCheck(immediate: true)
+                        } label: {
+                            Text(pick)
+                                .font(.system(size: 12, weight: .bold))
+                                .padding(.horizontal, 11).padding(.vertical, 6)
+                                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1.4))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+        }
     }
 
     private var header: some View {
@@ -310,10 +339,36 @@ struct RegisterView: View {
     }
 }
 
+/// Inline "free / taken" line under the email and username fields.
+struct FieldVerdictRow: View {
+    let verdict: AuthExtraAPI.FieldVerdict?
+    let checking: Bool
+
+    var body: some View {
+        if checking || (verdict.map { $0.state != "idle" } ?? false) {
+            HStack(spacing: 6) {
+                if checking {
+                    ProgressView().controlSize(.mini)
+                    Text(t("auth.checking", "Проверяем…"))
+                        .foregroundStyle(AuthPalette.warm)
+                } else if let verdict {
+                    Image(systemName: verdict.isFree ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .font(.system(size: 12))
+                    Text(verdict.message)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(checking ? AuthPalette.warm : ((verdict?.isFree ?? false) ? .green : .red))
+            .padding(.top, -8)
+        }
+    }
+}
+
 @MainActor
 final class RegisterModel: ObservableObject {
-    @Published var email = ""
-    @Published var username = ""
+    @Published var email = "" { didSet { if email != oldValue { scheduleAvailabilityCheck() } } }
+    @Published var username = "" { didSet { if username != oldValue { scheduleAvailabilityCheck() } } }
     @Published var fullName = ""
     @Published var password1 = ""
     @Published var password2 = ""
@@ -328,6 +383,48 @@ final class RegisterModel: ObservableObject {
     /// sent. The View shows "check your email" and routes back to login (the
     /// backend requires email verification before sign-in).
     @Published var verificationSent = false
+
+    @Published var emailVerdict: AuthExtraAPI.FieldVerdict?
+    @Published var usernameVerdict: AuthExtraAPI.FieldVerdict?
+    @Published var checkingEmail = false
+    @Published var checkingUsername = false
+
+    private var availabilityTask: Task<Void, Never>?
+
+    var identityIsFree: Bool {
+        emailVerdict?.isTaken != true && usernameVerdict?.isTaken != true
+    }
+
+    /// Debounced live check; `immediate` skips the wait after a suggestion tap.
+    func scheduleAvailabilityCheck(immediate: Bool = false) {
+        availabilityTask?.cancel()
+        let mail = email.trimmingCharacters(in: .whitespaces)
+        let nick = username.trimmingCharacters(in: .whitespaces)
+        if mail.isEmpty { emailVerdict = nil; checkingEmail = false }
+        if nick.isEmpty { usernameVerdict = nil; checkingUsername = false }
+        guard !mail.isEmpty || !nick.isEmpty else { return }
+        checkingEmail = !mail.isEmpty
+        checkingUsername = !nick.isEmpty
+
+        availabilityTask = Task { [weak self] in
+            if !immediate {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if Task.isCancelled { return }
+            }
+            let result = try? await AuthExtraAPI.checkAvailability(
+                email: mail.isEmpty ? nil : mail,
+                username: nick.isEmpty ? nil : nick
+            )
+            guard let self, !Task.isCancelled else { return }
+            await MainActor.run {
+                self.checkingEmail = false
+                self.checkingUsername = false
+                // No verdict on a network failure — the server decides on submit.
+                self.emailVerdict = mail.isEmpty ? nil : result?.email
+                self.usernameVerdict = nick.isEmpty ? nil : result?.username
+            }
+        }
+    }
 
     func loadCaptcha() async {
         do {

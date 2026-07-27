@@ -33,6 +33,7 @@
 "auth.fullName": "To'liq ism",
 "auth.repeatPassword": "Parolni takrorlang",
 "auth.minChars": "kamida 8 belgi",
+"auth.checking": "Tekshiryapmiz…",
 "password.rule.length": "Kamida 8 belgi",
 "password.rule.mix": "Harf va raqam",
 "password.rule.class": "Bosh harf yoki belgi",

@@ -24,6 +24,35 @@ enum AuthExtraAPI {
         try await api.request("auth/captcha/", authed: false)
     }
 
+    // MARK: Availability
+
+    /// `GET /auth/check/` → per-field `{state: ok|error|idle, message, suggestions}`.
+    struct FieldVerdict: Decodable {
+        let state: String
+        let message: String
+        let suggestions: [String]?
+
+        var isFree: Bool { state == "ok" }
+        var isTaken: Bool { state == "error" }
+    }
+
+    struct Availability: Decodable {
+        let email: FieldVerdict?
+        let username: FieldVerdict?
+    }
+
+    /// Live signup check: is this email / username free, and if the nick is
+    /// taken, what is close and free?
+    static func checkAvailability(email: String?, username: String?) async throws -> Availability {
+        var items: [URLQueryItem] = []
+        if let email, !email.isEmpty { items.append(URLQueryItem(name: "email", value: email)) }
+        if let username, !username.isEmpty { items.append(URLQueryItem(name: "username", value: username)) }
+        var components = URLComponents()
+        components.queryItems = items
+        let query = components.percentEncodedQuery ?? ""
+        return try await api.request("auth/check/" + (query.isEmpty ? "" : "?" + query), authed: false)
+    }
+
     // MARK: Register
 
     struct RegisterPayload: Encodable {
