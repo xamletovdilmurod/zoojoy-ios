@@ -202,13 +202,37 @@ final class AuthStore: ObservableObject {
     /// "Открыть Zoojoy" button (`zoojoy://telegram-auth?exchange=…`): redeem the
     /// one-time token for the JWT pair and sign in. No-op for anything else.
     func handleDeepLink(_ url: URL) async {
-        guard url.scheme == "zoojoy", url.host == "telegram-auth" else { return }
+        guard url.scheme == "zoojoy" else { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard let exchange = items.first(where: { $0.name == "exchange" })?.value,
-              !exchange.isEmpty else { return }
-        if let r = try? await AuthExtraAPI.telegramExchange(exchange: exchange),
-           r.status == "ok", let a = r.access, let rf = r.refresh, let u = r.user {
-            signIn(access: a, refresh: rf, user: u)
+        func value(_ name: String) -> String? {
+            items.first(where: { $0.name == name })?.value?.nilIfEmpty
+        }
+
+        switch url.host {
+        case "telegram-auth":
+            guard let exchange = value("exchange") else { return }
+            if let r = try? await AuthExtraAPI.telegramExchange(exchange: exchange),
+               r.status == "ok", let a = r.access, let rf = r.refresh, let u = r.user {
+                signIn(access: a, refresh: rf, user: u)
+            }
+
+        // Tapped "Открыть в приложении" in the confirmation email. The web
+        // link lands here through /app/verify/, which bounces https → scheme
+        // because Gmail refuses to link a custom scheme directly.
+        case "verify":
+            guard let uid = value("uidb64"), let token = value("token") else {
+                bootError = t("auth.error.linkCorrupted", "Ссылка повреждена")
+                return
+            }
+            do {
+                let r = try await AuthExtraAPI.verifyEmail(uidb64: uid, token: token)
+                signIn(access: r.access, refresh: r.refresh, user: r.user)
+            } catch {
+                bootError = message(for: error)
+            }
+
+        default:
+            return
         }
     }
 
@@ -244,4 +268,9 @@ final class AuthStore: ObservableObject {
         bootReady = true
         phase = .signedOut
     }
+}
+
+private extension String {
+    /// Query values arrive as "" rather than nil when a link is malformed.
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
