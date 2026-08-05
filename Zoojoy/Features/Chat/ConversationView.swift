@@ -813,7 +813,8 @@ struct ConversationView: View {
         return HStack(spacing: 0) {
             if mine { Spacer(minLength: 40) }
             AlbumBubble(messages: group, mine: mine,
-                        onRetryFailed: model.hasFailedMember(group) ? { model.retryAlbum(group) } : nil) { idx in
+                        onRetryFailed: model.hasFailedMember(group) ? { model.retryAlbum(group) } : nil,
+                        retryInFlight: model.isGroupWorking(group)) { idx in
                 let m = group[idx]
                 // A tile the server rejected retries in place — the mosaic is
                 // the only surface that member has, so without this a group
@@ -849,6 +850,7 @@ struct ConversationView: View {
             Button { model.retryAlbum(group) } label: {
                 Label(t("chat.retryFailed", "Отправить снова"), systemImage: "arrow.clockwise")
             }
+            .disabled(model.isGroupWorking(group))
         }
         Button { model.replyTarget = first } label: {
             Label(t("common.reply", "Ответить"), systemImage: "arrowshape.turn.up.left")

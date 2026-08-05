@@ -3,7 +3,7 @@ import Foundation
 /// One not-yet-confirmed outgoing message, persisted so it survives leaving
 /// the chat or killing the app — then restored + retried on re-open. Media
 /// rides its local file path; text needs nothing extra.
-struct PendingMessage: Codable {
+struct PendingMessage: Codable, Sendable {
     var clientId: String
     var conversationId: Int
     var kind: String            // text | image | video | voice | circle | file
@@ -80,6 +80,26 @@ final class PendingOutbox {
             list.append(p)
         }
         save(p.conversationId, list)
+    }
+
+    /// Every pending row across every conversation, oldest first. The upload
+    /// queue needs this on launch: a background transfer that finished while
+    /// the app was dead reports only a clientId, and the conversation it
+    /// belongs to has to be looked up rather than assumed.
+    func allPending() -> [PendingMessage] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return files
+            .filter { $0.pathExtension == "json" }
+            .flatMap { url -> [PendingMessage] in
+                guard let data = try? Data(contentsOf: url) else { return [] }
+                return (try? JSONDecoder().decode([PendingMessage].self, from: data)) ?? []
+            }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// The row for one clientId, whichever conversation it lives in.
+    func find(clientId: String) -> PendingMessage? {
+        allPending().first { $0.clientId == clientId }
     }
 
     func remove(clientId: String, conversationId: Int) {

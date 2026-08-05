@@ -114,6 +114,7 @@
 "chat.notSent": "Yuborilmadi",
 "chat.retryFailed": "Qayta yuborish",
 "chat.retryShort": "Qayta",
+"chat.retrySending": "Yuborilmoqda…",
 "chat.albumLimit": "Bir vaqtda 10 tagacha fayl yuborish mumkin.",
 "chat.tryAgain": "Qayta urinib ko'ring",
 "chat.deleteMessage": "Xabarni o'chirish?",

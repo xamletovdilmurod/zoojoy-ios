@@ -12,6 +12,10 @@ struct AlbumBubble: View {
     /// «Не отправлено · Повторить» line so a half-sent album is impossible to
     /// miss and finishable in one tap.
     var onRetryFailed: (() -> Void)? = nil
+    /// True while a member is being prepared or uploaded. The retry line is
+    /// disabled and reads «Отправляется…» while it is, so tapping it always has
+    /// a visible consequence and a second tap can't queue the same part twice.
+    var retryInFlight: Bool = false
     let onTap: (Int) -> Void
 
     private let maxW: CGFloat = 268
@@ -52,15 +56,21 @@ struct AlbumBubble: View {
             if failedCount > 0, let onRetryFailed {
                 Button(action: onRetryFailed) {
                     HStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.circle.fill")
+                        Image(systemName: retryInFlight
+                              ? "arrow.triangle.2.circlepath"
+                              : "exclamationmark.circle.fill")
                         Text("\(t("chat.notSent", "Не отправлено")): \(failedCount)")
                         Text("·").opacity(0.5)
-                        Text(t("chat.retryFailed", "Отправить снова")).underline()
+                        Text(retryInFlight
+                             ? t("chat.retrySending", "Отправляется…")
+                             : t("chat.retryFailed", "Отправить снова"))
+                            .underline(!retryInFlight)
                     }
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(retryInFlight ? Color.secondary : Color.red)
                 }
                 .buttonStyle(.plain)
+                .disabled(retryInFlight)
                 .padding(.horizontal, 2)
             }
         }

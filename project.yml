@@ -8,8 +8,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.7.7"
-    CURRENT_PROJECT_VERSION: "179"
+    MARKETING_VERSION: "1.7.8"
+    CURRENT_PROJECT_VERSION: "180"
     SWIFT_VERSION: "5.10"
     DEVELOPMENT_LANGUAGE: ru
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -43,6 +43,7 @@ targets:
         # CI overrides this with match's manual profiles via xcargs, so the
         # release lane is unaffected.
         CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: T9VBHNUC76
 
 schemes:
   Zoojoy:

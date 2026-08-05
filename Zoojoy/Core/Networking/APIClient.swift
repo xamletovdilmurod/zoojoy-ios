@@ -133,6 +133,16 @@ actor APIClient {
         _ = await refreshAccessToken()
     }
 
+    /// Refresh NOW regardless of the local expiry estimate. The background
+    /// upload session stamps its Authorization header when the task is
+    /// created, so a token that goes stale while the transfer sits in the
+    /// system queue comes back as a 401 the local clock never predicted.
+    /// Uses the same single-flight refresh as everything else.
+    @discardableResult
+    func refreshAccessTokenNow() async -> Bool {
+        await refreshAccessToken()
+    }
+
     // MARK: - List endpoints (envelope-or-array tolerant, per-row safe)
 
     /// Fetch a list endpoint that may return EITHER a bare JSON array or a

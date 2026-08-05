@@ -9,7 +9,27 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Rejoin the background upload session on EVERY launch, including a
+        // launch iOS made on its own to hand us a finished transfer. Without
+        // this the results of uploads that completed while the app was dead
+        // are never delivered and their outbox rows linger as unsent.
+        UploadCenter.shared.activate()
         return true
+    }
+
+    /// iOS relaunched (or woke) the app purely to deliver background upload
+    /// events. Stash the completion handler, recreate the session by
+    /// identifier, and call the handler back once the session reports it has
+    /// nothing left to say (`urlSessionDidFinishEvents`).
+    func application(_ application: UIApplication,
+                     handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == BackgroundUploader.sessionIdentifier else {
+            completionHandler()
+            return
+        }
+        BackgroundUploader.shared.backgroundCompletionHandler = completionHandler
+        UploadCenter.shared.activate()
     }
 
     func application(_ application: UIApplication,

@@ -114,6 +114,7 @@
 "chat.notSent": "Не отправлено",
 "chat.retryFailed": "Отправить снова",
 "chat.retryShort": "Повторить",
+"chat.retrySending": "Отправляется…",
 "chat.albumLimit": "За раз можно отправить до 10 файлов.",
 "chat.tryAgain": "Попробуй ещё раз",
 "chat.deleteMessage": "Удалить сообщение?",
