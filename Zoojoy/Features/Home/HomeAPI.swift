@@ -11,21 +11,40 @@ enum HomeAPI {
     static let feedCacheKey = "home.feed"
     static let adoptionRequestsCacheKey = "home.adoptionRequests"
     static let unreadCacheKey = "home.unread"
+    static let openMissionsCacheKey = "home.openMissions"
+
+    /// Page 1 of the feed plus the TOTAL number of active listings from the
+    /// DRF envelope. The home screen states that total out loud ("347 ищут
+    /// дом"), so it has to be the real count, not the size of one page.
+    struct FeedPage {
+        let animals: [Animal]
+        let total: Int
+    }
 
     /// The public landing feed: active listings, optionally scoped to a
     /// city. Page 1 only — the home shows a hero + a short "Новые"
     /// carousel; the full list lives in the catalog. Persisted to the
     /// cache so the hero + rail repaint instantly on the next launch.
-    static func fetchFeed(city: String? = nil) async throws -> [Animal] {
-        try await APIClient.shared.requestListCached(
+    static func fetchFeedPage(city: String? = nil) async throws -> FeedPage {
+        let data = try await APIClient.shared.requestData(
             "animals/",
             query: [
                 "city": city,
                 "status": "active",
                 "page": "1",
-            ],
-            cacheKey: feedCacheKey
+            ]
         )
+        ResponseCache.shared.store(data, for: feedCacheKey)
+        let animals: [Animal] = APIClient.decodeList(data)
+        let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return FeedPage(animals: animals, total: envelope?["count"] as? Int ?? animals.count)
+    }
+
+    /// Volunteer missions still looking for someone. Drives the live count on
+    /// the home invitation card; a soft extra, so callers swallow failures.
+    static func fetchOpenMissions() async throws -> [Mission] {
+        try await VolunteerAPI.listMissions(.init(status: "open"),
+                                            cacheKey: openMissionsCacheKey)
     }
 
     /// All adoption requests visible to the current user, used to derive

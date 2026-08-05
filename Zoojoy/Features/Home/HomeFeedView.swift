@@ -19,13 +19,13 @@ final class HomeFeedViewModel: ObservableObject {
 
     @Published var adoptionRequests: [AdoptionRequest] = []
     @Published var unreadCount = 0
+    /// Active listings across the whole catalog, not just this page.
+    @Published var totalSeeking = 0
+    /// Volunteer missions still open; nil until we know, so the invitation
+    /// card can stay quiet rather than claim zero.
+    @Published var openTasks: Int?
     @Published var loading = false
     @Published var error: String?
-
-    /// First five active listings drive the auto-rotating hero carousel.
-    var heroAnimals: [Animal] { Array(feed.prefix(5)) }
-    /// Same first five feed the horizontal "Новые" scroller.
-    var freshAnimals: [Animal] { Array(feed.prefix(5)) }
 
     /// Pending requests this user must answer (owner) + approved requests
     /// this user must still sign (requester). Mirrors the RN badge math.
@@ -70,23 +70,37 @@ final class HomeFeedViewModel: ObservableObject {
         if feed.isEmpty,
            let cached: [Animal] = ResponseCache.shared.list(for: HomeAPI.feedCacheKey) {
             feed = cached
+            if totalSeeking == 0 { totalSeeking = cached.count }
         }
         if adoptionRequests.isEmpty,
            let cached: [AdoptionRequest] = ResponseCache.shared.list(for: HomeAPI.adoptionRequestsCacheKey) {
             adoptionRequests = cached
         }
+        if openTasks == nil,
+           let cached: [Mission] = ResponseCache.shared.list(for: HomeAPI.openMissionsCacheKey) {
+            openTasks = cached.filter { $0.status == .open }.count
+        }
 
-        // Feed is the primary content; the requests list + unread badge are
-        // soft extras, so a failure there never blanks the whole screen.
+        // Feed is the primary content; the requests list, the unread badge and
+        // the mission count are soft extras, so a failure there never blanks
+        // the whole screen.
         async let requests = (try? await HomeAPI.fetchAdoptionRequests()) ?? []
         async let unread = (try? await HomeAPI.fetchUnreadCount()) ?? 0
+        async let missions = try? await HomeAPI.fetchOpenMissions()
         do {
-            feed = try await HomeAPI.fetchFeed()
+            let page = try await HomeAPI.fetchFeedPage()
+            feed = page.animals
+            totalSeeking = page.total
         } catch {
             if feed.isEmpty { self.error = zjErrorMessage(error) }
         }
         adoptionRequests = await requests
         unreadCount = await unread
+        // Only overwrite the cached count when the call actually came back —
+        // a failed fetch must not silently zero the live number.
+        if let open = await missions {
+            openTasks = open.filter { $0.status == .open }.count
+        }
         // Seed the live badge from the fetched count; the user socket keeps it
         // current after this.
         RealtimeStore.shared.seedUnread(unreadCount)
@@ -98,10 +112,10 @@ final class HomeFeedViewModel: ObservableObject {
 
 // MARK: - Home feed screen
 
-/// The main landing tab. Greeting header, stories rail, an auto-rotating
-/// featured-pet hero with a quick-action shortcut row, an actionable
-/// adoption-requests banner, and the "Новые питомцы" feed. Ports
-/// `app/(app)/index.tsx` from React Native.
+/// The main landing tab, composed as an issue of a magazine: the masthead,
+/// a swipeable full-height portrait of one pet who is waiting, the live
+/// numbers underneath it, the invitation to volunteer, the mosaic of places
+/// to go, the newest listings, and a closing way into the catalog.
 ///
 /// Public entry view.
 struct HomeFeedView: View {
@@ -114,8 +128,6 @@ struct HomeFeedView: View {
     @State private var isCreating = false
     /// Staff-only: launches the Работа mini-app full-screen from the home feed.
     @State private var showWork = false
-    @Namespace private var heroNS
-    @Namespace private var carouselNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// TWO-STATE header collapse with hysteresis — re-renders the masthead only
     /// at the two boundary crossings, NOT per scroll frame (per-frame re-render +
@@ -135,7 +147,6 @@ struct HomeFeedView: View {
     @ObservedObject private var remote = RemoteConfig.shared
     @AppStorage("zj.announce.dismissed") private var announceDismissed = ""
 
-
     private var currentUser: User? {
         if case let .signedIn(user) = auth.phase { return user }
         return nil
@@ -152,45 +163,18 @@ struct HomeFeedView: View {
         return model.feed.filter { $0.species == sp }
     }
     private var scopedHero: [Animal] { Array(scopedFeed.prefix(5)) }
-    private var scopedFresh: [Animal] { Array(scopedFeed.prefix(8)) }
-
-    /// Staff-only launcher for the Работа mini-app — its own icon, opens the
-    /// full-screen mini-app. Shown on the home feed for admins + moderators.
-    private var staffWorkLauncher: some View {
-        Button {
-            var tx = Transaction(); tx.disablesAnimations = true
-            withTransaction(tx) { showWork = true }
-        } label: {
-            HStack(spacing: 12) {
-                WorkAppIcon(size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t("work.title", "Работа"))
-                        .font(.subheadline.weight(.bold)).foregroundStyle(.primary)
-                    Text(t("work.tagline", "Рабочее пространство команды"))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .glassCard(cornerRadius: 18)
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-    }
+    private var scopedFresh: [Animal] { Array(scopedFeed.prefix(10)) }
 
     var body: some View {
             ScrollView {
                 VStack(spacing: 0) {
                     ScrollOffsetReporter(space: "homeScroll")
 
-                    if remote.config?.suggestsUpdate == true { updateBanner }
-                    if let a = remote.config?.announcement, a.enabled, a.id != announceDismissed {
-                        announcementBanner(a)
+                    let entryNotices = notices
+                    if !entryNotices.isEmpty {
+                        HomeNoticeRail(notices: entryNotices)
+                            .padding(.top, 4)
                     }
-                    if !tourDone, remote.config?.flag("tour_enabled") ?? true { tourOfferBanner }
-                    if !guideDismissed, remote.config?.flag("guide_banner_enabled") ?? true { lostGuideBanner }
 
                     StoriesBarView()
 
@@ -211,7 +195,7 @@ struct HomeFeedView: View {
                         content
                     }
                 }
-                .padding(.bottom, 32)
+                .padding(.bottom, 42)
             }
             // HYSTERESIS: flip to collapsed past 96pt, back to expanded under 36pt.
             // Only TWO state writes per scroll session (not per frame), and the
@@ -227,7 +211,7 @@ struct HomeFeedView: View {
                 MastheadHeader(
                     user: currentUser,
                     unread: realtime.unreadNotifications,
-                    seekingCount: model.feed.count,
+                    seekingCount: model.totalSeeking,
                     scope: $scope,
                     collapsed: collapsed,
                     onRoute: { route = $0 },
@@ -260,6 +244,7 @@ struct HomeFeedView: View {
             NewAnimalView(onCreated: { handleCreated($0) })
                 .environment(\.router, nil)
         }
+        .sheet(isPresented: $showGuide) { QuestGuideSheet() }
         .fullScreenCover(isPresented: $showWork) { WorkMiniAppView() }
         .sheet(item: $route) { r in
             // A modal is its own world: clear the router so any router-aware
@@ -271,6 +256,160 @@ struct HomeFeedView: View {
         }
     }
 
+    // MARK: - The page
+
+    @ViewBuilder
+    private var content: some View {
+        let hero = scopedHero
+        let fresh = scopedFresh
+
+        if !hero.isEmpty {
+            HomeHeroDeck(animals: hero, reduceMotion: reduceMotion)
+                .padding(.top, 6)
+                .homeRise(0, appeared, reduceMotion)
+        }
+
+        HomePulseStrip(seeking: max(model.totalSeeking, model.feed.count),
+                       tasks: model.openTasks,
+                       city: model.dominantCity)
+            .padding(.top, hero.isEmpty ? 10 : 16)
+            .homeRise(1, appeared, reduceMotion)
+
+        if model.adoptionBadge(myId: myId) > 0 {
+            HomeAdoptionCard(
+                badge: model.adoptionBadge(myId: myId),
+                subtitle: model.adoptionSubtitle(myId: myId)
+            ) { route = .adoption }
+            .padding(.top, 18)
+            .homeRise(2, appeared, reduceMotion)
+        }
+
+        HomeVolunteerInvite(openTasks: model.openTasks,
+                            reduceMotion: reduceMotion) { route = .volunteer }
+            .padding(.top, 22)
+            .homeRise(3, appeared, reduceMotion)
+
+        VStack(spacing: 14) {
+            HomeSectionHeader(kicker: t("home.whereTo", "Куда пойти"))
+            HomeMosaic(reduceMotion: reduceMotion) { route = HomeRoute($0) }
+        }
+        .padding(.top, 30)
+        .homeRise(4, appeared, reduceMotion)
+
+        if fresh.isEmpty {
+            HomeScopeEmpty { withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { scope = .all } }
+                .padding(.top, 28)
+        } else {
+            VStack(spacing: 14) {
+                HomeSectionHeader(
+                    kicker: scope == .all ? t("home.freshAll", "Новые питомцы") : scope.label,
+                    ctaLabel: t("catalog.all", "Все"),
+                    onCta: { route = .catalog }
+                )
+                HomeFreshRail(animals: fresh, reduceMotion: reduceMotion) { route = .catalog }
+            }
+            .padding(.top, 30)
+            .homeRise(5, appeared, reduceMotion)
+        }
+
+        HomeClosing { route = .catalog }
+            .padding(.top, 32)
+            .homeRise(6, appeared, reduceMotion)
+    }
+
+    // MARK: - Notices
+
+    /// Everything the app wants to say on entry, in priority order. They ride
+    /// one swipeable rail so four announcements can never bury the content.
+    private var notices: [HomeNotice] {
+        var out: [HomeNotice] = []
+
+        if remote.config?.suggestsUpdate == true {
+            out.append(HomeNotice(
+                id: "update",
+                symbol: "arrow.down.app.fill",
+                colors: [Color(hex: 0x34C759), Color(hex: 0x30B0C7)],
+                title: t("update.availableTitle", "Доступна новая версия"),
+                subtitle: t("update.availableSub", "Обновите Zoojoy — новые функции уже ждут"),
+                actionLabel: t("update.get", "Обновить"),
+                action: { if let url = remote.config?.storeURL { UIApplication.shared.open(url) } }
+            ))
+        }
+
+        if let a = remote.config?.announcement, a.enabled, a.id != announceDismissed {
+            out.append(HomeNotice(
+                id: "announce-\(a.id)",
+                symbol: "megaphone.fill",
+                colors: [HomePalette.coral, Color(hex: 0xFFB86B)],
+                title: a.title,
+                subtitle: a.text,
+                action: {
+                    if let url = URL(string: a.url), !a.url.isEmpty { UIApplication.shared.open(url) }
+                },
+                onDismiss: { announceDismissed = a.id }
+            ))
+        }
+
+        if !tourDone, remote.config?.flag("tour_enabled") ?? true {
+            out.append(HomeNotice(
+                id: "tour",
+                symbol: "safari.fill",
+                colors: [HomePalette.violet, HomePalette.coral],
+                title: t("home.tourTitle", "Первый раз в Zoojoy?"),
+                subtitle: t("home.tourSub", "Пройдите быстрый тур по всему приложению"),
+                actionLabel: t("home.tourStart", "Начать"),
+                action: { AppTourBus.shared.start() }
+            ))
+        }
+
+        if !guideDismissed, remote.config?.flag("guide_banner_enabled") ?? true {
+            out.append(HomeNotice(
+                id: "guide",
+                symbol: "questionmark.bubble.fill",
+                colors: [HomePalette.coral, HomePalette.violet],
+                title: remote.config?.text("home_guide_title")
+                    ?? t("home.guideTitle", "Пропал питомец? Нашли животное?"),
+                subtitle: remote.config?.text("home_guide_sub")
+                    ?? t("home.guideSub", "Узнайте, как правильно сообщить об этом"),
+                actionLabel: t("home.guideShow", "Гайд"),
+                action: { showGuide = true },
+                onDismiss: { withAnimation(.easeOut(duration: 0.2)) { guideDismissed = true } }
+            ))
+        }
+
+        return out
+    }
+
+    // MARK: - Staff launcher
+
+    /// Staff-only launcher for the Работа mini-app — its own icon, opens the
+    /// full-screen mini-app. Shown on the home feed for admins + moderators.
+    private var staffWorkLauncher: some View {
+        Button {
+            var tx = Transaction(); tx.disablesAnimations = true
+            withTransaction(tx) { showWork = true }
+        } label: {
+            HStack(spacing: 12) {
+                WorkAppIcon(size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t("work.title", "Работа"))
+                        .font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                    Text(t("work.tagline", "Рабочее пространство команды"))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .glassCard(cornerRadius: 18)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+    }
+
+    // MARK: - Create
+
     /// New listing just posted: drop it at the top of the feed instantly
     /// (so it appears with the hero/rail without waiting for a reload) and
     /// flash a self-dismissing thank-you toast.
@@ -280,6 +419,7 @@ struct HomeFeedView: View {
         withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
             model.feed.removeAll { $0.id == card.id }
             model.feed.insert(card, at: 0)
+            model.totalSeeking += 1
             showThanks = true
         }
         Task {
@@ -309,219 +449,6 @@ struct HomeFeedView: View {
         }
     }
 
-    @ViewBuilder
-    private var content: some View {
-        let hero = scopedHero
-        let fresh = scopedFresh
-
-        if !hero.isEmpty {
-            HomeHeroCarousel(animals: hero, heroNS: carouselNS)
-                .padding(.top, 8)
-                .homeRise(0, appeared)
-        }
-
-        HomeShortcutRow { route = HomeRoute($0) }
-            .padding(.horizontal, 16)
-            .padding(.top, hero.isEmpty ? 16 : 18)
-            .homeRise(1, appeared)
-
-        if model.adoptionBadge(myId: myId) > 0 {
-            HomeAdoptionBanner(
-                badge: model.adoptionBadge(myId: myId),
-                subtitle: model.adoptionSubtitle(myId: myId)
-            ) { route = .adoption }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .homeRise(2, appeared)
-        }
-
-        if fresh.isEmpty {
-            HomeScopeEmpty { withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { scope = .all } }
-                .padding(.top, 28)
-        } else {
-            HomeSection(
-                symbol: "chart.line.uptrend.xyaxis",
-                tint: homeCoral,
-                title: scope == .all ? t("home.freshAll", "Новые питомцы") : scope.label,
-                ctaLabel: t("catalog.all", "Все"),
-                onCta: { route = .catalog }
-            ) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(fresh) { animal in
-                            RouterLink {
-                                AnimalDetailView(slug: animal.slug)
-                            } label: {
-                                HomeAnimalChip(animal: animal)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-                }
-            }
-            .padding(.top, 28)
-            .homeRise(3, appeared)
-        }
-    }
-
-    /// Gentle "a newer version exists" card — driven by latest_build in the
-    /// remote config, links straight to the App Store page.
-    private var updateBanner: some View {
-        Button {
-            if let url = remote.config?.storeURL { UIApplication.shared.open(url) }
-        } label: {
-            HStack(spacing: 11) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(LinearGradient(colors: [Color(hex: 0x34C759), Color(hex: 0x30B0C7)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: "arrow.down.app.fill")
-                        .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(t("update.availableTitle", "Доступна новая версия"))
-                        .font(.system(size: 13.5, weight: .heavy)).foregroundStyle(.primary)
-                    Text(t("update.availableSub", "Обновите Zoojoy — новые функции уже ждут"))
-                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 6)
-                Text(t("update.get", "Обновить"))
-                    .font(.system(size: 12, weight: .black)).foregroundStyle(.white)
-                    .padding(.horizontal, 13).padding(.vertical, 7)
-                    .background(Color(hex: 0x34C759), in: Capsule())
-            }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color(hex: 0x34C759).opacity(0.3), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.top, 6).padding(.bottom, 4)
-    }
-
-    /// Server-pushed announcement — Farruh edits /ota/app-config.json on the
-    /// server and every phone shows this card on its next foreground. Tapping
-    /// opens the optional URL; X dismisses this announcement id for good.
-    private func announcementBanner(_ a: AppRemoteConfig.Announcement) -> some View {
-        HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LinearGradient(colors: [homeCoral, Color(hex: 0xFFB86B)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 40, height: 40)
-                Image(systemName: "megaphone.fill")
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(a.title).font(.system(size: 13.5, weight: .heavy)).lineLimit(2)
-                if !a.text.isEmpty {
-                    Text(a.text).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
-                }
-            }
-            Spacer(minLength: 6)
-            Button { announceDismissed = a.id } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.plain)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if let url = URL(string: a.url), !a.url.isEmpty { UIApplication.shared.open(url) }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(homeCoral.opacity(0.3), lineWidth: 1))
-        .padding(.horizontal, 16)
-        .padding(.top, 6).padding(.bottom, 4)
-    }
-
-    /// First-visits offer: start the guided tour through the whole app.
-    /// Disappears for good once the tour is taken or skipped.
-    private var tourOfferBanner: some View {
-        Button { AppTourBus.shared.start() } label: {
-            HStack(spacing: 11) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(LinearGradient(colors: [Color(hex: 0x7C5CFC), homeCoral],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: "safari.fill")
-                        .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(t("home.tourTitle", "Первый раз в Zoojoy?"))
-                        .font(.system(size: 13.5, weight: .heavy))
-                        .foregroundStyle(.primary)
-                    Text(t("home.tourSub", "Пройдите быстрый тур по всему приложению"))
-                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 6)
-                Text(t("home.tourStart", "Начать"))
-                    .font(.system(size: 12, weight: .black)).foregroundStyle(.white)
-                    .padding(.horizontal, 13).padding(.vertical, 7)
-                    .background(Color(hex: 0x7C5CFC), in: Capsule())
-            }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color(hex: 0x7C5CFC).opacity(0.3), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .pressable(scale: 0.98)
-        .padding(.horizontal, 16)
-        .padding(.top, 6).padding(.bottom, 4)
-    }
-
-    /// Top-of-home offer: "знаете, как сообщить о пропаже питомца?" → the
-    /// step-by-step guide. Appears at every app entry; X hides it for the session.
-    private var lostGuideBanner: some View {
-        HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LinearGradient(colors: [homeCoral, Color(hex: 0x7C5CFC)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 40, height: 40)
-                Image(systemName: "questionmark.bubble.fill")
-                    .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(remote.config?.text("home_guide_title") ?? t("home.guideTitle", "Пропал питомец? Нашли животное?"))
-                    .font(.system(size: 13.5, weight: .heavy))
-                Text(remote.config?.text("home_guide_sub") ?? t("home.guideSub", "Узнайте, как правильно сообщить об этом"))
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 6)
-            Button { showGuide = true } label: {
-                Text(t("home.guideShow", "Гайд"))
-                    .font(.system(size: 12, weight: .black)).foregroundStyle(.white)
-                    .padding(.horizontal, 13).padding(.vertical, 7)
-                    .background(homeCoral, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            Button { withAnimation(.easeOut(duration: 0.2)) { guideDismissed = true } } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color.zjGroupedElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(homeCoral.opacity(0.25), lineWidth: 1))
-        .padding(.horizontal, 16)
-        .padding(.top, 6).padding(.bottom, 10)
-        .transition(.move(edge: .top).combined(with: .opacity))
-        .sheet(isPresented: $showGuide) { QuestGuideSheet() }
-    }
-
     /// Coral "+ Объявление" pill — the primary create CTA.
     private var newListingFAB: some View {
         Button {
@@ -538,11 +465,11 @@ struct HomeFeedView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
             .background(
-                LinearGradient(colors: [Color(hex: 0xFF8C61), homeCoral],
+                LinearGradient(colors: [HomePalette.ember, HomePalette.coral],
                                startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: Capsule()
             )
-            .shadow(color: homeCoral.opacity(0.4), radius: 12, y: 6)
+            .shadow(color: HomePalette.coral.opacity(0.4), radius: 12, y: 6)
         }
         .pressable(scale: 0.93)
         .disabled(isCreating)
@@ -550,20 +477,6 @@ struct HomeFeedView: View {
         .animation(.easeInOut(duration: 0.2), value: isCreating)
         .padding(.trailing, 16)
         .padding(.bottom, 20)
-    }
-}
-
-// MARK: - Entrance
-
-private extension View {
-    /// Staggered content entrance: each home block fades in and rises a touch,
-    /// one after another, on first appear. Inert once `appeared` settles.
-    func homeRise(_ index: Int, _ appeared: Bool) -> some View {
-        self
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared ? 0 : 18)
-            .animation(.spring(response: 0.55, dampingFraction: 0.88).delay(Double(index) * 0.06),
-                       value: appeared)
     }
 }
 
@@ -580,20 +493,6 @@ private struct SoftTopEdge: ViewModifier {
         }
     }
 }
-
-/// Row A of the top bar: a warm, time-aware greeting (avatar + eyebrow + name +
-/// bell). It is DECORATION, so it leaves on scroll — fading and (driven by the
-/// caller's height interpolation) collapsing to zero so the search pill rises.
-/// `collapse` 0 = at rest, 1 = gone. Per-element shrinking is gone on purpose:
-/// one lockup that cleanly departs reads more professional than three pieces
-/// independently resizing.
-/// Sub-progress within a [lo, hi] slice of the 0…1 collapse — lets header
-/// elements leave in a staggered order instead of all at once.
-@inline(__always) private func hBand(_ c: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat {
-    min(1, max(0, (c - lo) / (hi - lo)))
-}
-/// Ease-out so fades/scales settle softly instead of stopping abruptly.
-@inline(__always) private func hEaseOut(_ x: CGFloat) -> CGFloat { 1 - pow(1 - x, 2.2) }
 
 /// A hand-inked tapered underline (Canvas), the masthead's signature accent —
 /// glides under the active category word via matchedGeometryEffect.
@@ -626,16 +525,6 @@ private struct MastheadHeader: View {
 
     @Namespace private var inkNS
 
-    // AA-tuned palette on Telegram-night.
-    @Environment(\.colorScheme) private var scheme
-    // Masthead colours adapt to the active scheme — the dark values were
-    // near-white/near-black and vanished in light mode.
-    private var ink: Color   { scheme == .dark ? Color(hex: 0xF2F4F7) : Color(hex: 0x1A1A1A) }
-    private var muted: Color { scheme == .dark ? Color(hex: 0x7C899B) : Color(hex: 0x8A8A8E) }
-    private var rule: Color  { scheme == .dark ? Color(hex: 0x2A3140) : Color(hex: 0xE3E0DA) }
-    private let orange = Color(hex: 0xFF8C61)
-    private let violet = Color(hex: 0x7C5CFC)
-
     // Cached — building a DateFormatter on every render is what froze the scroll.
     private static let folioFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -656,7 +545,7 @@ private struct MastheadHeader: View {
 
     /// Coral wordmark with the violet full-stop — the constant identity glyph.
     private func wordmark(size: CGFloat) -> some View {
-        (Text(word).foregroundStyle(homeCoral) + Text(".").foregroundStyle(violet))
+        (Text(word).foregroundStyle(HomePalette.coral) + Text(".").foregroundStyle(HomePalette.violet))
             .font(.system(size: size, weight: .black, design: .rounded))
             .lineLimit(1).minimumScaleFactor(0.7)
     }
@@ -686,7 +575,7 @@ private struct MastheadHeader: View {
             Button(action: onSearch) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(homeCoral)
+                    .foregroundStyle(HomePalette.coral)
                     .frame(width: 40, height: 40)
                     .contentShape(Circle())
             }.buttonStyle(.plain)
@@ -702,7 +591,7 @@ private struct MastheadHeader: View {
             Text(folio)
                 .font(.system(size: 12, weight: .semibold))
                 .tracking(2)
-                .foregroundStyle(orange)
+                .foregroundStyle(HomePalette.ember)
                 .lineLimit(1)
             Spacer(minLength: 8)
             Button { onRoute(.notifications) } label: { bell }.buttonStyle(.plain)
@@ -713,11 +602,11 @@ private struct MastheadHeader: View {
     private var bell: some View {
         Image(systemName: "bell.fill")
             .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(ink)
+            .foregroundStyle(HomePalette.ink)
             .frame(width: 40, height: 40)
             .overlay(alignment: .topTrailing) {
                 if unread > 0 {
-                    Circle().fill(violet).frame(width: 7, height: 7)
+                    Circle().fill(HomePalette.violet).frame(width: 7, height: 7)
                         .overlay(Circle().stroke(Color.zjBackground, lineWidth: 2))
                         .offset(x: -7, y: 9)
                 }
@@ -727,14 +616,14 @@ private struct MastheadHeader: View {
 
     private var avatar: some View {
         ZStack {
-            Circle().fill(homeCoral.opacity(0.14))
+            Circle().fill(HomePalette.coral.opacity(0.14))
             if let url = user?.avatarUrl.flatMap(URL.init(string:)) {
                 AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { initialLabel }
             } else { initialLabel }
         }
         .frame(width: 30, height: 30)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(homeCoral, lineWidth: 1.5))
+        .overlay(Circle().strokeBorder(HomePalette.coral, lineWidth: 1.5))
         .frame(width: 40, height: 40)
         .contentShape(Circle())
     }
@@ -742,7 +631,7 @@ private struct MastheadHeader: View {
     private var initialLabel: some View {
         Text((name.first).map { String($0).uppercased() } ?? "?")
             .font(.system(size: 13, weight: .black))
-            .foregroundStyle(homeCoral)
+            .foregroundStyle(HomePalette.coral)
     }
 
     // MARK: Headline (the hero)
@@ -751,7 +640,7 @@ private struct MastheadHeader: View {
         VStack(alignment: .leading, spacing: -4) {
             Text(lineA)
                 .font(.system(size: 30, weight: .thin, design: .rounded))
-                .foregroundStyle(ink)
+                .foregroundStyle(HomePalette.ink)
                 .lineLimit(1).minimumScaleFactor(0.7)
             wordmark(size: 30)
         }
@@ -765,13 +654,13 @@ private struct MastheadHeader: View {
                 HStack {
                     Text(t("home.searchGhost", "Кого ищете?"))
                         .font(.system(size: 17))
-                        .foregroundStyle(muted)
+                        .foregroundStyle(HomePalette.muted)
                     Spacer()
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(homeCoral)
+                        .foregroundStyle(HomePalette.coral)
                 }
-                Rectangle().fill(rule).frame(height: 1)
+                Rectangle().fill(HomePalette.rule).frame(height: 1)
             }
             .frame(minHeight: 40, alignment: .bottom)
             .contentShape(Rectangle())
@@ -790,7 +679,7 @@ private struct MastheadHeader: View {
                 } label: {
                     Text(s.label)
                         .font(.system(size: 16, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? ink : muted)
+                        .foregroundStyle(on ? HomePalette.ink : HomePalette.muted)
                         .overlay(alignment: .bottom) {
                             if on {
                                 InkStroke()
@@ -809,342 +698,6 @@ private struct MastheadHeader: View {
     }
 }
 
-// MARK: - Hero carousel
-
-private struct HomeHeroCarousel: View {
-    let animals: [Animal]
-    let heroNS: Namespace.ID
-    @State private var index = 0
-
-    private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        VStack(spacing: 8) {
-            TabView(selection: $index) {
-                ForEach(Array(animals.enumerated()), id: \.element.id) { i, animal in
-                    RouterLink {
-                        AnimalDetailView(slug: animal.slug)
-                    } label: {
-                        HomeHeroCard(animal: animal)
-                    }
-                    .buttonStyle(.plain)
-                    .pressable(scale: 0.98)
-                    .tag(i)
-                    .padding(.horizontal, 16)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: heroHeight)
-
-            if animals.count > 1 {
-                HStack(spacing: 6) {
-                    ForEach(animals.indices, id: \.self) { i in
-                        Capsule()
-                            .fill(i == index ? homeCoral : homeCoral.opacity(0.25))
-                            .frame(width: i == index ? 18 : 6, height: 6)
-                    }
-                }
-                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: index)
-            }
-        }
-        .onReceive(timer) { _ in
-            guard animals.count > 1 else { return }
-            withAnimation { index = (index + 1) % animals.count }
-        }
-        .onChange(of: animals.first?.id) { _, _ in index = 0 }
-    }
-
-    /// 16:9 of (screen width − 32pt horizontal padding).
-    private var heroHeight: CGFloat {
-        (UIScreen.main.bounds.width - 32) * 9 / 16
-    }
-}
-
-private struct HomeHeroCard: View {
-    let animal: Animal
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            PetAsyncImage(url: animal.imageURL, species: animal.species)
-                .frame(maxWidth: .infinity)
-                .frame(height: (UIScreen.main.bounds.width - 32) * 9 / 16)
-                .clipped()
-
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.85)],
-                startPoint: .center, endPoint: .bottom
-            )
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(animal.title)
-                    .font(.system(size: 22, weight: .black))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-
-                HStack(spacing: 6) {
-                    if !animal.city.isEmpty {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.85))
-                        Text(animal.city)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                    if !animal.breed.isEmpty {
-                        Text("· \(animal.breed)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.65))
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    Text(t("home.learnMore", "Узнать больше"))
-                        .font(.system(size: 12, weight: .bold))
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 12, weight: .bold))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(homeCoral, in: Capsule())
-                .padding(.top, 4)
-            }
-            .padding(18)
-
-            statusPill
-                .padding(14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: 0x1A1A1A))
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 16, y: 10)
-    }
-
-    private var statusPill: some View {
-        Text(animal.listingType == .sale
-             ? "\(animal.price.map { rubFormat($0) } ?? "") \(t("common.currencySum", "сум"))".trimmingCharacters(in: .whitespaces)
-             : animal.listingType.heroPillLabel)
-            .font(.system(size: 11, weight: .black))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(animal.listingType.heroPillColor, in: Capsule())
-    }
-}
-
-// MARK: - Shortcut row
-
-private struct HomeShortcutRow: View {
-    let onTap: (HomeShortcutDestination) -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(HomeShortcut.all) { shortcut in
-                HomeShortcutChip(shortcut: shortcut) { onTap(shortcut.destination) }
-            }
-        }
-    }
-}
-
-private struct HomeShortcutChip: View {
-    let shortcut: HomeShortcut
-    let onTap: () -> Void
-    @State private var pulse = false
-
-    var body: some View {
-        Button {
-            onTap()
-        } label: {
-            VStack(spacing: 6) {
-                ZStack {
-                    if shortcut.sparkle {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(shortcut.tint, lineWidth: 2)
-                            .frame(width: 56, height: 56)
-                            .scaleEffect(pulse ? 1.22 : 1.0)
-                            .opacity(pulse ? 0.0 : 0.55)
-                            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: false),
-                                       value: pulse)
-                    }
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(LinearGradient(colors: [shortcut.tint.opacity(0.95), shortcut.tint.opacity(0.7)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 52, height: 52)
-                        .shadow(color: shortcut.tint.opacity(0.35), radius: 8, y: 4)
-                    Image(systemName: shortcut.symbol)
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 56, height: 56)
-
-                Text(shortcut.label)
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-        .pressable(scale: 0.9)
-        .onAppear { if shortcut.sparkle { pulse = true } }
-    }
-}
-
-// MARK: - Adoption banner
-
-private struct HomeAdoptionBanner: View {
-    let badge: Int
-    let subtitle: String
-    let onTap: () -> Void
-
-    var body: some View {
-        Button {
-            onTap()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.text.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(homeCoral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t("home.requestsTitle", "Заявки на питомцев"))
-                        .font(.system(size: 14, weight: .heavy))
-                        .foregroundStyle(.primary)
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer(minLength: 8)
-
-                Text("\(badge)")
-                    .font(.system(size: 12, weight: .black))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .frame(minWidth: 24, minHeight: 24)
-                    .background(homeCoral, in: Capsule())
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(homeCoral.opacity(0.1),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(homeCoral.opacity(0.3), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Section wrapper + animal chip
-
-private struct HomeSection<Content: View>: View {
-    let symbol: String
-    let tint: Color
-    let title: String
-    var ctaLabel: String? = nil
-    var onCta: (() -> Void)? = nil
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 26, height: 26)
-                    .background(tint.opacity(0.12),
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text(title)
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer()
-                if let ctaLabel, let onCta {
-                    Button(action: onCta) {
-                        HStack(spacing: 2) {
-                            Text(ctaLabel)
-                                .font(.system(size: 12, weight: .heavy))
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        .foregroundStyle(homeCoral)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 20)
-
-            content
-        }
-    }
-}
-
-private struct HomeAnimalChip: View {
-    let animal: Animal
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                PetAsyncImage(url: animal.imageURL, species: animal.species)
-                    .frame(width: 144, height: 156)
-                    .clipped()
-
-                if animal.listingType == .free {
-                    Text("FREE")
-                        .font(.system(size: 9, weight: .black))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color(hex: 0x10B981), in: Capsule())
-                        .padding(8)
-                }
-            }
-            .frame(width: 144, height: 156)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16,
-                                              style: .continuous))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(animal.title)
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                if !animal.city.isEmpty {
-                    Text(animal.city)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .frame(width: 144, alignment: .leading)
-        }
-        .frame(width: 144)
-        .background(Color.zjGroupedElevated,
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
-    }
-}
-
-// MARK: - Search bar
-
-/// Row B — the hero search pill: the bar's PERMANENT identity. Tapping it
-/// opens the catalog (the real search surface, so there's one source of truth
-/// for queries). A leading location chip is seeded from the live feed; the
-/// coral magnifier is the only saturated accent. On scroll it docks (52→48pt)
-/// as the greeting above it leaves. Recessed neutral fill ON the bar's single
-/// glass — never a second pane (that would seam).
-/// The home header's backing: a frosted panel whose BOTTOM corners are curved
-/// (top stays full-bleed under the status bar) with a soft floating shadow, and
-/// a gentle light that sweeps along the curved bottom edge. The sweep is purely
-/// time-based (never scroll-driven) so it can't relayout the feed.
 // MARK: - Scope taxonomy + scope-empty
 
 /// Home feed scope, mapped to the `Species` taxonomy. `.all` = no filter.
@@ -1183,7 +736,7 @@ private struct HomeScopeEmpty: View {
                 .foregroundStyle(.primary)
             Button(t("catalog.all", "Все")) { onReset() }
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(homeCoral)
+                .foregroundStyle(HomePalette.coral)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
@@ -1192,57 +745,58 @@ private struct HomeScopeEmpty: View {
 
 // MARK: - Cold-load skeleton
 
-/// Home-shaped placeholder shown only on a cold load (no cache yet):
-/// a hero block, the shortcut tiles, and the "Новые" chip rail — so the
-/// page looks already-built and real data swaps in without a layout shift.
+/// Home-shaped placeholder shown only on a cold load (no cache yet): the tall
+/// hero, the numbers line, the invitation block, the mosaic and the rail — so
+/// the page looks already-built and real data swaps in without a layout shift.
 private struct HomeSkeleton: View {
-    private var heroHeight: CGFloat { (UIScreen.main.bounds.width - 32) * 9 / 16 }
+    private var heroWidth: CGFloat { max(220, UIScreen.main.bounds.width - 76) }
+    private var heroHeight: CGFloat { min(heroWidth * 1.14, 400) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .fill(Color(.systemGray5))
-                .frame(height: heroHeight)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .frame(width: heroWidth, height: heroHeight)
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+
+            HStack(spacing: 24) {
+                SkeletonBar(width: 62, height: 30)
+                SkeletonBar(width: 62, height: 30)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(Color(.systemGray5))
+                .frame(height: 250)
+                .padding(.horizontal, 20)
+                .padding(.top, 22)
 
             HStack(spacing: 10) {
-                ForEach(0..<5, id: \.self) { _ in
-                    VStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color(.systemGray5))
-                            .frame(width: 52, height: 52)
-                        SkeletonBar(width: 40, height: 9)
-                    }
-                    .frame(maxWidth: .infinity)
+                ForEach(0..<2, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color(.systemGray5))
+                        .frame(height: 100)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-
-            SkeletonBar(width: 160, height: 16)
-                .padding(.horizontal, 20)
-                .padding(.top, 28)
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     ForEach(0..<4, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: 8) {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color(.systemGray5))
-                                .frame(width: 144, height: 168)
-                            SkeletonBar(width: 110, height: 12)
-                            SkeletonBar(width: 70, height: 10)
-                        }
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(Color(.systemGray5))
+                            .frame(width: 158, height: 212)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
             }
-            .padding(.top, 12)
+            .padding(.top, 24)
         }
         .shimmering()
         .accessibilityHidden(true)
     }
 }
-
-

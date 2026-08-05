@@ -122,7 +122,7 @@ final class AuthStore: ObservableObject {
         await withTaskGroup(of: Void.self) { group in
             // Task A: both content fetches together.
             group.addTask {
-                async let feed: Void = { _ = try? await HomeAPI.fetchFeed() }()
+                async let feed: Void = { _ = try? await HomeAPI.fetchFeedPage() }()
                 async let convos: Void = { _ = try? await ChatAPI.listConversations() }()
                 _ = await (feed, convos)
             }

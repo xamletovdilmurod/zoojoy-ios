@@ -9,36 +9,21 @@ import SwiftUI
 /// `#FF6B6B` brand color.
 let homeCoral = Color(hex: 0xFF6B6B)
 
-/// One quick-action shortcut shown in the row beneath the hero. Each
-/// chip is a square tinted tile + a one-line label, mirroring the RN
-/// `ShortcutChip`. `destination` names where the chip navigates once the
-/// cross-domain screens are wired in the integration step.
-struct HomeShortcut: Identifiable {
+/// One tile in the home mosaic: where it goes, the glyph and tint it wears,
+/// and the line that says what you would go there for. Titles and subtitles
+/// resolve at read time so a language switch reflows the mosaic.
+struct HomeDestination: Identifiable {
     let id = UUID()
     let symbol: String
     let tint: Color
-    /// Localization dot-key for the chip label.
-    let labelKey: String
-    /// Original Russian label, used as the localization fallback.
-    let labelFallback: String
-    /// Whether the tile's ring should pulse (the "sparkle" treatment).
-    let sparkle: Bool
-    /// Human-readable navigation target for the integration TODOs.
+    let titleKey: String
+    let titleFallback: String
+    let subtitleKey: String
+    let subtitleFallback: String
     let destination: HomeShortcutDestination
 
-    /// Current-language chip label. Resolved at read time so a language
-    /// switch reflows the row. `@MainActor` because `t(...)` is.
-    @MainActor var label: String { t(labelKey, labelFallback) }
-
-    init(symbol: String, tint: Color, labelKey: String, labelFallback: String,
-         sparkle: Bool = false, destination: HomeShortcutDestination) {
-        self.symbol = symbol
-        self.tint = tint
-        self.labelKey = labelKey
-        self.labelFallback = labelFallback
-        self.sparkle = sparkle
-        self.destination = destination
-    }
+    @MainActor var title: String { t(titleKey, titleFallback) }
+    @MainActor var subtitle: String { t(subtitleKey, subtitleFallback) }
 }
 
 /// Cross-domain targets the home shortcuts open. All of these live in
@@ -113,25 +98,33 @@ enum HomeRoute: Identifiable, Hashable {
     }
 }
 
-extension HomeShortcut {
-    /// The five shortcut chips in RN order: Приюты · Справочник ·
-    /// Волонтёр (sparkle) · 24/7 клиники · Потеряшки.
-    static let all: [HomeShortcut] = [
+extension HomeDestination {
+    /// The wide plate at the top of the mosaic: the only destination on the
+    /// home screen where minutes matter.
+    static let lead = HomeDestination(
+        symbol: "exclamationmark.triangle.fill", tint: Color(hex: 0xF59E0B),
+        titleKey: "home.shortLostPets", titleFallback: "Потеряшки",
+        subtitleKey: "home.tileLostSub", subtitleFallback: "Помогите вернуться домой",
+        destination: .lostPets)
+
+    /// The four calmer destinations under it.
+    static let grid: [HomeDestination] = [
         .init(symbol: "house.fill", tint: Color(hex: 0xFF6B6B),
-              labelKey: "profile.shelters", labelFallback: "Приюты",
+              titleKey: "profile.shelters", titleFallback: "Приюты",
+              subtitleKey: "home.tileSheltersSub", subtitleFallback: "Приюты рядом с вами",
               destination: .shelters),
-        .init(symbol: "book.fill", tint: Color(hex: 0x7C5CFC),
-              labelKey: "home.directoryTitle", labelFallback: "Справочник",
-              destination: .directory),
         .init(symbol: "heart.fill", tint: Color(hex: 0x10B981),
-              labelKey: "home.shortVolunteer", labelFallback: "Волонтёр",
-              sparkle: true, destination: .volunteer),
+              titleKey: "home.shortVolunteer", titleFallback: "Волонтёр",
+              subtitleKey: "home.tileVolunteerSub", subtitleFallback: "Задачи, которые ждут",
+              destination: .volunteer),
+        .init(symbol: "book.fill", tint: Color(hex: 0x7C5CFC),
+              titleKey: "home.directoryTitle", titleFallback: "Справочник",
+              subtitleKey: "home.directorySub", subtitleFallback: "Ветеринары, передержки",
+              destination: .directory),
         .init(symbol: "waveform.path.ecg", tint: Color(hex: 0xDC2626),
-              labelKey: "home.short247Clinics", labelFallback: "24/7 клиники",
+              titleKey: "home.short247Clinics", titleFallback: "24/7 клиники",
+              subtitleKey: "home.tileClinicsSub", subtitleFallback: "Помощь круглосуточно",
               destination: .clinics247),
-        .init(symbol: "exclamationmark.triangle.fill", tint: Color(hex: 0xF59E0B),
-              labelKey: "home.shortLostPets", labelFallback: "Потеряшки",
-              destination: .lostPets),
     ]
 }
 
