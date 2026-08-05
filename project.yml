@@ -36,8 +36,26 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_BITCODE: NO
-        # Signing is driven entirely by fastlane match in CI. Locally
-        # XcodeGen leaves these empty; the GitHub Actions lane fills
-        # DEVELOPMENT_TEAM / profile specifier via xcargs at build time.
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "Apple Development"
+        # Automatic so the project can be run on a device and archived
+        # straight from Xcode: Xcode picks the development certificate for a
+        # run and the distribution one for an archive, and creates the
+        # profiles it needs. Pick the team once in Signing & Capabilities.
+        # CI overrides this with match's manual profiles via xcargs, so the
+        # release lane is unaffected.
+        CODE_SIGN_STYLE: Automatic
+
+schemes:
+  Zoojoy:
+    build:
+      targets:
+        Zoojoy: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
