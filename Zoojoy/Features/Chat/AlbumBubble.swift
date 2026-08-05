@@ -8,6 +8,10 @@ import AVFoundation
 struct AlbumBubble: View {
     let messages: [Message]
     let mine: Bool
+    /// Non-nil when at least one member failed — shows the group's own
+    /// «Не отправлено · Повторить» line so a half-sent album is impossible to
+    /// miss and finishable in one tap.
+    var onRetryFailed: (() -> Void)? = nil
     let onTap: (Int) -> Void
 
     private let maxW: CGFloat = 268
@@ -16,7 +20,12 @@ struct AlbumBubble: View {
     var body: some View {
         let items = Array(messages.prefix(10))
         let layout = AlbumLayout.frames(count: items.count, width: maxW, gap: gap)
-        let caption = items.compactMap { $0.text.isEmpty ? nil : $0.text }.first
+        // The caption + reply anchor ride tile 0. `items` is already in tile
+        // order, so this reads the head — never whichever part happened to
+        // upload first.
+        let caption = items.first.flatMap { $0.text.isEmpty ? nil : $0.text }
+            ?? items.compactMap { $0.text.isEmpty ? nil : $0.text }.first
+        let failedCount = items.filter { $0.sendState == .failed }.count
 
         VStack(alignment: .leading, spacing: 5) {
             ZStack(alignment: .topLeading) {
@@ -38,6 +47,21 @@ struct AlbumBubble: View {
                     .foregroundStyle(mine ? .white : .primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 2)
+            }
+
+            if failedCount > 0, let onRetryFailed {
+                Button(action: onRetryFailed) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                        Text("\(t("chat.notSent", "Не отправлено")): \(failedCount)")
+                        Text("·").opacity(0.5)
+                        Text(t("chat.retryFailed", "Отправить снова")).underline()
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 2)
             }
         }
     }
@@ -74,10 +98,18 @@ private struct AlbumCell: View {
             case .sending:
                 UploadRing(progress: message.uploadProgress ?? 0, size: 34)
             case .failed:
+                // A rejected tile reads as failed AND as tappable-to-retry —
+                // the mosaic is the only place this member exists, so a silent
+                // grey square would be exactly the disappearance being fixed.
                 ZStack {
-                    Color.black.opacity(0.4)
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.title2).foregroundStyle(.white)
+                    Color.black.opacity(0.45)
+                    VStack(spacing: 3) {
+                        Image(systemName: "arrow.clockwise.circle.fill")
+                            .font(.title2).foregroundStyle(.white)
+                        Text(t("chat.retryShort", "Повторить"))
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
                 }
             case .sent:
                 if message.kind == .video {
@@ -109,6 +141,12 @@ private struct CachedAlbumImage: View {
         .onAppear { dl.bind(localURL: message.localMediaURL, remoteURL: message.displayImageURL) }
         .onChange(of: message.displayImageURL) { _, u in
             dl.bind(localURL: message.localMediaURL, remoteURL: u)
+        }
+        // A deferred send starts with no bytes and is repointed at its file the
+        // moment they exist; without re-binding on the LOCAL url the cell would
+        // stay on the empty placeholder until the whole view was rebuilt.
+        .onChange(of: message.localMediaURL) { _, u in
+            dl.bind(localURL: u, remoteURL: message.displayImageURL)
         }
         .task(id: dl.localURL) { image = dl.localURL.flatMap { UIImage(contentsOfFile: $0.path) } }
     }
@@ -166,7 +204,10 @@ private struct VideoThumb: View {
             if let image { Image(uiImage: image).resizable().scaledToFill() }
             else { Color.black }
         }
-        .task { image = await Self.thumbnail(url) }
+        // Keyed on the url: a deferred video is repointed from its poster to
+        // the transcoded file mid-send, and an un-keyed .task never re-runs on
+        // a changed property — the poster would stay black for the whole send.
+        .task(id: url) { image = await Self.thumbnail(url) }
     }
     static func thumbnail(_ url: URL) async -> UIImage? {
         await withCheckedContinuation { cont in

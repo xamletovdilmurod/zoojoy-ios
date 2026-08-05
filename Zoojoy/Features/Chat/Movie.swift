@@ -148,6 +148,56 @@ enum VideoPrep {
     }
 }
 
+/// The photo half of `VideoPrep`: turns a picked library asset (or raw picked
+/// bytes) into a durable JPEG file in the outbox, off the main actor. Sends
+/// upload a FILE, never in-memory bytes, so a photo that is still being sent
+/// survives leaving the chat — and a replay in a later session can re-derive
+/// exactly the same file from the asset id.
+enum PhotoPrep {
+    /// Full-size JPEG for a library photo. `isNetworkAccessAllowed` covers an
+    /// iCloud-only original; the watchdog stops a stalled iCloud pull from
+    /// wedging the serial upload queue. Library photos are often HEIC, so the
+    /// bytes are re-encoded to JPEG when they aren't already one.
+    static func exportJPEG(_ asset: PHAsset, quality: CGFloat = 0.9) async -> URL? {
+        let opts = PHImageRequestOptions()
+        opts.isNetworkAccessAllowed = true
+        opts.deliveryMode = .highQualityFormat
+        opts.isSynchronous = false
+        let data: Data? = await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
+            let resumed = ResumeOnce()
+            let watchdog = Task {
+                try? await Task.sleep(nanoseconds: 120 * 1_000_000_000)
+                if resumed.tryResume() { cont.resume(returning: nil) }
+            }
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, _ in
+                watchdog.cancel()
+                if resumed.tryResume() { cont.resume(returning: data) }
+            }
+        }
+        guard let data else { return nil }
+        return await write(data, quality: quality)
+    }
+
+    /// Persist picked photo bytes as a JPEG in the outbox. Re-encoding a
+    /// 12-megapixel HEIC is heavy, so it runs OFF the main actor (the sends
+    /// are driven from a `@MainActor` view model). Returns nil rather than a
+    /// half-written file, so the caller fails the send visibly instead of
+    /// uploading garbage.
+    static func write(_ data: Data, quality: CGFloat = 0.9) async -> URL? {
+        await Task.detached(priority: .userInitiated) { () -> URL? in
+            let jpeg = UIImage(data: data)?.jpegData(compressionQuality: quality) ?? data
+            guard !jpeg.isEmpty else { return nil }
+            let dest = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
+            do {
+                try jpeg.write(to: dest, options: .atomic)
+                return dest
+            } catch {
+                return nil
+            }
+        }.value
+    }
+}
+
 /// One-shot resume guard for bridging a callback into a continuation.
 private final class ResumeOnce {
     private let lock = NSLock()

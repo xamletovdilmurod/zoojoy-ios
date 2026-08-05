@@ -141,7 +141,10 @@ final class ChatSocket {
                   payload["created_at"] != nil,  // skip half-baked frames (RN does the same)
                   let blob = try? JSONSerialization.data(withJSONObject: payload),
                   let msg = try? decoder.decode(Message.self, from: blob) else { return }
-            continuation?.yield(.new(msg))
+            // A multi-file send arrives as ONE frame carrying every part
+            // (each with its own id + signed media), so it's expanded into a
+            // `.new` per file — otherwise only the album's head shows up.
+            for part in msg.albumFlattened { continuation?.yield(.new(part)) }
 
         case "message.updated":
             guard let payload = envelope["data"] as? [String: Any],

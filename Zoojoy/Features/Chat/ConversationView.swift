@@ -782,6 +782,12 @@ struct ConversationView: View {
     /// ties can interleave members, which previously split the album back into
     /// one-by-one bubbles. The album is anchored at the position of its first
     /// member; the rest are emitted in-place as part of it.
+    ///
+    /// Members are laid out in TILE order (`albumOrdered`), never in thread
+    /// order. Thread order is `created_at`, which for a half-sent album mixes
+    /// the pick time of the members still uploading with the SERVER time of
+    /// the ones that already landed — so the mosaic used to re-shuffle itself
+    /// as each part confirmed, dragging the caption's tile with it.
     private func albumRows(_ messages: [Message]) -> [ChatRow] {
         // Only group ids that actually have >1 member in this section.
         var counts: [String: Int] = [:]
@@ -794,7 +800,7 @@ struct ConversationView: View {
             if let g = m.mediaGroupId, !g.isEmpty, (counts[g] ?? 0) > 1 {
                 if emitted.contains(g) { continue }
                 emitted.insert(g)
-                rows.append(.album(g, messages.filter { $0.mediaGroupId == g }))
+                rows.append(.album(g, messages.filter { $0.mediaGroupId == g }.albumOrdered))
             } else {
                 rows.append(.single(m))
             }
@@ -806,8 +812,17 @@ struct ConversationView: View {
         let mine = model.isMine(group[0])
         return HStack(spacing: 0) {
             if mine { Spacer(minLength: 40) }
-            AlbumBubble(messages: group, mine: mine) { idx in
+            AlbumBubble(messages: group, mine: mine,
+                        onRetryFailed: model.hasFailedMember(group) ? { model.retryAlbum(group) } : nil) { idx in
                 let m = group[idx]
+                // A tile the server rejected retries in place — the mosaic is
+                // the only surface that member has, so without this a group
+                // could sit half-sent with no way to finish it.
+                if m.sendState == .failed { model.retry(m); return }
+                // A tile still waiting on its own bytes has nothing to open;
+                // one that already has its local file opens normally.
+                let hasBytes = m.localMediaURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+                if m.sendState == .sending, !hasBytes { return }
                 if m.kind == .video {
                     // Play the video member (download-then-play handles both an
                     // own optimistic local file and a received remote clip).
@@ -830,6 +845,11 @@ struct ConversationView: View {
     @ViewBuilder
     private func albumMenu(_ group: [Message]) -> some View {
         let first = group.first
+        if model.hasFailedMember(group) {
+            Button { model.retryAlbum(group) } label: {
+                Label(t("chat.retryFailed", "Отправить снова"), systemImage: "arrow.clockwise")
+            }
+        }
         Button { model.replyTarget = first } label: {
             Label(t("common.reply", "Ответить"), systemImage: "arrowshape.turn.up.left")
         }
@@ -1231,107 +1251,171 @@ struct ConversationView: View {
     /// A picked PhotosPicker item is either an image or a video. Sniff the
     /// supplied content types: a movie/video type routes to the inline-video
     /// send (plays with AVPlayer), everything else is treated as a photo.
+    /// Hard ceiling on one album. The pickers already cap their selection, so
+    /// this only ever matters as a second lock — the server rejects an 11th
+    /// member of a media group with a 400 and creates NOTHING, which would
+    /// surface as a red tile the user cannot explain.
+    private static let albumLimit = 10
+
     private func handlePickedMedia(_ items: [PhotosPickerItem]) {
+        let batch = capped(items)
+        guard !batch.isEmpty else { return }
         // One shared album id when sending more than one; a single pick stays
-        // ungrouped. Items are loaded IN ORDER (the model serializes the actual
-        // uploads via its queue), so bubbles appear in tap order and the
-        // uploads tick one-by-one rather than all at once.
-        let groupId = items.count > 1 ? UUID().uuidString : nil
-        Task {
-            for item in items {
-                let isVideo = item.supportedContentTypes.contains {
-                    $0.conforms(to: .movie) || $0.conforms(to: .video)
-                }
-                if isVideo { await sendPickedVideo(item, groupId: groupId) }
-                else       { await sendPickedImage(item, groupId: groupId) }
+        // ungrouped. Every bubble + durable outbox row is created here, in tap
+        // order and WITHOUT awaiting anything, so the group is fully recorded
+        // before any byte-loading starts; the model's queue then serializes
+        // the actual uploads.
+        let groupId = batch.count > 1 ? UUID().uuidString : nil
+        for (idx, item) in batch.enumerated() {
+            let index = groupId == nil ? nil : idx
+            let isVideo = item.supportedContentTypes.contains {
+                $0.conforms(to: .movie) || $0.conforms(to: .video)
             }
+            if isVideo { sendPickedVideo(item, groupId: groupId, index: index) }
+            else       { sendPickedImage(item, groupId: groupId, index: index) }
         }
     }
 
     /// Telegram-sheet selection: send the chosen library assets in tap order.
     /// >1 share one album id (a mosaic on both ends); each item is sent
     /// independently so a single failure is retried alone.
+    ///
+    /// Nothing is awaited before the bubbles exist. That is what pins the pick
+    /// order (tile `idx` is stamped now, not inferred later from whichever
+    /// upload finished first), keeps the caption + reply anchor on tile 0
+    /// (only the first send consumes the composer's reply target), and makes
+    /// every member durable from frame one — leaving the chat or killing the
+    /// app during an iCloud pull used to drop every part that hadn't loaded.
     private func handlePickedAssets(_ assets: [PHAsset], caption: String?) {
-        guard !assets.isEmpty else { return }
-        let groupId = assets.count > 1 ? UUID().uuidString : nil
-        // Load + insert IN ORDER so the album keeps tap order; the model's
-        // upload queue serializes the actual uploads (one finishes, the next
-        // starts). One caption rides the FIRST member.
+        let batch = capped(assets)
+        guard !batch.isEmpty else { return }
+        let groupId = batch.count > 1 ? UUID().uuidString : nil
+        for (idx, asset) in batch.enumerated() {
+            let cap = idx == 0 ? caption : nil
+            let index = groupId == nil ? nil : idx
+            if asset.mediaType == .video { sendAssetVideo(asset, groupId: groupId, index: index, caption: cap) }
+            else                          { sendAssetImage(asset, groupId: groupId, index: index, caption: cap) }
+        }
+    }
+
+    /// Trim a selection to the album cap, telling the user when anything was
+    /// left behind — a silently dropped pick is the same bug as a silently
+    /// dropped send.
+    private func capped<T>(_ items: [T]) -> [T] {
+        guard items.count > Self.albumLimit else { return items }
+        model.actionError = t("chat.albumLimit", "За раз можно отправить до 10 файлов.")
+        return Array(items.prefix(Self.albumLimit))
+    }
+
+    private func sendAssetImage(_ asset: PHAsset, groupId: String?, index: Int?, caption: String? = nil) {
+        // The bubble + outbox row exist NOW; the (possibly iCloud) full-size
+        // fetch runs inside the queued job. The asset id rides along so a
+        // replay in a later session can re-export the very same photo.
+        let cid = model.sendImageDeferred(filename: "photo.jpg", mime: "image/jpeg",
+                                          mediaGroupId: groupId, mediaGroupIndex: index,
+                                          caption: caption, assetLocalId: asset.localIdentifier) {
+            await PhotoPrep.exportJPEG(asset)
+        }
+        // Fill the tile with the library thumbnail meanwhile, so the mosaic
+        // shows what is being sent instead of an empty square.
         Task {
-            for (idx, asset) in assets.enumerated() {
-                let cap = idx == 0 ? caption : nil
-                if asset.mediaType == .video { await sendAssetVideo(asset, groupId: groupId, caption: cap) }
-                else                          { await sendAssetImage(asset, groupId: groupId, caption: cap) }
+            if let poster = await Self.thumbnailFile(for: asset) {
+                model.attachPreview(clientId: cid, localURL: poster)
             }
         }
     }
 
-    private func sendAssetImage(_ asset: PHAsset, groupId: String?, caption: String? = nil) async {
-        let opts = PHImageRequestOptions()
-        opts.isNetworkAccessAllowed = true
-        opts.deliveryMode = .highQualityFormat
-        let data: Data? = await withCheckedContinuation { cont in
-            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, _ in
-                cont.resume(returning: data)
-            }
-        }
-        guard let data else {
-            model.actionError = t("chat.photoLoadFailed", "Не удалось загрузить фото.")
-            return
-        }
-        // Library photos are often HEIC; hand the server a JPEG.
-        let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) ?? data
-        let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
-        try? jpeg.write(to: url)
-        model.sendImage(data: jpeg, localURL: url, mime: "image/jpeg", filename: "photo.jpg", mediaGroupId: groupId, caption: caption)
-    }
-
-    private func sendAssetVideo(_ asset: PHAsset, groupId: String?, caption: String? = nil) async {
-        // A quick LOCAL-only AVAsset just for the immediate poster (no iCloud
-        // download here — the real bytes are pulled inside prepare()).
-        let opts = PHVideoRequestOptions()
-        opts.isNetworkAccessAllowed = false
-        opts.deliveryMode = .fastFormat
-        let avAsset: AVAsset? = await withCheckedContinuation { cont in
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in
-                cont.resume(returning: av)
-            }
-        }
-        let posterURL = (avAsset as? AVURLAsset)?.url
+    private func sendAssetVideo(_ asset: PHAsset, groupId: String?, index: Int?, caption: String? = nil) {
         // The bubble appears NOW; in the background we copy the ORIGINAL bytes
         // to a durable file (iCloud/security-scope/slow-mo safe) and transcode
         // — falling back to the original so a clip the encoder rejects (HEVC/
         // HDR/Dolby-Vision) still uploads instead of turning to "!".
-        model.sendVideoDeferred(posterURL: posterURL, filename: "video.mp4",
-                                mime: "video/mp4", mediaGroupId: groupId, caption: caption) {
+        // The asset id rides along so the outbox row can re-export the original
+        // bytes if this send is replayed in a later session.
+        let cid = model.sendVideoDeferred(posterURL: nil, filename: "video.mp4",
+                                          mime: "video/mp4", mediaGroupId: groupId,
+                                          mediaGroupIndex: index, caption: caption,
+                                          assetLocalId: asset.localIdentifier) {
             let original = await VideoPrep.exportOriginal(asset)
             return await VideoPrep.prepareUpload(original: original)
         }
+        // A quick LOCAL-only AVAsset just for the poster (no iCloud download
+        // here — the real bytes are pulled inside prepare()). Fetched AFTER the
+        // bubble so it can never hold up the rest of the album; the poster
+        // drops in whenever it resolves.
+        Task {
+            let opts = PHVideoRequestOptions()
+            opts.isNetworkAccessAllowed = false
+            opts.deliveryMode = .fastFormat
+            let avAsset: AVAsset? = await withCheckedContinuation { cont in
+                PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in
+                    cont.resume(returning: av)
+                }
+            }
+            model.attachPreview(clientId: cid, localURL: (avAsset as? AVURLAsset)?.url)
+        }
     }
 
-    private func sendPickedImage(_ item: PhotosPickerItem, groupId: String?) async {
-        guard let data = try? await item.loadTransferable(type: Data.self) else {
-            model.actionError = t("chat.photoLoadFailed", "Не удалось загрузить фото.")
-            return
+    /// A small on-disk JPEG of a library asset, used only as the send-time
+    /// poster for a tile whose real bytes are still being fetched.
+    private static func thumbnailFile(for asset: PHAsset) async -> URL? {
+        let opts = PHImageRequestOptions()
+        opts.deliveryMode = .fastFormat
+        opts.resizeMode = .fast
+        opts.isNetworkAccessAllowed = false
+        let image: UIImage? = await withCheckedContinuation { cont in
+            PHImageManager.default().requestImage(for: asset,
+                                                  targetSize: CGSize(width: 600, height: 600),
+                                                  contentMode: .aspectFill, options: opts) { img, _ in
+                cont.resume(returning: img)
+            }
         }
-        let url = VideoPrep.outboxDir.appendingPathComponent(UUID().uuidString + ".jpg")
-        try? data.write(to: url)
-        model.sendImage(data: data, localURL: url, mime: "image/jpeg", filename: "photo.jpg", mediaGroupId: groupId)
+        guard let data = image?.jpegData(compressionQuality: 0.7) else { return nil }
+        let dest = VideoPrep.outboxDir.appendingPathComponent("poster-\(UUID().uuidString).jpg")
+        do {
+            try data.write(to: dest, options: .atomic)
+            return dest
+        } catch {
+            return nil
+        }
     }
 
-    private func sendPickedVideo(_ item: PhotosPickerItem, groupId: String?) async {
-        // Load as a durable FILE (not Data — nil for HEVC/iCloud/large). The
-        // bubble appears immediately off this original; the transcode to a
-        // network-friendly MP4 happens in the background.
-        guard let movie = try? await item.loadTransferable(type: Movie.self) else {
-            model.actionError = t("chat.videoLoadFailed", "Не удалось загрузить видео. Убедитесь, что оно скачано из iCloud.")
-            return
+    private func sendPickedImage(_ item: PhotosPickerItem, groupId: String?, index: Int?) {
+        // `itemIdentifier` is the library asset id when the picker was granted
+        // library access — it lets a replay in a later session re-derive these
+        // exact bytes. nil (a one-off/limited pick) just means the retry has
+        // only the on-disk copy to work from.
+        let assetId = item.itemIdentifier
+        model.sendImageDeferred(filename: "photo.jpg", mime: "image/jpeg",
+                                mediaGroupId: groupId, mediaGroupIndex: index,
+                                assetLocalId: assetId) {
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let url = await PhotoPrep.write(data) { return url }
+            // The transfer failed (an iCloud original that never came down);
+            // the asset id, when we have one, is a second way in.
+            guard let assetId,
+                  let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetId], options: nil).firstObject
+            else { return nil }
+            return await PhotoPrep.exportJPEG(asset)
         }
-        model.sendVideoDeferred(posterURL: movie.url, filename: "video.mp4",
-                                mime: "video/mp4", mediaGroupId: groupId) {
-            // movie.url is already a durable outbox copy; transcode it, else
-            // upload its original bytes — never fail for a transcode reason.
-            await VideoPrep.prepareUpload(original: movie.url)
+    }
+
+    private func sendPickedVideo(_ item: PhotosPickerItem, groupId: String?, index: Int?) {
+        let assetId = item.itemIdentifier
+        model.sendVideoDeferred(posterURL: nil, filename: "video.mp4",
+                                mime: "video/mp4", mediaGroupId: groupId,
+                                mediaGroupIndex: index, assetLocalId: assetId) {
+            // Load as a durable FILE (not Data — nil for HEVC/iCloud/large),
+            // then transcode it, else upload its original bytes: never fail for
+            // a transcode reason.
+            if let movie = try? await item.loadTransferable(type: Movie.self) {
+                return await VideoPrep.prepareUpload(original: movie.url)
+            }
+            guard let assetId,
+                  let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetId], options: nil).firstObject
+            else { return nil }
+            let original = await VideoPrep.exportOriginal(asset)
+            return await VideoPrep.prepareUpload(original: original)
         }
     }
 

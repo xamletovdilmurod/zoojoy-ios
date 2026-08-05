@@ -44,6 +44,10 @@ enum ChatAPI {
     /// persist the raw bytes so the thread paints instantly on the next
     /// cold open. Incremental/tagged fetches skip the cache so they never
     /// overwrite the full-thread snapshot with a partial slice.
+    ///
+    /// A multi-file send arrives FOLDED (one object carrying every part), so
+    /// the page is expanded back into one row per file — otherwise a refetch
+    /// keeps only each album's head and the rest of the album disappears.
     static func getMessages(_ conversationId: Int,
                             afterId: Int? = nil,
                             taggedSticker: Int? = nil,
@@ -53,17 +57,20 @@ enum ChatAPI {
         if let taggedSticker { query["tagged_sticker"] = String(taggedSticker) }
         let path = "chat/conversations/\(conversationId)/messages/"
         if let cacheKey, afterId == nil, taggedSticker == nil {
-            return try await api.requestListCached(path, query: query, cacheKey: cacheKey)
+            let list: [Message] = try await api.requestListCached(path, query: query, cacheKey: cacheKey)
+            return list.albumsExpanded
         }
-        return try await api.requestList(path, query: query)
+        let list: [Message] = try await api.requestList(path, query: query)
+        return list.albumsExpanded
     }
 
     /// Older page: the up-to-100 messages strictly OLDER than `beforeId`,
     /// returned oldest-first. Drives history scroll-up past the last 100 and
     /// the context loaded after a calendar jump.
     static func getMessagesBefore(_ conversationId: Int, beforeId: Int) async throws -> [Message] {
-        try await api.requestList("chat/conversations/\(conversationId)/messages/",
-                                  query: ["before_id": String(beforeId)])
+        let list: [Message] = try await api.requestList("chat/conversations/\(conversationId)/messages/",
+                                                        query: ["before_id": String(beforeId)])
+        return list.albumsExpanded
     }
 
     struct JumpResult: Decodable { let targetId: Int?; let results: [Message] }
@@ -157,6 +164,7 @@ enum ChatAPI {
                           text: String? = nil,
                           replyTo: Int? = nil,
                           mediaGroupId: String? = nil,
+                          mediaGroupIndex: Int? = nil,
                           isGif: Bool = false,
                           clientId: String? = nil,
                           onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
@@ -164,6 +172,11 @@ enum ChatAPI {
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
         if let mediaGroupId { fields["media_group_id"] = mediaGroupId }
+        // Tile position. One request per file means the server has no way to
+        // infer it, and today it ignores the field — the client orders the
+        // mosaic itself. Sent anyway so the day it does read it, the order
+        // stops depending on which upload finished first.
+        if let mediaGroupIndex { fields["media_group_index"] = String(mediaGroupIndex) }
         if isGif { fields["is_gif"] = "1" }
         if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "image", filename: filename, mime: mime, data: imageData)
@@ -201,12 +214,14 @@ enum ChatAPI {
                           text: String? = nil,
                           replyTo: Int? = nil,
                           mediaGroupId: String? = nil,
+                          mediaGroupIndex: Int? = nil,
                           clientId: String? = nil,
                           onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Message {
         var fields: [String: String] = [:]
         if let text, !text.isEmpty { fields["text"] = text }
         if let replyTo { fields["reply_to"] = String(replyTo) }
         if let mediaGroupId { fields["media_group_id"] = mediaGroupId }
+        if let mediaGroupIndex { fields["media_group_index"] = String(mediaGroupIndex) }
         if let clientId, !clientId.isEmpty { fields["client_id"] = clientId }
         let file = APIClient.MultipartFile(field: "attachment", filename: filename, mime: mime, data: videoData)
         return try await api.upload("chat/conversations/\(conversationId)/messages/",

@@ -75,6 +75,10 @@ struct InlineVideoBubble: View {
         .onTapGesture { handleTap() }
         .onAppear { download.bind(localURL: localURL, remoteURL: remoteURL) }
         .onChange(of: remoteURL) { _, new in download.bind(localURL: localURL, remoteURL: new) }
+        // A deferred send has no file until its transcode lands, so the LOCAL
+        // url arriving has to re-bind too — otherwise the bubble would keep
+        // showing the empty placeholder for the whole upload.
+        .onChange(of: localURL) { _, new in download.bind(localURL: new, remoteURL: remoteURL) }
         // First-frame poster off whichever source we'll play (local cache or
         // the remote stream), refreshed when a download upgrades it to local.
         .task(id: playbackURL) { await loadPoster(playbackURL) }

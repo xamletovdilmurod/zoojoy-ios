@@ -287,6 +287,20 @@ struct Message: Codable, Identifiable, Equatable {
     var sticker: Sticker? = nil
     var taggedSticker: StickerThumb? = nil
     var mediaGroupId: String? = nil
+    /// Tile position inside its album, 0-based. The server stamps it only when
+    /// a whole multi-file send arrives as ONE request; a phone posts one file
+    /// per request, so every part it creates comes back at 0 and the client is
+    /// the authority on order. The pick index is stamped locally at send time
+    /// and carried across the optimistic→confirmed swap, which is what stops
+    /// the mosaic re-tiling into upload-completion order as parts land.
+    var mediaGroupIndex: Int? = nil
+    /// Every part of a multi-file send, in tile order, head included. The
+    /// read endpoints and the socket return an album FOLDED — one object for
+    /// the whole group — so a client that ignores this key sees only the
+    /// group's head and loses the rest of the album on every refetch.
+    /// Transient: `albumFlattened` expands it back into the per-part rows the
+    /// thread stores and renders (re-folded locally by `mediaGroupId`).
+    var album: [Message]? = nil
 
     // Location (DRF DecimalField → arrives as a JSON string)
     var locationLat: FlexibleDouble? = nil
@@ -344,7 +358,7 @@ struct Message: Codable, Identifiable, Equatable {
         case id, sender, text, imageUrl, imageUploadUrl, attachmentUrl,
              attachmentName, attachmentSize, voiceUrl, voiceDuration,
              circleVideoUrl, circlePosterUrl, circleDuration, isGif, sticker, taggedSticker,
-             mediaGroupId, locationLat, locationLon, locationLabel,
+             mediaGroupId, mediaGroupIndex, album, locationLat, locationLon, locationLabel,
              locationLiveUntil, locationUpdatedAt, adoptionAgreement,
              adoptionRequest, reactions, replyTo, isSystem, isRead,
              isDeleted, editedAt, readAt, createdAt, clientId, forwardedFrom
@@ -373,6 +387,8 @@ struct Message: Codable, Identifiable, Equatable {
         sticker          = try? c.decodeIfPresent(Sticker.self, forKey: .sticker)
         taggedSticker    = try? c.decodeIfPresent(StickerThumb.self, forKey: .taggedSticker)
         mediaGroupId     = ChatDecode.string(c, .mediaGroupId)
+        mediaGroupIndex  = ChatDecode.int(c, .mediaGroupIndex)
+        album            = (try? c.decodeIfPresent([Message].self, forKey: .album)) ?? nil
         locationLat      = try? c.decodeIfPresent(FlexibleDouble.self, forKey: .locationLat)
         locationLon      = try? c.decodeIfPresent(FlexibleDouble.self, forKey: .locationLon)
         locationLabel    = ChatDecode.string(c, .locationLabel)
@@ -396,6 +412,80 @@ struct Message: Codable, Identifiable, Equatable {
         // de-dupe + ForEach .id collapse the whole thread to a single row.
         clientId         = ChatDecode.string(c, .clientId).flatMap { $0.isEmpty ? nil : $0 }
         forwardedFrom    = try? c.decodeIfPresent(ForwardedFrom.self, forKey: .forwardedFrom)
+    }
+}
+
+// MARK: - Album folding (server sends a multi-file send as ONE object)
+
+extension Message {
+    /// This row without its nested parts — what actually gets stored.
+    private var albumStripped: Message {
+        guard album != nil else { return self }
+        var m = self
+        m.album = nil
+        return m
+    }
+
+    /// A folded album expanded back into its parts (tile order). A plain
+    /// message expands to itself. The thread keeps ONE row per file — that's
+    /// what carries each part's own id, client_id, reactions and local file,
+    /// and what `albumRows` re-folds into the mosaic.
+    ///
+    /// The head's `media_group_id` and each part's array position are stamped
+    /// onto the parts when the payload leaves them off: without a group id the
+    /// mosaic would immediately split back into one-by-one bubbles, and
+    /// without an index the tile order would fall back to whatever order the
+    /// uploads finished in.
+    var albumFlattened: [Message] {
+        guard let parts = album, parts.count > 1 else { return [albumStripped] }
+        let group = mediaGroupId ?? parts.compactMap(\.mediaGroupId).first
+        // The array's own order IS tile order. Its positions are used unless
+        // the parts already carry a full set of distinct indices of their own
+        // (a folded shape whose members all sit at the column default of 0
+        // would otherwise order the mosaic arbitrarily).
+        let given = parts.map { $0.mediaGroupIndex ?? -1 }
+        let trustGiven = !given.contains(-1) && Set(given).count == parts.count
+        return parts.enumerated().map { i, part in
+            var m = part.albumStripped
+            if m.mediaGroupId == nil { m.mediaGroupId = group }
+            if !trustGiven { m.mediaGroupIndex = i }
+            return m
+        }
+    }
+
+    /// The part of a folded album belonging to `clientId`. A send that the
+    /// server answers idempotently (an outbox replay of an album member)
+    /// comes back as the whole group folded onto its HEAD, so confirming a
+    /// non-head member against the head would bind the bubble to the wrong
+    /// server id. Falls back to the head when nothing matches.
+    func albumPart(matching clientId: String) -> Message {
+        guard let parts = album, parts.count > 1 else { return albumStripped }
+        return (parts.first { $0.clientId == clientId } ?? parts[0]).albumStripped
+    }
+}
+
+extension Array where Element == Message {
+    /// Expand every folded album in a fetched page into its loose parts.
+    var albumsExpanded: [Message] { flatMap(\.albumFlattened) }
+
+    /// The parts of one album in TILE order — the order the files were picked
+    /// in, not the order their uploads happened to finish.
+    ///
+    /// `media_group_index` only orders the group when the parts actually carry
+    /// different ones: a locally-stamped batch does, and so does a multi-file
+    /// send the server split itself. One-request-per-file (what a phone does)
+    /// leaves every part at the column default of 0, and then the only order
+    /// that exists is creation order — server `created_at` then row id, which
+    /// is upload order and, because uploads are serialized, pick order.
+    var albumOrdered: [Message] {
+        let indices = map { $0.mediaGroupIndex ?? 0 }
+        if Set(indices).count == count {
+            return sorted { ($0.mediaGroupIndex ?? 0) < ($1.mediaGroupIndex ?? 0) }
+        }
+        return sorted {
+            let ca = $0.createdAt ?? .distantPast, cb = $1.createdAt ?? .distantPast
+            return ca != cb ? ca < cb : $0.id < $1.id
+        }
     }
 }
 

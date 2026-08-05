@@ -505,6 +505,10 @@ struct DownloadableImage: View {
         }
         .onAppear { download.bind(localURL: localURL, remoteURL: remoteURL) }
         .onChange(of: remoteURL) { _, new in download.bind(localURL: localURL, remoteURL: new) }
+        // A deferred send is repointed at its local file only once the bytes
+        // exist, so the LOCAL url changing has to re-bind too — otherwise the
+        // bubble sits on its placeholder for the whole upload.
+        .onChange(of: localURL) { _, new in download.bind(localURL: new, remoteURL: remoteURL) }
         .task(id: download.localURL) { decode(download.localURL) }
     }
 

@@ -1,6 +1,7 @@
 import SwiftUI
 import CoreLocation
 import Combine
+import Photos
 import os
 
 /// Cache-slot instrumentation for the circle send→re-enter path (subsystem
@@ -278,7 +279,9 @@ final class ConversationViewModel: ObservableObject {
         }
         if messages.isEmpty,
            let cached: [Message] = ResponseCache.shared.list(for: messagesCacheKey) {
-            merge(serverMessages: cached)
+            // The cached bytes can be a raw server page, where a multi-file
+            // send is one folded object — expand it so the album paints whole.
+            merge(serverMessages: cached.albumsExpanded)
         }
         // Restore the per-chat composer draft (Telegram-style). Skipped when
         // a draft is already in hand (e.g. the field was just typed into
@@ -288,8 +291,11 @@ final class ConversationViewModel: ObservableObject {
                 draft = saved
             }
         }
-        // Paint any still-pending sends from a previous session immediately so
-        // a "sending" message never vanishes on re-enter.
+        // Sweep failures the user walked away from a week ago, then paint every
+        // remaining pending send from a previous session immediately — so a
+        // message that was still uploading (or that the server rejected) is
+        // right there on re-enter instead of having vanished.
+        PendingOutbox.shared.pruneStale(conversationId)
         restorePendingBubbles()
         Task {
             await loadConversation()
@@ -465,7 +471,7 @@ final class ConversationViewModel: ObservableObject {
         if incoming.clientId == nil { incoming.clientId = clientIdByServerId[incoming.id] }
         if let cid = incoming.clientId,
            let i = messages.firstIndex(where: { $0.clientId == cid }) {
-            preserveLocalMedia(&incoming, from: messages[i])
+            preserveLocalState(&incoming, from: messages[i])
             incoming.sendState = .sent
             messages[i] = incoming
             clientIdByServerId[incoming.id] = cid
@@ -537,7 +543,7 @@ final class ConversationViewModel: ObservableObject {
             if srv.clientId == nil { srv.clientId = clientIdByServerId[srv.id] }
             // Carry forward the user's local media + any clientId match.
             if let existing = messages.first(where: { $0.id == srv.id || ($0.clientId != nil && $0.clientId == srv.clientId) }) {
-                preserveLocalMedia(&srv, from: existing)
+                preserveLocalState(&srv, from: existing)
                 if srv.clientId == nil { srv.clientId = existing.clientId }
             }
             srv.sendState = .sent
@@ -557,8 +563,24 @@ final class ConversationViewModel: ObservableObject {
         messages = result.filter { seenKeys.insert($0.stableKey).inserted }
     }
 
-    private func preserveLocalMedia(_ target: inout Message, from existing: Message) {
-        if target.localMediaURL == nil { target.localMediaURL = existing.localMediaURL }
+    /// Carry the parts of a row the server does not know about onto its
+    /// freshly-fetched twin: the local file being uploaded, and the album tile
+    /// index. The index matters because the server stamps 0 on every part a
+    /// phone sends (one request per file), so taking its value at face value
+    /// would drop the pick order the moment a part confirmed and re-tile the
+    /// mosaic in upload-completion order.
+    private func preserveLocalState(_ target: inout Message, from existing: Message) {
+        // Only a file that ACTUALLY exists: a deferred send reserves a path
+        // before its bytes are produced, and carrying that reservation onto a
+        // confirmed row would peg the bubble to a file that never appears
+        // instead of letting it fall back to the server's media.
+        if target.localMediaURL == nil, let local = existing.localMediaURL,
+           !local.isFileURL || FileManager.default.fileExists(atPath: local.path) {
+            target.localMediaURL = local
+        }
+        if (target.mediaGroupIndex ?? 0) == 0, let local = existing.mediaGroupIndex {
+            target.mediaGroupIndex = local
+        }
     }
 
     /// Encoder that writes the SAME wire shape `APIClient.decoder` reads back
@@ -711,7 +733,8 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
-    func sendImage(data: Data, localURL: URL?, mime: String, filename: String, mediaGroupId: String? = nil, caption: String? = nil) {
+    func sendImage(data: Data, localURL: URL?, mime: String, filename: String,
+                   mediaGroupId: String? = nil, mediaGroupIndex: Int? = nil, caption: String? = nil) {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
@@ -723,23 +746,110 @@ final class ConversationViewModel: ObservableObject {
         opt.imageUploadUrl = localURL?.absoluteString
         opt.replyTo = reply
         opt.mediaGroupId = mediaGroupId
+        opt.mediaGroupIndex = mediaGroupIndex
         opt.uploadProgress = 0
         insertSorted(opt)
         PendingOutbox.shared.add(PendingMessage(
             clientId: cid, conversationId: conversationId, kind: "image", text: caption, replyTo: reply,
             localPath: localURL?.path, filename: filename, mime: mime,
-            mediaGroupId: mediaGroupId, createdAt: Date()))
+            mediaGroupId: mediaGroupId, mediaGroupIndex: mediaGroupIndex, createdAt: Date()))
         let sink = progressSink(for: cid)
         enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
+            guard !self.isCancelled(cid) else { return }
             do {
                 let real = try await ChatAPI.sendImage(self.conversationId, imageData: data,
                                                         filename: filename, mime: mime, text: caption, replyTo: reply,
                                                         mediaGroupId: mediaGroupId,
+                                                        mediaGroupIndex: mediaGroupIndex,
                                                         clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
             } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
+    }
+
+    /// Optimistic photo send whose BYTES are produced lazily, after the bubble
+    /// and its durable outbox row already exist — the photo twin of
+    /// `sendVideoDeferred`, and the reason a picked album can no longer lose
+    /// members. Picking N photos used to load each one (an iCloud pull, for a
+    /// photo not on the device) BEFORE anything durable was written, so leaving
+    /// the chat or killing the app mid-batch dropped every part that hadn't got
+    /// that far, and a load that simply returned nil dropped its part with
+    /// nothing but a toast. Now the row exists from frame one and a `prepare`
+    /// that yields nothing fails VISIBLY, with a retry.
+    ///
+    /// `prepare` returns the file to upload (a JPEG in the outbox dir), or nil
+    /// to fail that bubble.
+    @discardableResult
+    func sendImageDeferred(filename: String, mime: String,
+                           mediaGroupId: String?, mediaGroupIndex: Int? = nil,
+                           caption: String? = nil, assetLocalId: String? = nil,
+                           prepare: @escaping () async -> URL?) -> String {
+        let reply = replyTarget?.id
+        replyTarget = nil
+        let cid = mintClientId()
+        var opt = optimisticBase(clientId: cid)
+        opt.text = caption ?? ""
+        opt.replyTo = reply
+        opt.mediaGroupId = mediaGroupId
+        opt.mediaGroupIndex = mediaGroupIndex
+        opt.uploadProgress = 0
+        // A photo bubble is recognised BY ITS URL, so a row with none would
+        // render as an empty text bubble until the bytes arrive. Point it at a
+        // reserved (never written) path instead: the cell reads as a photo,
+        // paints its placeholder + upload ring, and repoints to the real file
+        // the moment `prepare` yields one.
+        let reserved = Self.reservedMediaURL(clientId: cid, ext: "jpg")
+        opt.localMediaURL = reserved
+        opt.imageUploadUrl = reserved.absoluteString
+        insertSorted(opt)
+        let stamp = opt.createdAt ?? Date()
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "image", text: caption, replyTo: reply,
+            filename: filename, mime: mime,
+            mediaGroupId: mediaGroupId, mediaGroupIndex: mediaGroupIndex, createdAt: stamp,
+            needsPrepare: true, assetLocalId: assetLocalId))
+        let sink = progressSink(for: cid)
+        enqueueUpload(clientId: cid) { [weak self] in
+            guard let self else { return }
+            guard !self.isCancelled(cid) else { return }
+            guard let fileURL = await prepare(),
+                  let data = try? await Task.detached(priority: .userInitiated, operation: {
+                      try Data(contentsOf: fileURL)
+                  }).value, !data.isEmpty else {
+                self.markFailed(clientId: cid)
+                return
+            }
+            guard !self.isCancelled(cid) else { return }
+            self.fullLocalClientIds.insert(cid)
+            if let i = self.messages.firstIndex(where: { $0.clientId == cid }) {
+                self.messages[i].localMediaURL = fileURL
+                self.messages[i].imageUploadUrl = fileURL.absoluteString
+                self.messages[i].attachmentSize = data.count
+            }
+            PendingOutbox.shared.add(PendingMessage(
+                clientId: cid, conversationId: self.conversationId, kind: "image", text: caption, replyTo: reply,
+                localPath: fileURL.path, filename: filename, mime: mime,
+                mediaGroupId: mediaGroupId, mediaGroupIndex: mediaGroupIndex, createdAt: stamp,
+                needsPrepare: false, assetLocalId: assetLocalId))
+            do {
+                let real = try await ChatAPI.sendImage(self.conversationId, imageData: data,
+                                                       filename: filename, mime: mime, text: caption, replyTo: reply,
+                                                       mediaGroupId: mediaGroupId,
+                                                       mediaGroupIndex: mediaGroupIndex,
+                                                       clientId: cid, onProgress: sink)
+                self.confirm(clientId: cid, with: real)
+            } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
+        }
+        return cid
+    }
+
+    /// A reserved (deliberately non-existent) file path for a send whose bytes
+    /// haven't been produced yet. Derived from the clientId so the same bubble
+    /// resolves to the same path across a restore, and never collides with a
+    /// real outbox file (which is UUID-named).
+    static func reservedMediaURL(clientId: String, ext: String) -> URL {
+        VideoPrep.outboxDir.appendingPathComponent("reserved-\(clientId).\(ext)")
     }
 
     func sendFile(data: Data, localURL: URL?, filename: String, mime: String) {
@@ -773,7 +883,8 @@ final class ConversationViewModel: ObservableObject {
     /// Optimistic video send. Inserts a video bubble carrying the LOCAL file
     /// URL (so it plays inline immediately) and uploads on the attachment
     /// field with a live progress ring — distinct from the round circle.
-    func sendVideo(data: Data, localURL: URL?, filename: String, mime: String, mediaGroupId: String? = nil) {
+    func sendVideo(data: Data, localURL: URL?, filename: String, mime: String,
+                   mediaGroupId: String? = nil, mediaGroupIndex: Int? = nil) {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
@@ -785,19 +896,22 @@ final class ConversationViewModel: ObservableObject {
         opt.localMediaURL = localURL
         opt.replyTo = reply
         opt.mediaGroupId = mediaGroupId
+        opt.mediaGroupIndex = mediaGroupIndex
         opt.uploadProgress = 0
         insertSorted(opt)
         PendingOutbox.shared.add(PendingMessage(
             clientId: cid, conversationId: conversationId, kind: "video", replyTo: reply,
             localPath: localURL?.path, filename: filename, mime: mime,
-            mediaGroupId: mediaGroupId, createdAt: Date()))
+            mediaGroupId: mediaGroupId, mediaGroupIndex: mediaGroupIndex, createdAt: Date()))
         let sink = progressSink(for: cid)
         enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
+            guard !self.isCancelled(cid) else { return }
             do {
                 let real = try await ChatAPI.sendVideo(self.conversationId, videoData: data,
                                                        filename: filename, mime: mime,
                                                        replyTo: reply, mediaGroupId: mediaGroupId,
+                                                       mediaGroupIndex: mediaGroupIndex,
                                                        clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
             } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
@@ -812,9 +926,12 @@ final class ConversationViewModel: ObservableObject {
     /// (shown as a retryable failed message, so a bad video never silently
     /// vanishes from the batch). `posterURL` is an immediately-available local
     /// file used only for the first-frame poster while it sends.
+    @discardableResult
     func sendVideoDeferred(posterURL: URL?, filename: String, mime: String,
-                           mediaGroupId: String?, caption: String? = nil,
-                           prepare: @escaping () async -> URL?) {
+                           mediaGroupId: String?, mediaGroupIndex: Int? = nil,
+                           caption: String? = nil,
+                           assetLocalId: String? = nil,
+                           prepare: @escaping () async -> URL?) -> String {
         let reply = replyTarget?.id
         replyTarget = nil
         let cid = mintClientId()
@@ -822,18 +939,42 @@ final class ConversationViewModel: ObservableObject {
         var opt = optimisticBase(clientId: cid)
         opt.text = caption ?? ""
         opt.attachmentName = filename
-        opt.attachmentUrl = posterURL?.absoluteString
-        opt.localMediaURL = posterURL
+        // Same reservation as the deferred photo: with no poster yet, an empty
+        // attachment url would make the row read as TEXT and the album cell
+        // would be blank. A reserved .mp4 path keeps it a video bubble until
+        // `attachPreview` / the transcode repoints it at real bytes.
+        let placeholder = posterURL ?? Self.reservedMediaURL(clientId: cid, ext: "mp4")
+        opt.attachmentUrl = placeholder.absoluteString
+        // The reservation is used as the LOCAL url too: a bubble pointed at a
+        // local file resolves instantly to "nothing to download", where a
+        // reserved REMOTE url would send the media layer chasing a file:// it
+        // can never fetch.
+        opt.localMediaURL = placeholder
         opt.replyTo = reply
         opt.mediaGroupId = mediaGroupId
+        opt.mediaGroupIndex = mediaGroupIndex
         opt.uploadProgress = 0
         insertSorted(opt)
+        // Durable from frame ONE, before the job is even queued. Uploads are
+        // serialized, so picking N videos leaves N-1 of them waiting behind
+        // the first one's transcode — and both the queue and the optimistic
+        // bubble are view-model state that dies with the screen. The outbox
+        // row is the only thing that survives leaving the chat, so it has to
+        // exist from the moment the bubble does, not from when the transcode
+        // finishes. It is repointed at the prepared file below.
+        let stamp = opt.createdAt ?? Date()
+        PendingOutbox.shared.add(PendingMessage(
+            clientId: cid, conversationId: conversationId, kind: "video", text: caption, replyTo: reply,
+            localPath: posterURL?.path, filename: filename, mime: mime,
+            mediaGroupId: mediaGroupId, mediaGroupIndex: mediaGroupIndex, createdAt: stamp,
+            needsPrepare: true, assetLocalId: assetLocalId))
         let sink = progressSink(for: cid)
         // The whole transcode + upload runs as ONE queued job, so several
         // picked videos transcode + upload one at a time (the bubbles already
         // appeared above) instead of all transcoding/uploading at once.
         enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
+            guard !self.isCancelled(cid) else { return }
             // Read the (possibly large) transcoded file OFF the main actor so
             // the UI doesn't freeze (mirrors sendCircle).
             guard let uploadURL = await prepare(),
@@ -843,27 +984,57 @@ final class ConversationViewModel: ObservableObject {
                 self.markFailed(clientId: cid)
                 return
             }
+            guard !self.isCancelled(cid) else { return }
             // Repoint the bubble at the transcoded file now that it exists, so
             // the poster, a retry, and the pre-cache all use the actual uploaded
             // bytes — the original library file can be security-scoped/short-lived.
+            self.fullLocalClientIds.insert(cid)
             if let i = self.messages.firstIndex(where: { $0.clientId == cid }) {
                 self.messages[i].localMediaURL = uploadURL
                 self.messages[i].attachmentUrl = uploadURL.absoluteString
                 self.messages[i].attachmentSize = data.count
             }
-            // Persist to the outbox only now that the real upload bytes exist,
-            // so a failed upload retries the transcoded file (not the original).
+            // Repoint the (already durable) row at the transcoded file, so a
+            // retry re-sends the prepared bytes instead of redoing the export.
+            // Same clientId + same createdAt, so it replaces itself in place
+            // and the album keeps its send order on a restore.
             PendingOutbox.shared.add(PendingMessage(
                 clientId: cid, conversationId: self.conversationId, kind: "video", text: caption, replyTo: reply,
                 localPath: uploadURL.path, filename: filename, mime: mime,
-                mediaGroupId: mediaGroupId, createdAt: Date()))
+                mediaGroupId: mediaGroupId, mediaGroupIndex: mediaGroupIndex, createdAt: stamp,
+                needsPrepare: false, assetLocalId: assetLocalId))
             do {
                 let real = try await ChatAPI.sendVideo(self.conversationId, videoData: data,
                                                        filename: filename, mime: mime, text: caption,
                                                        replyTo: reply, mediaGroupId: mediaGroupId,
+                                                       mediaGroupIndex: mediaGroupIndex,
                                                        clientId: cid, onProgress: sink)
                 self.confirm(clientId: cid, with: real)
             } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
+        }
+        return cid
+    }
+
+    /// Repoint a still-sending bubble at a locally-available preview file (a
+    /// picked clip's first-frame source). Lets the picker hand the poster over
+    /// asynchronously WITHOUT holding up the album: every bubble + outbox row
+    /// is created synchronously in pick order first, and each poster drops in
+    /// whenever its own fetch resolves. Ignored once the send has moved on, so
+    /// it can never overwrite the prepared upload file.
+    func attachPreview(clientId: String, localURL: URL?) {
+        guard let localURL, localURL.isFileURL,
+              FileManager.default.fileExists(atPath: localURL.path),
+              let i = messages.firstIndex(where: { $0.clientId == clientId }),
+              messages[i].sendState == .sending else { return }
+        // Only fills an EMPTY slot (nothing, or a reservation whose bytes were
+        // never produced) — never overwrites a real file the send already has.
+        if let current = messages[i].localMediaURL,
+           FileManager.default.fileExists(atPath: current.path) { return }
+        messages[i].localMediaURL = localURL
+        if messages[i].kind == .image {
+            messages[i].imageUploadUrl = localURL.absoluteString
+        } else {
+            messages[i].attachmentUrl = localURL.absoluteString
         }
     }
 
@@ -1052,14 +1223,25 @@ final class ConversationViewModel: ObservableObject {
         }
     }
 
-    private func confirm(clientId: String, with real: Message) {
+    private func confirm(clientId: String, with response: Message) {
+        // An idempotent replay of an album member answers with the whole group
+        // folded onto its head, so bind to THIS member's part — not the head.
+        var real = response.albumPart(matching: clientId)
+        // Cancelled while the bytes were already on the wire: the send landed,
+        // but the user asked for it gone. Reap the row and drop the echo rather
+        // than resurrecting a bubble they deleted.
+        if isCancelled(clientId) {
+            fullLocalClientIds.remove(clientId)
+            PendingOutbox.shared.remove(clientId: clientId, conversationId: conversationId)
+            if real.id > 0 { Task { try? await ChatAPI.deleteMessage(real.id) } }
+            return
+        }
         guard let i = messages.firstIndex(where: { $0.clientId == clientId }) else {
             insertSorted(real)
             return
         }
-        var real = real
         real.clientId = clientId
-        preserveLocalMedia(&real, from: messages[i])
+        preserveLocalState(&real, from: messages[i])
         // Pre-seed the media cache: copy the just-sent local file into the
         // deterministic slot keyed by the SERVER url the send returned. On a
         // later re-entry a fresh bubble has no `localMediaURL` (the temp file
@@ -1143,16 +1325,32 @@ final class ConversationViewModel: ObservableObject {
 
     private func markFailed(clientId: String) {
         fullLocalClientIds.remove(clientId)
-        // REMOVE it from the durable outbox (Telegram parity): a genuinely
-        // rejected send shows its failed bubble + retry THIS session, but must
-        // not re-appear as a ghost "Не удалось" card every time the chat is
-        // re-opened. (Transient/offline errors never reach markFailed — they
-        // stay pending and resend on reconnect.) retry(_:) rebuilds the outbox
-        // row from the live failed bubble, so in-session retry still works.
-        PendingOutbox.shared.remove(clientId: clientId, conversationId: conversationId)
+        guard !isCancelled(clientId) else {
+            PendingOutbox.shared.remove(clientId: clientId, conversationId: conversationId)
+            return
+        }
+        // FLAG the durable row rather than deleting it. A rejected send has to
+        // outlive the screen: an album member that fails while its siblings go
+        // through must still be sitting there, red and retryable, after you
+        // leave the chat or the app is force-quit — vanishing silently is the
+        // whole complaint. It can't become the old "ghost" (a failed card that
+        // came back forever) because retry now reuses this exact row and its
+        // clientId, so a success reaps it; `pruneStale` sweeps rows the user
+        // abandoned. Transient/offline errors never reach here — those stay
+        // pending and resend on reconnect.
+        PendingOutbox.shared.markFailed(clientId: clientId, conversationId: conversationId)
         guard let i = messages.firstIndex(where: { $0.clientId == clientId }) else { return }
         messages[i].sendState = .failed
         messages[i].uploadProgress = nil
+    }
+
+    /// Sends the user cancelled (deleted the unsent bubble) this session. A
+    /// queued job checks this before each network step, so a cancel can't be
+    /// undone by an upload that was already in flight re-inserting the row.
+    private var cancelledClientIds: Set<String> = []
+
+    private func isCancelled(_ clientId: String) -> Bool {
+        cancelledClientIds.contains(clientId)
     }
 
     // MARK: - Outbox (pending-send persistence)
@@ -1162,24 +1360,48 @@ final class ConversationViewModel: ObservableObject {
     /// app) is right there instead of vanishing. Reconciliation/retry happens
     /// after the server fetch (`reconcileOutbox`).
     private func restorePendingBubbles() {
-        for p in PendingOutbox.shared.load(conversationId) {
-            // A failed send is transient — never re-paint it as a ghost on open
-            // (reconcileOutbox reaps the row); only restore still-pending sends.
-            if p.failed { continue }
+        // Sort by the ORIGINAL send time: `add` rewrites a row by removing and
+        // re-appending it, so on-disk order stops tracking send order once an
+        // album member has been repointed at its prepared file.
+        let rows = PendingOutbox.shared.load(conversationId)
+            .sorted { $0.createdAt < $1.createdAt }
+        // Unsent bubbles belong at the BOTTOM of the thread (their eventual
+        // server created_at is the upload time, not the pick time), so they're
+        // stamped from now — spaced 1ms apart so `chatOrderAsc` keeps them in
+        // send order. Without the spacing equal timestamps tie and the
+        // tiebreak falls to id, which is minted descending here and would
+        // reverse the mosaic.
+        let base = Date()
+        var slot = 0
+        for p in rows {
             if messages.contains(where: { $0.clientId == p.clientId }) { continue }
             var opt = optimisticBase(clientId: p.clientId)
             opt.text = p.text ?? ""
             opt.replyTo = p.replyTo
-            opt.sendState = .sending
-            // Carry the album group id onto the restored bubble so a still-
-            // uploading album left mid-send re-groups into one album bubble on
-            // re-enter instead of splitting back into one-by-one media.
+            // A row flagged failed comes back RED and retryable, not gone. This
+            // is what stops an album member the server rejected from silently
+            // disappearing the moment the chat (or the app) is re-opened.
+            opt.sendState = p.failed ? .failed : .sending
+            opt.uploadProgress = p.failed ? nil : 0
+            opt.createdAt = base.addingTimeInterval(Double(slot) * 0.001)
+            slot += 1
+            // Carry the album group id + tile position onto the restored bubble
+            // so a still-uploading album left mid-send re-groups into ONE album
+            // bubble, in pick order, instead of splitting back into one-by-one
+            // media in whatever order the uploads happened to finish.
             opt.mediaGroupId = p.mediaGroupId
+            opt.mediaGroupIndex = p.mediaGroupIndex
+            // A deferred send whose bytes were never produced has no file yet;
+            // it still has to read as a photo/video rather than an empty text
+            // bubble, so fall back to the same reserved path the live send uses.
             let url = p.localPath.map { URL(fileURLWithPath: $0) }
+            func placeholder(_ ext: String) -> URL {
+                url ?? Self.reservedMediaURL(clientId: p.clientId, ext: ext)
+            }
             switch p.kind {
-            case "image":  opt.localMediaURL = url; opt.imageUploadUrl = url?.absoluteString
+            case "image":  opt.localMediaURL = placeholder("jpg"); opt.imageUploadUrl = placeholder("jpg").absoluteString
             case "file":   opt.localMediaURL = url; opt.attachmentUrl = url?.absoluteString; opt.attachmentName = p.filename
-            case "video":  opt.localMediaURL = url; opt.attachmentUrl = url?.absoluteString; opt.attachmentName = p.filename
+            case "video":  opt.localMediaURL = placeholder("mp4"); opt.attachmentUrl = placeholder("mp4").absoluteString; opt.attachmentName = p.filename
             case "voice":  opt.localMediaURL = url; opt.voiceUrl = url?.absoluteString; opt.voiceDuration = p.duration
             case "circle": opt.localMediaURL = url; opt.circleVideoUrl = url?.absoluteString; opt.circleDuration = p.duration
                            if url != nil { fullLocalClientIds.insert(p.clientId) }
@@ -1194,15 +1416,18 @@ final class ConversationViewModel: ObservableObject {
     /// never sent, so retry it. Avoids duplicates from re-sending a message the
     /// server already has.
     private func reconcileOutbox() {
-        for p in PendingOutbox.shared.load(conversationId) {
+        // Oldest first, so a resumed album re-queues in PICK order — the upload
+        // queue is FIFO, and disk order can predate the in-place rewrite that
+        // keeps a repointed member in its original slot.
+        for p in PendingOutbox.shared.load(conversationId).sorted(by: { $0.createdAt < $1.createdAt }) {
             let landed = messages.contains { $0.clientId == p.clientId && $0.id > 0 }
             if landed {
                 PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
             } else if p.failed {
-                // Reap any failed row left on disk (markFailed no longer writes
-                // them, but older builds did) so a stale "Не удалось" ghost
-                // clears on the next open instead of lingering.
-                PendingOutbox.shared.remove(clientId: p.clientId, conversationId: conversationId)
+                // A rejected send is NOT auto-retried (that's what made the old
+                // failure storm) and NOT reaped — its red bubble stays put with
+                // its retry until the user acts or `pruneStale` sweeps it.
+                continue
             } else {
                 resendPending(p)
             }
@@ -1216,22 +1441,53 @@ final class ConversationViewModel: ObservableObject {
         // item that's already uploading.
         enqueueUpload(clientId: cid) { [weak self] in
             guard let self else { return }
+            guard !self.isCancelled(cid) else { return }
+            var p = p
             do {
                 if p.kind == "text" {
                     let real = try await ChatAPI.sendMessage(self.conversationId, text: p.text ?? "", replyTo: reply, clientId: cid)
                     self.confirm(clientId: cid, with: real); return
                 }
+                // The row does NOT yet point at usable upload bytes when either
+                // the library fetch / transcode was still queued behind a
+                // sibling when the chat closed (`needsPrepare`), or the file it
+                // was written with is gone — the outbox lives in Caches, which
+                // iOS reaps under pressure, and that used to turn a days-old
+                // pending album into a wall of permanent failures. Only photos
+                // and videos can be re-derived (they carry the library asset
+                // id); a voice note or a document has one copy and no source.
+                let bytesReady = p.localPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+                let derivable = p.kind == "image" || p.kind == "video"
+                if derivable, p.needsPrepare == true || !bytesReady {
+                    guard let prepared = await Self.prepareRestoredMedia(p) else {
+                        self.markFailed(clientId: cid); return
+                    }
+                    guard !self.isCancelled(cid) else { return }
+                    p.localPath = prepared.path
+                    p.needsPrepare = false
+                    PendingOutbox.shared.add(p)
+                    self.fullLocalClientIds.insert(cid)
+                    if let i = self.messages.firstIndex(where: { $0.clientId == cid }) {
+                        self.messages[i].localMediaURL = prepared
+                        if p.kind == "image" {
+                            self.messages[i].imageUploadUrl = prepared.absoluteString
+                        } else {
+                            self.messages[i].attachmentUrl = prepared.absoluteString
+                        }
+                    }
+                }
                 guard let path = p.localPath, FileManager.default.fileExists(atPath: path) else { self.markFailed(clientId: cid); return }
                 let data = try await Task.detached(priority: .userInitiated) {
                     try Data(contentsOf: URL(fileURLWithPath: path))
                 }.value
+                guard !self.isCancelled(cid) else { return }
                 let sink = self.progressSink(for: cid)
                 let convoId = self.conversationId
                 let real: Message
                 switch p.kind {
-                case "image":  real = try await ChatAPI.sendImage(convoId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
+                case "image":  real = try await ChatAPI.sendImage(convoId, imageData: data, filename: p.filename ?? "photo.jpg", mime: p.mime ?? "image/jpeg", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, mediaGroupIndex: p.mediaGroupIndex, clientId: cid, onProgress: sink)
                 case "file":   real = try await ChatAPI.sendAttachment(convoId, fileData: data, filename: p.filename ?? "file", mime: p.mime ?? "application/octet-stream", replyTo: reply, clientId: cid, onProgress: sink)
-                case "video":  real = try await ChatAPI.sendVideo(convoId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, clientId: cid, onProgress: sink)
+                case "video":  real = try await ChatAPI.sendVideo(convoId, videoData: data, filename: p.filename ?? "video.mp4", mime: p.mime ?? "video/mp4", text: p.text, replyTo: reply, mediaGroupId: p.mediaGroupId, mediaGroupIndex: p.mediaGroupIndex, clientId: cid, onProgress: sink)
                 case "voice":  real = try await ChatAPI.sendVoice(convoId, audioData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
                 case "circle": real = try await ChatAPI.sendCircleVideo(convoId, videoData: data, duration: p.duration ?? 0, replyTo: reply, clientId: cid, onProgress: sink)
                 default: self.markFailed(clientId: cid); return
@@ -1239,6 +1495,32 @@ final class ConversationViewModel: ObservableObject {
                 self.confirm(clientId: cid, with: real)
             } catch { if !self.isTransient(error) { self.markFailed(clientId: cid) } }
         }
+    }
+
+    /// Re-derive the upload file for a restored send whose bytes were never
+    /// produced. Prefers the path the row was written with; when that file is
+    /// gone (a Photos-library URL is only valid for the session that vended it,
+    /// and the outbox lives in Caches, which the OS may reap) it re-exports the
+    /// original from the asset id. nil means the send genuinely cannot be
+    /// completed — the caller turns that into a visible, retryable failure.
+    private static func prepareRestoredMedia(_ p: PendingMessage) async -> URL? {
+        let onDisk: URL? = p.localPath
+            .map { URL(fileURLWithPath: $0) }
+            .flatMap { FileManager.default.isReadableFile(atPath: $0.path) ? $0 : nil }
+        let asset = p.assetLocalId.flatMap {
+            PHAsset.fetchAssets(withLocalIdentifiers: [$0], options: nil).firstObject
+        }
+        if p.kind == "image" {
+            if let onDisk, VideoPrep.fileSize(onDisk) > 0 { return onDisk }
+            guard let asset else { return nil }
+            return await PhotoPrep.exportJPEG(asset)
+        }
+        var original = onDisk
+        if original == nil, let asset {
+            original = await VideoPrep.exportOriginal(asset)
+        }
+        guard original != nil else { return nil }
+        return await VideoPrep.prepareUpload(original: original)
     }
 
     /// Retry a failed send by REUSING the same clientId + the existing outbox
@@ -1256,13 +1538,31 @@ final class ConversationViewModel: ObservableObject {
             return
         }
         p.failed = false
+        // A retry can be raised on a bubble the user cancelled earlier in the
+        // session (the row is gone, but a stale copy of the Message may still
+        // be held by a menu); clear the tombstone so this attempt is allowed.
+        cancelledClientIds.remove(cid)
         if let i = messages.firstIndex(where: { $0.clientId == cid }) {
             messages[i].sendState = .sending
             messages[i].uploadProgress = p.kind == "text" ? nil : 0
         }
-        if p.kind != "text", p.localPath != nil { fullLocalClientIds.insert(cid) }
+        if p.kind != "text", let path = p.localPath,
+           FileManager.default.fileExists(atPath: path) { fullLocalClientIds.insert(cid) }
         PendingOutbox.shared.add(p)          // overwrite the same-cid row, failed:false
         resendPending(p)
+    }
+
+    /// Retry every failed member of one album in tile order, so a group that
+    /// came out half-sent can be completed in one action instead of tapping
+    /// each red tile. Untouched members keep going / stay sent.
+    func retryAlbum(_ group: [Message]) {
+        for m in group.albumOrdered where m.sendState == .failed { retry(m) }
+    }
+
+    /// True when at least one member of this group failed — drives the album's
+    /// «Отправить снова» affordance.
+    func hasFailedMember(_ group: [Message]) -> Bool {
+        group.contains { $0.sendState == .failed }
     }
 
     /// Rebuild a `PendingMessage` from a failed optimistic bubble when its
@@ -1283,12 +1583,14 @@ final class ConversationViewModel: ObservableObject {
             return PendingMessage(clientId: clientId, conversationId: conversationId, kind: "text",
                                   text: msg.text, replyTo: msg.replyTo, createdAt: msg.createdAt ?? Date())
         }
-        guard let local = msg.localMediaURL, local.isFileURL else { return nil }
+        guard let local = msg.localMediaURL, local.isFileURL,
+              FileManager.default.fileExists(atPath: local.path) else { return nil }
         return PendingMessage(clientId: clientId, conversationId: conversationId, kind: kindStr,
                               text: msg.text.isEmpty ? nil : msg.text, replyTo: msg.replyTo,
                               localPath: local.path, filename: msg.attachmentName, mime: nil,
                               duration: msg.voiceDuration ?? msg.circleDuration,
-                              mediaGroupId: msg.mediaGroupId, createdAt: msg.createdAt ?? Date())
+                              mediaGroupId: msg.mediaGroupId, mediaGroupIndex: msg.mediaGroupIndex,
+                              createdAt: msg.createdAt ?? Date())
     }
 
     // MARK: - Forward
@@ -1440,7 +1742,20 @@ final class ConversationViewModel: ObservableObject {
     }
 
     func delete(_ msg: Message) {
-        guard msg.id > 0 else { messages.removeAll { $0.clientId == msg.clientId }; return }
+        // Deleting a bubble the server has never seen is a CANCEL. Reaping the
+        // durable row is the whole point: without it the send came back as a
+        // ghost on the next open and re-uploaded itself — the orphan the album
+        // path is most exposed to, since cancelling one member of a mosaic
+        // leaves nine siblings behind that must be untouched.
+        guard msg.id > 0 else {
+            if let cid = msg.clientId {
+                cancelledClientIds.insert(cid)
+                fullLocalClientIds.remove(cid)
+                PendingOutbox.shared.remove(clientId: cid, conversationId: conversationId)
+            }
+            messages.removeAll { $0.clientId == msg.clientId }
+            return
+        }
         let snapshot = messages
         messages.removeAll { $0.id == msg.id }
         Task {

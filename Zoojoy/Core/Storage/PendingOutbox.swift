@@ -16,8 +16,26 @@ struct PendingMessage: Codable {
     /// Shared across the N items of one Telegram-style photo/video album so
     /// the group survives an outbox replay/retry.
     var mediaGroupId: String?
+    /// This part's 0-based position in that album. The server can't supply it
+    /// (one request per file leaves every part at 0), so the pick order only
+    /// survives leaving the chat / killing the app if it is written down here.
+    var mediaGroupIndex: Int?
     var createdAt: Date
     var failed: Bool = false
+    /// True while `localPath` does not yet point at the finished upload bytes:
+    /// the row was written the instant the bubble appeared, before the photo
+    /// was fetched out of the library / the clip was transcoded. A replay must
+    /// re-derive the file (from `localPath` if it is still readable, else from
+    /// `assetLocalId`) before uploading. Cleared once the prepared file exists.
+    ///
+    /// OPTIONAL on purpose — the synthesized decoder throws on a missing key
+    /// even for a property with a default, and `load` swallows that error and
+    /// returns [], which would wipe an outbox written by an older build.
+    var needsPrepare: Bool?
+    /// `PHAsset.localIdentifier` of the picked photo/video, so a replay can
+    /// re-export the original bytes when the raw library path is gone (those
+    /// URLs are only valid for the session that vended them).
+    var assetLocalId: String?
 }
 
 /// Disk-backed outbox of pending sends, keyed by conversation. This is the
@@ -49,9 +67,18 @@ final class PendingOutbox {
         try? d.write(to: url(convo), options: .atomic)
     }
 
+    /// Insert a row, or REPLACE an existing one for the same clientId IN PLACE.
+    /// In-place matters for albums: a member gets rewritten mid-flight (the
+    /// prepared file replaces the raw one), and a remove+append would push it
+    /// behind siblings that were picked after it, so a restore would repaint
+    /// the mosaic out of pick order.
     func add(_ p: PendingMessage) {
-        var list = load(p.conversationId).filter { $0.clientId != p.clientId }
-        list.append(p)
+        var list = load(p.conversationId)
+        if let i = list.firstIndex(where: { $0.clientId == p.clientId }) {
+            list[i] = p
+        } else {
+            list.append(p)
+        }
         save(p.conversationId, list)
     }
 
@@ -65,5 +92,17 @@ final class PendingOutbox {
         guard let i = list.firstIndex(where: { $0.clientId == clientId }) else { return }
         list[i].failed = true
         save(conversationId, list)
+    }
+
+    /// Drop rows there is no longer any point keeping: a send the server
+    /// rejected that the user never retried in a week. A failed row is kept
+    /// (that's what makes the red bubble survive a relaunch instead of the
+    /// message vanishing), so without this they would accumulate forever.
+    /// Still-pending rows are never touched — those resend on the next open.
+    func pruneStale(_ convo: Int, maxAge: TimeInterval = 7 * 24 * 3600) {
+        let list = load(convo)
+        let cutoff = Date().addingTimeInterval(-maxAge)
+        let kept = list.filter { !($0.failed && $0.createdAt < cutoff) }
+        if kept.count != list.count { save(convo, kept) }
     }
 }
