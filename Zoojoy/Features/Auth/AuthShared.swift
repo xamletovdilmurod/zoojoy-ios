@@ -151,6 +151,9 @@ extension View {
 /// the same hand: a tick when a field takes focus, a knock when something is
 /// rejected, a lift when the account is made.
 enum AuthHaptics {
+    static func tap() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
     static func focus() {
         UISelectionFeedbackGenerator().selectionChanged()
     }

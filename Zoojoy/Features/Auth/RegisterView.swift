@@ -10,6 +10,10 @@ import SwiftUI
 /// access, so submit stays disabled until the captcha is solved AND the
 /// box is checked.
 struct RegisterView: View {
+    /// Closes the screen. Presented inside `ZjSheet` there is no system
+    /// presentation for `\.dismiss` to end, so the host passes the way out.
+    var onClose: (() -> Void)? = nil
+
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = RegisterModel()
@@ -137,7 +141,7 @@ struct RegisterView: View {
 
                     HStack(spacing: 4) {
                         Text(t("auth.haveAccount", "Уже есть аккаунт?")).foregroundStyle(AuthPalette.warm)
-                        Button(t("auth.signInArrow", "Войти →")) { dismiss() }
+                        Button(t("auth.signInArrow", "Войти →")) { close() }
                             .font(.system(size: 14, weight: .black))
                             .foregroundStyle(AuthPalette.coral)
                     }
@@ -179,7 +183,7 @@ struct RegisterView: View {
         }
         .alert(t("auth.checkEmailTitle", "Подтвердите email"),
                isPresented: $model.verificationSent) {
-            Button(t("common.ok", "OK")) { dismiss() }
+            Button(t("common.ok", "OK")) { close() }
         } message: {
             Text(t("auth.checkEmailBody", "Мы отправили письмо для подтверждения на вашу почту. Откройте ссылку из письма, затем войдите."))
         }
@@ -335,6 +339,12 @@ struct RegisterView: View {
             Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
         }
         .padding(.top, 8)
+    }
+
+    /// Prefer the host's way out; fall back to the system presentation so
+    /// the screen still closes if it is ever pushed or sheeted normally.
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
     }
 
     private func submit() {

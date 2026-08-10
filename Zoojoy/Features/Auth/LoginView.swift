@@ -56,14 +56,8 @@ struct LoginView: View {
         )) {
             twoFactorSheet
         }
-        .sheet(isPresented: $showRegister) {
-            RegisterView()
-                .presentationDragIndicator(.visible)
-                // A rounder corner over translucent material lets the coral
-                // paws of the login screen stay faintly visible behind the
-                // sheet, so it reads as sliding on top rather than replacing.
-                .presentationCornerRadius(30)
-                .presentationBackground(.regularMaterial)
+        .zjSheet(isPresented: $showRegister) {
+            RegisterView { withAnimation(.spring(response: 0.34, dampingFraction: 0.92)) { showRegister = false } }
         }
         .sheet(isPresented: $showForgot) {
             NavigationStack { ForgotPasswordView() }
@@ -204,7 +198,10 @@ struct LoginView: View {
         VStack(spacing: 12) {
             HStack(spacing: 4) {
                 Text(t("auth.noAccount", "Нет аккаунта?")).foregroundStyle(AuthPalette.warm)
-                Button(t("auth.createArrow", "Создать →")) { showRegister = true }
+                Button(t("auth.createArrow", "Создать →")) {
+                    AuthHaptics.tap()
+                    withAnimation(.spring(response: 0.46, dampingFraction: 0.82)) { showRegister = true }
+                }
                     .font(.system(size: 14, weight: .black))
                     .foregroundStyle(AuthPalette.coral)
             }
