@@ -57,10 +57,19 @@ struct LoginView: View {
             twoFactorSheet
         }
         .sheet(isPresented: $showRegister) {
-            RegisterView().presentationDragIndicator(.visible)
+            RegisterView()
+                .presentationDragIndicator(.visible)
+                // A rounder corner over translucent material lets the coral
+                // paws of the login screen stay faintly visible behind the
+                // sheet, so it reads as sliding on top rather than replacing.
+                .presentationCornerRadius(30)
+                .presentationBackground(.regularMaterial)
         }
         .sheet(isPresented: $showForgot) {
-            NavigationStack { ForgotPasswordView() }.presentationDragIndicator(.visible)
+            NavigationStack { ForgotPasswordView() }
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(30)
+                .presentationBackground(.regularMaterial)
         }
         .sheet(isPresented: $showGoogle) { GoogleAuthView() }
         .sheet(isPresented: $showTelegram) { TelegramAuthView(kind: "login") }

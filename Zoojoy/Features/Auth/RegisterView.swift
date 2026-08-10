@@ -15,6 +15,8 @@ struct RegisterView: View {
     @StateObject private var model = RegisterModel()
     @FocusState private var focus: Field?
     @State private var appeared = false
+    /// Bumped every time the server rejects the form, which drives the shake.
+    @State private var shakes = 0
 
     private enum Field { case email, password1, password2, captcha }
 
@@ -78,10 +80,30 @@ struct RegisterView: View {
                     termsToggle.authAppear(appeared, index: 6)
 
                     if let error = model.error {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13))
+                            Text(error)
+                                .font(.footnote)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.red.opacity(0.10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(Color.red.opacity(0.28), lineWidth: 1)
+                                )
+                        )
+                        .authShake(shakes)
+                        .transition(.asymmetric(
+                            insertion: .push(from: .top).combined(with: .opacity),
+                            removal: .opacity
+                        ))
                     }
 
                     AuthPrimaryButton(
@@ -133,9 +155,28 @@ struct RegisterView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !appeared else { return }
-            withAnimation { appeared = true }
+            // Hold the cascade until the sheet has finished travelling up.
+            // Firing it in the same frame as the presentation spends the
+            // whole stagger behind the moving sheet, so the form looks
+            // static the moment it lands — the animation happens where
+            // nobody can see it.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(240))
+                appeared = true
+            }
         }
         .task { await model.loadCaptcha() }
+        .onChange(of: model.error) { _, now in
+            guard now != nil else { return }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { shakes += 1 }
+            AuthHaptics.reject()
+        }
+        .onChange(of: focus) { _, now in
+            if now != nil { AuthHaptics.focus() }
+        }
+        .onChange(of: model.verificationSent) { _, sent in
+            if sent { AuthHaptics.success() }
+        }
         .alert(t("auth.checkEmailTitle", "Подтвердите email"),
                isPresented: $model.verificationSent) {
             Button(t("common.ok", "OK")) { dismiss() }

@@ -93,11 +93,45 @@ struct AuthAppear: ViewModifier {
         content
             .opacity(appeared ? 1 : 0)
             .offset(y: appeared ? 0 : distance)
+            // A touch of scale and blur turns a slide into something that
+            // reads as arriving rather than scrolling: the row resolves into
+            // focus as it settles. Both land before the spring finishes so
+            // the text is never soft by the time it is still.
+            .scaleEffect(appeared ? 1 : 0.965, anchor: .top)
+            .blur(radius: appeared ? 0 : 3)
             .animation(
-                .spring(response: 0.55, dampingFraction: 0.82)
-                    .delay(Double(index) * 0.07),
+                reduceMotionOn
+                    ? .easeOut(duration: 0.2)
+                    : .spring(response: 0.52, dampingFraction: 0.78)
+                        .delay(Double(index) * 0.055),
                 value: appeared
             )
+    }
+
+    private var reduceMotionOn: Bool {
+        UIAccessibility.isReduceMotionEnabled
+    }
+}
+
+/// A short horizontal shake — the standard "that was wrong" gesture. Bump
+/// `trigger` to play it; the field jolts and settles rather than sliding,
+/// so it reads as a correction and not as a transition.
+struct AuthShake: ViewModifier {
+    var trigger: Int
+
+    func body(content: Content) -> some View {
+        content.modifier(_ShakeGeometry(animatableData: CGFloat(trigger)))
+            .animation(.interpolatingSpring(stiffness: 340, damping: 9), value: trigger)
+    }
+}
+
+private struct _ShakeGeometry: GeometryEffect {
+    var animatableData: CGFloat
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        guard !UIAccessibility.isReduceMotionEnabled else { return ProjectionTransform(.identity) }
+        let travel = sin(animatableData * .pi * 3) * 7
+        return ProjectionTransform(CGAffineTransform(translationX: travel, y: 0))
     }
 }
 
@@ -105,6 +139,26 @@ extension View {
     /// Staggered fade + slide-up entrance. See `AuthAppear`.
     func authAppear(_ appeared: Bool, index: Int = 0, distance: CGFloat = 22) -> some View {
         modifier(AuthAppear(appeared: appeared, index: index, distance: distance))
+    }
+
+    /// Shake once each time `trigger` changes. See `AuthShake`.
+    func authShake(_ trigger: Int) -> some View {
+        modifier(AuthShake(trigger: trigger))
+    }
+}
+
+/// Haptics for the auth screens, in one place so the whole flow speaks with
+/// the same hand: a tick when a field takes focus, a knock when something is
+/// rejected, a lift when the account is made.
+enum AuthHaptics {
+    static func focus() {
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+    static func reject() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }
 
@@ -148,6 +202,8 @@ struct AuthInputRow<Content: View>: View {
                 .font(.system(size: 16))
                 .foregroundStyle(isFocused ? AuthPalette.coral : AuthPalette.warm)
                 .frame(width: 20)
+                .scaleEffect(isFocused ? 1.12 : 1)
+                .symbolEffect(.bounce, value: isFocused)
             content()
                 .textFieldStyle(.plain)
             if let trailing { trailing }
@@ -158,12 +214,25 @@ struct AuthInputRow<Content: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(AuthPalette.coral.opacity(isFocused ? 0.55 : 0.18),
-                        lineWidth: isFocused ? 1.6 : 1)
+                .stroke(
+                    // The focused edge is a gradient rather than a flat tint,
+                    // so the row looks lit from the top-left instead of
+                    // outlined — the same light the glass cards use.
+                    LinearGradient(
+                        colors: isFocused
+                            ? [AuthPalette.coral.opacity(0.85), AuthPalette.coral.opacity(0.35)]
+                            : [AuthPalette.coral.opacity(0.18), AuthPalette.coral.opacity(0.18)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ),
+                    lineWidth: isFocused ? 1.7 : 1
+                )
         )
-        .shadow(color: AuthPalette.coral.opacity(isFocused ? 0.18 : 0),
-                radius: 10, y: 4)
-        .animation(.easeOut(duration: 0.18), value: isFocused)
+        // Grows a hair when it takes focus, which reads as the row coming
+        // forward to meet the keyboard rather than merely changing colour.
+        .scaleEffect(isFocused ? 1.014 : 1, anchor: .center)
+        .shadow(color: AuthPalette.coral.opacity(isFocused ? 0.22 : 0),
+                radius: isFocused ? 14 : 10, y: isFocused ? 6 : 4)
+        .animation(.spring(response: 0.34, dampingFraction: 0.7), value: isFocused)
     }
 }
 
