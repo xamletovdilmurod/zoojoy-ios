@@ -2340,5 +2340,19 @@
 "home.guideShow": "Гайд",
 "update.availableTitle": "Доступна новая версия",
 "update.availableSub": "Обновите Zoojoy — новые функции уже ждут",
-"update.get": "Обновить"
+"update.get": "Обновить",
+"auth.signupOnlyEmail": "Только почта и пароль — остальное заполните позже, когда захотите.",
+"auth.telegram.signUp": "Регистрация через Telegram",
+"profileCompletion.fullName": "Имя",
+"profileCompletion.avatar": "Фото",
+"profileCompletion.city": "Город",
+"profileCompletion.phone": "Телефон",
+"profileCompletion.bio": "О себе",
+"home.profileNudgeKicker": "ВАШ ПРОФИЛЬ",
+"home.profileNudgeTitle": "Заполните профиль",
+"home.profileNudgeBody": "Людям спокойнее отдавать питомца тому, о ком они что-то знают.",
+"home.profileNudgeMissing": "Осталось добавить",
+"home.profileNudgeCta": "Заполнить профиль",
+"home.profileNudgeDone": "Профиль заполнен!",
+"home.profileNudgeDoneBody": "Отлично! Теперь вас легко узнать."
 }

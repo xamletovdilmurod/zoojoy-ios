@@ -17,6 +17,10 @@ struct User: Decodable, Identifiable, Equatable {
     var isStaff: Bool?
     var isModerator: Bool?
     var isPremium: Bool?
+    /// How much of the profile is filled in, as computed by `/users/me/`.
+    /// Absent from the login payload and from servers older than the field,
+    /// hence optional — callers treat nil as "not known yet", never as 0%.
+    var profileCompletion: ProfileCompletion?
 
     var name: String { displayName ?? fullName ?? username ?? "Профиль" }
     /// Staff who are NOT moderators are work admins (full Work-mini-app access).
@@ -32,7 +36,8 @@ struct User: Decodable, Identifiable, Equatable {
         phone: String? = nil,
         isStaff: Bool? = nil,
         isModerator: Bool? = nil,
-        isPremium: Bool? = nil
+        isPremium: Bool? = nil,
+        profileCompletion: ProfileCompletion? = nil
     ) {
         self.id = id
         self.username = username
@@ -44,6 +49,7 @@ struct User: Decodable, Identifiable, Equatable {
         self.isStaff = isStaff
         self.isModerator = isModerator
         self.isPremium = isPremium
+        self.profileCompletion = profileCompletion
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -51,6 +57,7 @@ struct User: Decodable, Identifiable, Equatable {
         // camelCase already (is_staff -> isStaff, display_name -> displayName).
         case id, username, email, displayName, fullName, avatarUrl, phone, isStaff, isModerator, isPremium
         case isPremiumActive
+        case profileCompletion
     }
 
     init(from decoder: Decoder) throws {
@@ -74,6 +81,9 @@ struct User: Decodable, Identifiable, Equatable {
         // The backend exposes premium as `is_premium_active`; accept either.
         isPremium   = ((try? c.decodeIfPresent(Bool.self, forKey: .isPremium)) ?? nil)
                    ?? ((try? c.decodeIfPresent(Bool.self, forKey: .isPremiumActive)) ?? nil)
+        // Only /users/me/ carries this; a login payload or an older server
+        // simply leaves it nil.
+        profileCompletion = (try? c.decodeIfPresent(ProfileCompletion.self, forKey: .profileCompletion)) ?? nil
     }
 
     /// Decode a string field tolerantly — accepts String, or coerces a

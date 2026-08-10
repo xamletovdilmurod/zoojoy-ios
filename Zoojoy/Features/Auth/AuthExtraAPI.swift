@@ -41,9 +41,10 @@ enum AuthExtraAPI {
         let username: FieldVerdict?
     }
 
-    /// Live signup check: is this email / username free, and if the nick is
-    /// taken, what is close and free?
-    static func checkAvailability(email: String?, username: String?) async throws -> Availability {
+    /// Live availability check. Signup only asks about the email — the public
+    /// @handle is derived from it server-side — so `username` is left for the
+    /// surfaces where a handle is still typed by hand.
+    static func checkAvailability(email: String? = nil, username: String? = nil) async throws -> Availability {
         var items: [URLQueryItem] = []
         if let email, !email.isEmpty { items.append(URLQueryItem(name: "email", value: email)) }
         if let username, !username.isEmpty { items.append(URLQueryItem(name: "username", value: username)) }
@@ -55,10 +56,12 @@ enum AuthExtraAPI {
 
     // MARK: Register
 
+    /// Signup body: an address and a password, nothing else. `username` and
+    /// `full_name` are deliberately NOT sent — the server generates the public
+    /// @handle from the email local part, and the name is collected later by
+    /// the profile-completion nudge.
     struct RegisterPayload: Encodable {
         let email: String
-        let username: String
-        let fullName: String
         let password1: String
         let password2: String
         let captchaChallenge: String

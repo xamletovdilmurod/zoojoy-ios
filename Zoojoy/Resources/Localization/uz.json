@@ -2340,5 +2340,19 @@
 "home.guideShow": "Yo'riqnoma",
 "update.availableTitle": "Yangi versiya mavjud",
 "update.availableSub": "Zoojoyni yangilang — yangi imkoniyatlar kutmoqda",
-"update.get": "Yangilash"
+"update.get": "Yangilash",
+"auth.signupOnlyEmail": "Faqat pochta va parol — qolganini keyinroq, xohlaganingizda to'ldirasiz.",
+"auth.telegram.signUp": "Telegram orqali ro'yxatdan o'tish",
+"profileCompletion.fullName": "Ism",
+"profileCompletion.avatar": "Rasm",
+"profileCompletion.city": "Shahar",
+"profileCompletion.phone": "Telefon",
+"profileCompletion.bio": "O'zim haqimda",
+"home.profileNudgeKicker": "SIZNING PROFILINGIZ",
+"home.profileNudgeTitle": "Profilni to'ldiring",
+"home.profileNudgeBody": "Odamlar o'zi haqida gapirgan insonga hayvonni bemalol ishonadi.",
+"home.profileNudgeMissing": "Yana qo'shing",
+"home.profileNudgeCta": "Profilni to'ldirish",
+"home.profileNudgeDone": "Profil to'ldirildi!",
+"home.profileNudgeDoneBody": "Zo'r! Endi sizni tanish oson."
 }

@@ -62,4 +62,19 @@ enum HomeAPI {
     static func fetchUnreadCount() async throws -> Int {
         try await NotificationsAPI.unreadCount().count
     }
+
+    /// How full the signed-in profile is, straight from `/users/me/` — the
+    /// server owns the arithmetic (`accounts/profile_completion.py`), the nudge
+    /// only draws it. Nil on a server that predates the field, which reads as
+    /// "nothing to nudge about".
+    ///
+    /// The body is written back to the profile AuthStore instant-boots from, so
+    /// the next launch seeds the ring with the percentage the user actually
+    /// finished on rather than the one they started the last session with.
+    static func fetchProfileCompletion() async throws -> ProfileCompletion? {
+        let data = try await APIClient.shared.requestData("users/me/")
+        guard let me: User = APIClient.decodeObject(data) else { return nil }
+        ResponseCache.shared.store(data, for: AuthStore.meCacheKey)
+        return me.profileCompletion
+    }
 }

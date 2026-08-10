@@ -31,7 +31,9 @@ final class AuthStore: ObservableObject {
     private let tokens = TokenStore.shared
 
     /// Cache key for the cached /users/me/ payload (instant-boot profile).
-    static let meCacheKey = "user.me"
+    /// `nonisolated` so a surface that re-reads `/users/me/` off the main actor
+    /// can refresh the same entry without hopping back for the key alone.
+    nonisolated static let meCacheKey = "user.me"
 
     func bootstrap() async {
         // Re-entrant for retry: reset the boot gate each run.
@@ -246,6 +248,11 @@ final class AuthStore: ObservableObject {
         // user never waits on the network to sign out.
         let refresh = tokens.refresh
         tokens.clear()
+        // The cached profile belongs to the session that just ended: drop it,
+        // or the next account to sign in on this device instant-boots as the
+        // previous one (name, avatar, profile-completion) until /users/me/
+        // answers.
+        ResponseCache.shared.remove(Self.meCacheKey)
         RealtimeStore.shared.disconnect()
         bootError = nil
         bootReady = true
@@ -261,6 +268,7 @@ final class AuthStore: ObservableObject {
 
     private func handleForcedLogout() {
         tokens.clear()
+        ResponseCache.shared.remove(Self.meCacheKey)
         RealtimeStore.shared.disconnect()
         // Hard auth failure: clear the boot gate so the auth screen shows
         // immediately instead of staying behind the splash.

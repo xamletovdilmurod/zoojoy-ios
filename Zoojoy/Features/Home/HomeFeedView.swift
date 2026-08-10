@@ -24,8 +24,22 @@ final class HomeFeedViewModel: ObservableObject {
     /// Volunteer missions still open; nil until we know, so the invitation
     /// card can stay quiet rather than claim zero.
     @Published var openTasks: Int?
+    /// How full the signed-in profile is; nil until `/users/me/` has said.
+    @Published var completion: ProfileCompletion?
+    /// True for the beat right after the profile crosses into 100% with the
+    /// app open, so the nudge can take a victory lap before it retires. Set in
+    /// the SAME turn as `completion`, otherwise the card would unmount on the
+    /// "complete" pass and flash back in on the "celebrating" one.
+    @Published var completionCelebrating = false
     @Published var loading = false
     @Published var error: String?
+
+    /// True once the SERVER has answered this session. A percentage seeded
+    /// from the boot cache does not count: celebrating off a stale
+    /// "unfinished" would fire the burst again on every launch after the
+    /// profile was actually finished.
+    private var completionConfirmed = false
+    private var celebrationTask: Task<Void, Never>?
 
     /// Pending requests this user must answer (owner) + approved requests
     /// this user must still sign (requester). Mirrors the RN badge math.
@@ -80,13 +94,15 @@ final class HomeFeedViewModel: ObservableObject {
            let cached: [Mission] = ResponseCache.shared.list(for: HomeAPI.openMissionsCacheKey) {
             openTasks = cached.filter { $0.status == .open }.count
         }
+        seedCompletionFromCache()
 
-        // Feed is the primary content; the requests list, the unread badge and
-        // the mission count are soft extras, so a failure there never blanks
-        // the whole screen.
+        // Feed is the primary content; the requests list, the unread badge, the
+        // mission count and the profile percentage are soft extras, so a
+        // failure there never blanks the whole screen.
         async let requests = (try? await HomeAPI.fetchAdoptionRequests()) ?? []
         async let unread = (try? await HomeAPI.fetchUnreadCount()) ?? 0
         async let missions = try? await HomeAPI.fetchOpenMissions()
+        async let profile = try? await HomeAPI.fetchProfileCompletion()
         do {
             let page = try await HomeAPI.fetchFeedPage()
             feed = page.animals
@@ -101,6 +117,7 @@ final class HomeFeedViewModel: ObservableObject {
         if let open = await missions {
             openTasks = open.filter { $0.status == .open }.count
         }
+        if let fresh = await profile { applyCompletion(fresh) }
         // Seed the live badge from the fetched count; the user socket keeps it
         // current after this.
         RealtimeStore.shared.seedUnread(unreadCount)
@@ -108,6 +125,51 @@ final class HomeFeedViewModel: ObservableObject {
     }
 
     func refresh() async { await load() }
+
+    /// Re-reads how full the profile is. Called when the editor closes, which
+    /// is the one moment the answer can change while the app is open. A failed
+    /// read keeps the last-known state — nudging someone with a stale 0% would
+    /// be worse than saying nothing.
+    func loadCompletion() async {
+        seedCompletionFromCache()
+        guard let fresh = try? await HomeAPI.fetchProfileCompletion() else { return }
+        applyCompletion(fresh)
+    }
+
+    /// Paints the last-known percentage from the `/users/me/` body AuthStore
+    /// cached at boot, so the ring is never blank while the live read is still
+    /// in flight. Never overwrites an answer the server has already given.
+    private func seedCompletionFromCache() {
+        guard completion == nil,
+              let cached: User = ResponseCache.shared.object(for: AuthStore.meCacheKey),
+              let known = cached.profileCompletion else { return }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { completion = known }
+    }
+
+    /// Stores a server answer and, when the fifth item has just landed with the
+    /// app open, lets the card take a victory lap before the host retires it.
+    private func applyCompletion(_ fresh: ProfileCompletion) {
+        // Only a profile the SERVER already told us was unfinished can be
+        // "finished just now": a first read that lands on 100%, or one that
+        // corrects a stale cache, has nothing to applaud.
+        let justFinished = completionConfirmed
+            && (completion.map { !$0.isComplete } ?? false)
+            && fresh.isComplete
+        completionConfirmed = true
+        // Both in one turn, or the card would unmount on the "complete" pass
+        // and flash back in on the "celebrating" one.
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) {
+            completion = fresh
+            if justFinished { completionCelebrating = true }
+        }
+        guard justFinished else { return }
+        celebrationTask?.cancel()
+        celebrationTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.4)) { self?.completionCelebrating = false }
+        }
+    }
 }
 
 // MARK: - Home feed screen
@@ -141,6 +203,11 @@ struct HomeFeedView: View {
     /// entry, dismissible for the session.
     @State private var showGuide = false
     @State private var guideDismissed = false
+    /// Profile-completion nudge: the editor it opens, and whether it was put
+    /// away — for this session only, so it comes back on a later visit while
+    /// the profile is still under 100%.
+    @State private var showProfileEditor = false
+    @State private var nudgeDismissed = false
     /// Guided app tour offer — shown until the user takes (or skips) the tour.
     @AppStorage("zj.tour.done") private var tourDone = false
     /// Server-driven banners/flags/texts (see Core/Update/RemoteConfig.swift).
@@ -165,6 +232,14 @@ struct HomeFeedView: View {
     private var scopedHero: [Animal] { Array(scopedFeed.prefix(5)) }
     private var scopedFresh: [Animal] { Array(scopedFeed.prefix(10)) }
 
+    /// The nudge shows while the profile is unfinished and the user hasn't
+    /// waved it away this session — plus the extra beat it needs to celebrate
+    /// reaching 100% before it takes itself off the page for good.
+    private var showsProfileNudge: Bool {
+        guard !nudgeDismissed, let c = model.completion else { return false }
+        return !c.isComplete || model.completionCelebrating
+    }
+
     var body: some View {
             ScrollView {
                 VStack(spacing: 0) {
@@ -179,6 +254,11 @@ struct HomeFeedView: View {
                     StoriesBarView()
 
                     if currentUser?.isStaff == true { staffWorkLauncher }
+
+                    // Personal business, so it sits with the notices rather
+                    // than inside the feed — a failed feed must not take the
+                    // one prompt a brand-new account needs off the page.
+                    profileNudge
 
                     if isColdLoad {
                         HomeSkeleton()
@@ -236,10 +316,25 @@ struct HomeFeedView: View {
             .zjScreen()
             .task { if model.feed.isEmpty { await model.load() } }
             .onAppear {
+                // The same five fields can be filled from the Profile tab, so
+                // re-read the percentage whenever home comes back into view —
+                // otherwise the card sits on a number the user has moved past.
+                // Only while the card can still act on the answer, and never
+                // on the very first appear (`load()` is already asking).
+                if !nudgeDismissed, model.completion?.isComplete == false {
+                    Task { await model.loadCompletion() }
+                }
                 guard !appeared else { return }
                 if reduceMotion { appeared = true }
                 else { withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { appeared = true } }
             }
+        // Closing the editor is the moment the answer changes, so re-read it
+        // there rather than waiting for the next feed load.
+        .sheet(isPresented: $showProfileEditor,
+               onDismiss: { Task { await model.loadCompletion() } }) {
+            HomeProfileEditorHost()
+                .environment(\.router, nil)
+        }
         .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {
             NewAnimalView(onCreated: { handleCreated($0) })
                 .environment(\.router, nil)
@@ -253,6 +348,23 @@ struct HomeFeedView: View {
             r.destination
                 .environment(\.router, nil)
                 .presentationDragIndicator(.visible)
+        }
+    }
+
+    // MARK: - Profile-completion nudge
+
+    @ViewBuilder
+    private var profileNudge: some View {
+        if showsProfileNudge, let completion = model.completion {
+            HomeProfileNudge(
+                completion: completion,
+                celebrating: model.completionCelebrating,
+                reduceMotion: reduceMotion,
+                onFill: { showProfileEditor = true },
+                onDismiss: { withAnimation(.easeOut(duration: 0.25)) { nudgeDismissed = true } }
+            )
+            .padding(.top, 12)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 
