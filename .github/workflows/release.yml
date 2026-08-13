@@ -2,6 +2,9 @@ name: iOS App Store release
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "release-*"
 
 jobs:
   release:
