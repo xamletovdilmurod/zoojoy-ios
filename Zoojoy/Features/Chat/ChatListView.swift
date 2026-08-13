@@ -2,7 +2,12 @@ import SwiftUI
 
 @MainActor
 final class ChatListViewModel: ObservableObject {
-    @Published var conversations: [Conversation] = []
+    @Published var conversations: [Conversation] = [] {
+        didSet {
+            RealtimeStore.shared.setChatUnread(
+                conversations.reduce(0) { $0 + $1.unreadCount })
+        }
+    }
     @Published var loading = false
     @Published var error: String?
     @Published var tab: Tab = .all

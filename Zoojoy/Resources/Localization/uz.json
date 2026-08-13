@@ -1317,6 +1317,7 @@
 "channels.empty": "Hozircha postlar yo'q",
 "channels.openNotifications": "Bildirishnomalarni ochish",
 "channels.subscribe": "OBUNA BO'LISH",
+"channels.unsubscribe": "OBUNANI BEKOR QILISH",
 "channels.loginToSubscribe": "Obuna bo'lish uchun kiring",
 "channels.badge.circle": "Doira",
 "channels.badge.voice": "Ovozli",

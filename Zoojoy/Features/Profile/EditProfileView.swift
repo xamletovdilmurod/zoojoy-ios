@@ -35,12 +35,18 @@ final class EditProfileViewModel: ObservableObject {
     /// Saves via PATCH /users/me/. Returns true on success so the caller
     /// can refresh the shared store and pop.
     func save() async -> Bool {
+        let trimmedName = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !trimmedUsername.isEmpty else {
+            error = t("editProfile.nameUsernameRequired", "Имя и никнейм не могут быть пустыми")
+            return false
+        }
         saving = true
         error = nil
         defer { saving = false }
         let fields: [String: String] = [
-            "full_name": fullName,
-            "username": username,
+            "full_name": trimmedName,
+            "username": trimmedUsername,
             "phone": phone,
             "city": city,
             "bio": bio,

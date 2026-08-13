@@ -353,7 +353,7 @@ struct ChannelView: View {
                 Button {
                     Task { await model.toggleSubscribe() }
                 } label: {
-                    Text(channel.isSubscribed ? t("channels.openNotifications", "Открыть уведомления") : t("channels.subscribe", "ПОДПИСАТЬСЯ"))
+                    Text(channel.isSubscribed ? t("channels.unsubscribe", "ОТПИСАТЬСЯ") : t("channels.subscribe", "ПОДПИСАТЬСЯ"))
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)

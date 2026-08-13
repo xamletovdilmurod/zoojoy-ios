@@ -10,6 +10,10 @@ final class CatalogViewModel: ObservableObject {
     /// Next page to request; reset on every fresh load/filter change.
     private var currentPage = 1
     private var reachedEnd = false
+    /// Debounce handles so each keystroke / filter toggle coalesces into a
+    /// single request instead of firing one per change.
+    private var searchTask: Task<Void, Never>?
+    private var countTask: Task<Void, Never>?
 
     @Published var query = ""
     @Published var species: String?
@@ -78,6 +82,33 @@ final class CatalogViewModel: ObservableObject {
             }
         } catch { /* keep what we have; scrolling again retries */ }
         loadingMore = false
+    }
+
+    /// Live search: debounce keystrokes, then reload. Also fires when the
+    /// search field's × (or Cancel) clears the text, so clearing resets the
+    /// results instead of leaving a stale "Ничего не найдено".
+    func searchChanged() {
+        searchTask?.cancel()
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if Task.isCancelled { return }
+            await self?.load()
+        }
+    }
+
+    /// Live count for the filter sheet's "Показать (N)" button: fetch page 1
+    /// with the current filters and update only `count`, without disturbing
+    /// the list behind the sheet. Debounced for the city text field.
+    func refreshCount() {
+        countTask?.cancel()
+        countTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if Task.isCancelled { return }
+            guard let self else { return }
+            if let page = try? await AnimalsAPI.fetchAnimals(self.filters(page: 1)) {
+                self.count = page.count
+            }
+        }
     }
 
     func clearAll() {
@@ -151,6 +182,7 @@ struct CatalogView: View {
             .zjScreen()
             .navigationTitle(t("tabs.catalog", "Каталог"))
             .searchable(text: $model.query, prompt: t("catalog.searchPrompt", "Поиск по породе, городу…"))
+            .onChange(of: model.query) { model.searchChanged() }
             .onSubmit(of: .search) { Task { await model.load() } }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -243,6 +275,10 @@ private struct CatalogFilterSheet: View {
             .navigationTitle(t("catalog.filters", "Фильтры"))
             .navigationBarTitleDisplayMode(.inline)
             .dismissKeyboardOnTap()
+            .onChange(of: model.status) { model.refreshCount() }
+            .onChange(of: model.species) { model.refreshCount() }
+            .onChange(of: model.listingType) { model.refreshCount() }
+            .onChange(of: model.city) { model.refreshCount() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(t("catalog.resetAll", "Сбросить все")) { model.clearAll() }

@@ -15,14 +15,16 @@ final class VolunteerProfileViewModel: ObservableObject {
     @Published var skills: [MissionKind] = []
 
     private let cacheKey = "volunteer.profile.me"
-    /// Local edits are hydrated only on the first profile we see, so a
-    /// background refresh never clobbers what the user is typing.
-    private var hydrated = false
+    /// A cache seed paints instantly but is provisional; the authoritative
+    /// network payload rebinds the editable mirror even when the cache was
+    /// stale (e.g. right after a save). Once the network truth lands we lock
+    /// it so a later refresh can't clobber what the user is typing.
+    private var boundFromNetwork = false
 
-    private func hydrate(_ p: VolunteerProfile) {
+    private func hydrate(_ p: VolunteerProfile, authoritative: Bool) {
         profile = p
-        guard !hydrated else { return }
-        hydrated = true
+        guard !boundFromNetwork else { return }
+        if authoritative { boundFromNetwork = true }
         isActive = p.isActive
         city = p.city
         bio = p.bio
@@ -33,10 +35,10 @@ final class VolunteerProfileViewModel: ObservableObject {
         loading = true
         error = nil
         if profile == nil, let cached: VolunteerProfile = ResponseCache.shared.object(for: cacheKey) {
-            hydrate(cached)
+            hydrate(cached, authoritative: false)
         }
         do {
-            hydrate(try await VolunteerAPI.getMyVolunteerProfile(cacheKey: cacheKey))
+            hydrate(try await VolunteerAPI.getMyVolunteerProfile(cacheKey: cacheKey), authoritative: true)
         } catch {
             if profile == nil { self.error = zjErrorMessage(error) }
         }

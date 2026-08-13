@@ -16,6 +16,8 @@ final class EditAnimalViewModel: ObservableObject {
     @Published var city = ""
     @Published var price = ""
     @Published var specialNeeds = ""
+    @Published var isVaccinated = false
+    @Published var isSterilized = false
     @Published var goodWithKids = false
     @Published var goodWithPets = false
     @Published var hypoallergenic = false
@@ -38,6 +40,8 @@ final class EditAnimalViewModel: ObservableObject {
             city = d.city
             price = d.price.map { String(Int($0)) } ?? ""
             specialNeeds = d.specialNeeds
+            isVaccinated = d.isVaccinated
+            isSterilized = d.isSterilized
             goodWithKids = d.goodWithKids
             goodWithPets = d.goodWithPets
             hypoallergenic = d.hypoallergenic
@@ -56,6 +60,8 @@ final class EditAnimalViewModel: ObservableObject {
             breed: breed.trimmingCharacters(in: .whitespaces),
             city: city.trimmingCharacters(in: .whitespaces).isEmpty
                 ? "Ташкент" : city.trimmingCharacters(in: .whitespaces),
+            isVaccinated: isVaccinated,
+            isSterilized: isSterilized,
             specialNeeds: specialNeeds.trimmingCharacters(in: .whitespaces),
             goodWithKids: goodWithKids,
             goodWithPets: goodWithPets,
@@ -220,6 +226,8 @@ struct EditAnimalView: View {
             }
 
             Section(t("create.health", "Здоровье")) {
+                Toggle(t("create.vaccinatedPlain", "Привит(а)"), isOn: $model.isVaccinated)
+                Toggle(t("create.sterilizedPlain", "Стерилизован(а)"), isOn: $model.isSterilized)
                 Toggle(t("create.hypoallergenic", "Гипоаллергенный"), isOn: $model.hypoallergenic)
                 TextField(t("create.microchip", "Микрочип (номер)"), text: $model.microchip)
             }

@@ -1317,6 +1317,7 @@
 "channels.empty": "Пока нет постов",
 "channels.openNotifications": "Открыть уведомления",
 "channels.subscribe": "ПОДПИСАТЬСЯ",
+"channels.unsubscribe": "ОТПИСАТЬСЯ",
 "channels.loginToSubscribe": "Войти, чтобы подписаться",
 "channels.badge.circle": "Кружок",
 "channels.badge.voice": "Голосовое",

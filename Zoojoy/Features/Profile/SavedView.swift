@@ -116,6 +116,7 @@ struct SavedView: View {
                     .foregroundStyle(active ? .white : .primary)
                     .padding(.horizontal, 13).padding(.vertical, 8)
                     .background(active ? profileCoral : Color.zjGroupedElevated, in: Capsule())
+                    .contentShape(Capsule())
                     .onTapGesture {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { model.species = f }
                     }

@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import Combine
+import ImageIO
 
 // MARK: - Media
 
@@ -34,29 +35,152 @@ struct StoryMedia: View {
     }
 }
 
-/// AsyncImage that fits (contain) on a black canvas. Reports `onLoaded`
-/// the moment the decoded image (or a failure fallback) is on screen so
-/// the viewer's progress timer only starts on a real frame.
+/// Disk + memory cache and downsampling loader for story frames. A bare
+/// `AsyncImage(url:)` was the cause of the "story photo loads very slowly"
+/// report on three counts, all fixed here:
+///   • It decodes the FULL-RES original — a multi-megapixel camera photo —
+///     even though the frame only ever paints screen-sized. `downsample`
+///     uses ImageIO to decode straight to a screen-sized bitmap, a fraction
+///     of the CPU and memory.
+///   • The shared `URLCache` refuses to persist any single response larger
+///     than a slice of its capacity, so multi-megabyte story JPEGs were
+///     re-fetched on every view. Raw bytes are cached on disk here, keyed by
+///     a query-stripped stable key, so a second view (or a relaunch) skips
+///     the network entirely.
+///   • The decoded, downsized image is memoised in an `NSCache`, so
+///     re-entering a story paints instantly with no decode at all.
+final class StoryImageCache: @unchecked Sendable {
+    static let shared = StoryImageCache()
+
+    private let memory = NSCache<NSString, UIImage>()
+    private let dir: URL
+
+    private init() {
+        memory.countLimit = 80
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        dir = base.appendingPathComponent("zoojoy-story-media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    /// Query-stripped key: story media URLs are stable media paths, so a
+    /// `?v=` cache-bust hint must not fork the slot.
+    private func key(_ url: URL) -> NSString {
+        let s = url.absoluteString
+        if let q = s.firstIndex(of: "?") { return String(s[..<q]) as NSString }
+        return s as NSString
+    }
+
+    private func diskURL(_ url: URL) -> URL {
+        var h: UInt64 = 1469598103934665603
+        for b in (key(url) as String).utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+        return dir.appendingPathComponent(String(format: "img-%016llx.jpg", h))
+    }
+
+    /// Synchronous in-memory hit for an instant first paint on re-entry.
+    func cachedImage(for url: URL) -> UIImage? { memory.object(forKey: key(url)) }
+
+    /// Memory → disk → network, decoding straight to a bitmap no larger than
+    /// `maxPixel` on its longest edge. Never throws; nil on failure.
+    func image(for url: URL, maxPixel: CGFloat) async -> UIImage? {
+        let k = key(url)
+        if let img = memory.object(forKey: k) { return img }
+        let disk = diskURL(url)
+        if let img = await Self.decodeFile(disk, maxPixel: maxPixel) {
+            memory.setObject(img, forKey: k)
+            return img
+        }
+        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+              let img = await Self.decodeData(data, maxPixel: maxPixel) else {
+            return nil
+        }
+        try? data.write(to: disk, options: .atomic)
+        memory.setObject(img, forKey: k)
+        return img
+    }
+
+    /// Warm the cache for a frame that's about to be shown.
+    func prefetch(_ url: URL, maxPixel: CGFloat) {
+        if memory.object(forKey: key(url)) != nil { return }
+        Task.detached(priority: .utility) { _ = await self.image(for: url, maxPixel: maxPixel) }
+    }
+
+    private static func decodeFile(_ url: URL, maxPixel: CGFloat) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return downsample(data, maxPixel: maxPixel)
+        }.value
+    }
+
+    private static func decodeData(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { downsample(data, maxPixel: maxPixel) }.value
+    }
+
+    /// Decode `data` straight to a bitmap no larger than `maxPixel` on its
+    /// longest edge — ImageIO never inflates the full original into memory.
+    private static func downsample(_ data: Data, maxPixel: CGFloat) -> UIImage? {
+        guard maxPixel > 0,
+              let src = CGImageSourceCreateWithData(data as CFData,
+                                                    [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: cg)
+    }
+}
+
+/// Fits (contain) a story frame on a black canvas, loading through
+/// `StoryImageCache` (downsample + disk/memory cache) instead of a bare
+/// `AsyncImage` so the photo paints fast and re-entry is instant. Reports
+/// `onLoaded` the moment the frame (or a failure fallback) resolves, so the
+/// viewer's progress timer only starts on a real frame and never hangs.
 struct StoryContainImage: View {
     let url: URL
     var onLoaded: (() -> Void)? = nil
+
+    @State private var image: UIImage?
+    @State private var failed = false
+
     var body: some View {
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().scaledToFit()
-                    .onAppear { onLoaded?() }
-            case .failure:
+        ZStack {
+            Color.black
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if failed {
                 // Don't hang the story on a broken image — let it proceed.
-                Color(white: 0.1).onAppear { onLoaded?() }
-            case .empty:
-                ProgressView().tint(.white)
-            @unknown default:
+                Color(white: 0.1)
+            } else {
                 ProgressView().tint(.white)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
+        .task(id: url) { await load() }
+    }
+
+    private func load() async {
+        // Instant repaint when the decoded frame is already resident — a
+        // re-entered story never spins or re-decodes.
+        if let cached = StoryImageCache.shared.cachedImage(for: url) {
+            image = cached
+            onLoaded?()
+            return
+        }
+        let b = UIScreen.main.bounds
+        let target = max(b.width, b.height) * UIScreen.main.scale
+        let loaded = await StoryImageCache.shared.image(for: url, maxPixel: target)
+        if Task.isCancelled { return }
+        if let loaded { image = loaded } else { failed = true }
+        // Success or failure, the frame is resolved — release the story timer.
+        onLoaded?()
     }
 }
 
@@ -101,7 +225,13 @@ struct StoryPhotoCarousel: View {
             }
             .allowsHitTesting(false)
         }
-        .onAppear { index = 0; restartTimer() }
+        .onAppear {
+            index = 0
+            restartTimer()
+            let b = UIScreen.main.bounds
+            let target = max(b.width, b.height) * UIScreen.main.scale
+            for f in frames.dropFirst() { StoryImageCache.shared.prefetch(f, maxPixel: target) }
+        }
         .onChange(of: paused) { restartTimer() }
         .onDisappear { timer?.cancel() }
     }
@@ -364,13 +494,11 @@ private struct StoryPollOptionRow: View {
         Button {
             if !isMyStory { onVote(option.index) }
         } label: {
-            ZStack(alignment: .leading) {
-                bar
-                label
-            }
-            .background(Color.white.opacity(0.08))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderColor))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            label
+                .background(alignment: .leading) { bar }
+                .background(Color.white.opacity(0.08))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderColor))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .disabled(isMyStory)

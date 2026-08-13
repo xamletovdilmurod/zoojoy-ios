@@ -181,7 +181,9 @@ struct SignedInView: View {
                     AnyView(env.inject(ProfileView(staffHint: user.isStaff == true)).environment(\.router, router))
                 },
             ],
-            badge: { _ in nil }
+            badge: { tag in
+                tag == 3 && realtime.chatUnread > 0 ? String(realtime.chatUnread) : nil
+            }
         )
         .ignoresSafeArea()
         .id(theme)

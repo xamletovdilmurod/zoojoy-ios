@@ -167,6 +167,9 @@ struct CircleVideoBubble: View {
     var uploadProgress: Double = 0
 
     @StateObject private var download = MediaDownloadModel(kind: .circle, autoDownload: false)
+    /// Honours the Settings toggle «Авто-загрузка кружков» — when off, a round
+    /// shows the tap-to-download arrow instead of fetching itself on appear.
+    @AppStorage("pref.autoDownloadCircle") private var autoDownloadCircle = false
     /// The still first-frame of the LOCAL clip, painted at rest INSTEAD of a
     /// paused `AVPlayerLayer` (which draws nothing until its item is ready and
     /// would settle into a black/blank round on re-mount). A live player is
@@ -417,7 +420,8 @@ struct CircleVideoBubble: View {
     /// this never floods like the old eager-download-everything path. A failed
     /// or user-cancelled fetch is not auto-retried here.
     private func autoDownloadIfNeeded() {
-        guard !uploading, !failed, !userCancelled, download.phase == .initial else { return }
+        guard autoDownloadCircle,
+              !uploading, !failed, !userCancelled, download.phase == .initial else { return }
         download.onTap()
     }
 

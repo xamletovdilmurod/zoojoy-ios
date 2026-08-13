@@ -218,7 +218,7 @@ struct UserSearchView: View {
 
     private var peopleResults: some View {
         List {
-            Section(trimmed.isEmpty ? t("userSearch.verifiedUsers", "Верифицированные пользователи") : t("userSearch.resultsFor", "Результаты для «\(trimmed)»")) {
+            Section(trimmed.isEmpty ? t("userSearch.verifiedUsers", "Верифицированные пользователи") : t("userSearch.resultsFor", "Результаты для «\(trimmed)»").replacingOccurrences(of: "{query}", with: trimmed)) {
                 if model.fetching && model.people.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -252,7 +252,7 @@ struct UserSearchView: View {
     private var channelsResults: some View {
         let list = model.filteredChannels(trimmed)
         return List {
-            Section(trimmed.isEmpty ? t("userSearch.allChannels", "Все каналы") : t("userSearch.channelsFor", "Каналы — «\(trimmed)»")) {
+            Section(trimmed.isEmpty ? t("userSearch.allChannels", "Все каналы") : t("userSearch.channelsFor", "Каналы — «\(trimmed)»").replacingOccurrences(of: "{query}", with: trimmed)) {
                 if model.channelsLoading && model.channels.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -286,7 +286,7 @@ struct UserSearchView: View {
     private var groupsResults: some View {
         let list = model.filteredGroups(trimmed)
         return List {
-            Section(trimmed.isEmpty ? t("userSearch.yourGroups", "Ваши группы") : t("userSearch.groupsFor", "Группы — «\(trimmed)»")) {
+            Section(trimmed.isEmpty ? t("userSearch.yourGroups", "Ваши группы") : t("userSearch.groupsFor", "Группы — «\(trimmed)»").replacingOccurrences(of: "{query}", with: trimmed)) {
                 if model.groupsLoading && model.groups.isEmpty {
                     SkeletonList(count: 7, style: .row)
                         .listRowInsets(.init(top: 4, leading: 0, bottom: 4, trailing: 0))

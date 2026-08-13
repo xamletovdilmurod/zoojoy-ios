@@ -57,11 +57,13 @@ struct HomeNoticeRail: View {
                 Text(notice.title)
                     .font(.system(size: 13, weight: .heavy))
                     .foregroundStyle(HomePalette.ink)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(notice.subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(HomePalette.muted)
-                    .lineLimit(2)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 4)
@@ -93,7 +95,7 @@ struct HomeNoticeRail: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(height: 70)
+        .frame(minHeight: 70)
         .background(Color.zjGroupedElevated,
                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
