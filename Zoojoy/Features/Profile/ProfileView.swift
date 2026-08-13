@@ -576,12 +576,14 @@ struct ProfileView: View {
         } label: {
             Label(t("profile.logout", "Выйти"), systemImage: "rectangle.portrait.and.arrow.right")
                 .font(.subheadline.weight(.bold))
+                .foregroundStyle(.red)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(Color.red.opacity(0.22), lineWidth: 1))
         }
+        .pressable(scale: 0.98)
         .padding(.horizontal, 16).padding(.top, 20)
     }
 }

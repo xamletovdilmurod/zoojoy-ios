@@ -304,7 +304,7 @@ struct TelegramAttachSheet: View {
             }
             .frame(width: 64)
         }
-        .buttonStyle(.plain)
+        .pressable()
     }
 
     // MARK: - Selection

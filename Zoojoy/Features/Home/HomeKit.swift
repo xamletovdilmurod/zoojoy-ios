@@ -158,7 +158,7 @@ struct HomeSectionHeader: View {
                     }
                     .foregroundStyle(HomePalette.coral)
                 }
-                .buttonStyle(.plain)
+                .pressable(scale: 0.9)
             }
         }
         .padding(.horizontal, 20)
@@ -189,7 +189,9 @@ struct HomePulseStrip: View {
                         .fill(HomePalette.rule)
                         .frame(width: 1, height: 26)
                         .padding(.horizontal, 16)
+                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
                     stat(value: "\(tasks)", label: t("home.statTasks", "задач волонтёрам"))
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
 
                 Spacer(minLength: 10)
@@ -209,6 +211,7 @@ struct HomePulseStrip: View {
                 }
             }
             .padding(.vertical, 13)
+            .animation(.spring(response: 0.55, dampingFraction: 0.9), value: tasks)
         }
         .padding(.horizontal, 20)
     }

@@ -475,9 +475,9 @@ struct ConversationView: View {
                                     // optimistic) row springs up from a touch
                                     // below + slightly small as it lands.
                                     .transition(.asymmetric(
-                                        insertion: .move(edge: model.isMine(msg) ? .trailing : .leading)
+                                        insertion: .move(edge: .bottom)
                                             .combined(with: .opacity)
-                                            .combined(with: .scale(scale: 0.96)),
+                                            .combined(with: .scale(scale: 0.94, anchor: .bottom)),
                                         removal: .opacity))
                             case let .album(_, group):
                                 albumRow(group).id(row.id)

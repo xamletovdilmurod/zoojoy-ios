@@ -294,7 +294,7 @@ struct MoreMenuView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .pressable()
                         .listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
                         .listRowBackground(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -368,7 +368,7 @@ struct MoreMenuView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .pressable()
         .listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))
         .listRowBackground(
             RoundedRectangle(cornerRadius: 14, style: .continuous)

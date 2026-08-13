@@ -130,6 +130,7 @@ struct CatalogView: View {
     @StateObject private var model = CatalogViewModel()
     @State private var filterSheet = false
     @Namespace private var heroNS
+    @Namespace private var chipNS
 
     var body: some View {
             VStack(spacing: 0) {
@@ -176,6 +177,7 @@ struct CatalogView: View {
                         }
                         .listStyle(.plain)
                         .refreshable { await model.load() }
+                        .animation(.spring(response: 0.4, dampingFraction: 0.9), value: model.animals.map(\.id))
                     }
                 }
             }
@@ -223,12 +225,18 @@ struct CatalogView: View {
                         Label(opt.label, systemImage: opt.symbol)
                             .font(.caption.bold())
                             .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(selected ? AnyShapeStyle(.tint)
-                                        : AnyShapeStyle(Color.zjElevated),
-                                        in: Capsule())
+                            .background {
+                                ZStack {
+                                    Capsule().fill(Color.zjElevated)
+                                    if selected {
+                                        Capsule().fill(AnyShapeStyle(.tint))
+                                            .matchedGeometryEffect(id: "speciesPill", in: chipNS)
+                                    }
+                                }
+                            }
                             .foregroundStyle(selected ? .white : .primary)
                     }
-                    .buttonStyle(.plain)
+                    .pressable()
                 }
             }
             .padding(.horizontal)

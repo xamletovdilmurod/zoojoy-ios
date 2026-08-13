@@ -25,6 +25,7 @@ struct HeartBurstButton: View {
             ZStack {
                 burstLayer
                 Image(systemName: isSaved ? "heart.fill" : "heart")
+                    .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(isSaved ? .pink : .secondary)
                     .scaleEffect(pop ? 1.28 : 1)
             }

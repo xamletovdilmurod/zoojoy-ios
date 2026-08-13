@@ -592,7 +592,7 @@ struct MessageBubble: View {
                     .background(r.mine ? Color.pink.opacity(0.2) : Color(.tertiarySystemFill), in: Capsule())
                     .overlay(Capsule().stroke(r.mine ? Color.pink : .clear, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .pressable(scale: 0.9)
             }
         }
         .scaleEffect(reactionBumped ? 1.18 : 1)

@@ -60,6 +60,7 @@ struct LostAnimalsView: View {
                 }
                 .listStyle(.plain)
                 .refreshable { await model.load() }
+                .animation(.spring(response: 0.4, dampingFraction: 0.9), value: model.reports.map(\.id))
             }
         }
         .zjScreen()

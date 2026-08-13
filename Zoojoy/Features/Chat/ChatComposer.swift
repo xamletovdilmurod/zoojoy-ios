@@ -208,9 +208,6 @@ struct ChatComposer: View {
     private var actionButton: some View {
         if hasText {
             Button {
-                // Telegram-fast send: a crisp haptic the instant the plane
-                // is tapped, in lockstep with the optimistic bubble pop-in.
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onSendText()
             } label: {
                 ZStack {
@@ -222,12 +219,14 @@ struct ChatComposer: View {
                         .offset(x: -1)
                 }
             }
-            .buttonStyle(.plain)
-            // mic ⇄ plane morph: the send circle scales+fades in as the mic
-            // leaves, animated by the parent's `.animation(value: hasText)`.
+            // Press-squish + a crisp light haptic on touch, in lockstep with
+            // the optimistic bubble pop-in; the send circle scales+fades in as
+            // the mic leaves (the parent's `.animation(value: hasText)`).
+            .pressable(scale: 0.85)
             .transition(.scale.combined(with: .opacity))
         } else {
             modeButton
+                .transition(.scale.combined(with: .opacity))
         }
     }
 

@@ -70,7 +70,17 @@ struct AppShell: UIViewControllerRepresentable {
         guard let tabBarController = context.coordinator.tabBarController else { return }
         if tabBarController.selectedIndex != selection,
            selection >= 0, selection < (tabBarController.viewControllers?.count ?? 0) {
-            tabBarController.selectedIndex = selection
+            // A programmatic switch (the guided tour, a deep-link) cross-dissolves
+            // rather than hard-cutting. A direct tab tap already matches selection
+            // here, so this path never runs for taps — they stay instant + native.
+            if let container = tabBarController.view, !UIAccessibility.isReduceMotionEnabled {
+                UIView.transition(with: container, duration: 0.28,
+                                  options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                    tabBarController.selectedIndex = selection
+                }
+            } else {
+                tabBarController.selectedIndex = selection
+            }
         }
         for (i, item) in (tabBarController.tabBar.items ?? []).enumerated() where i < tabs.count {
             item.badgeValue = badge(tabs[i].tag)

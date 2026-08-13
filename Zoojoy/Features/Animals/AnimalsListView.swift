@@ -61,13 +61,16 @@ struct AnimalRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: animal.imageURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                ZStack {
-                    Color.zjElevated
-                    Image(systemName: animal.species == .cat ? "cat.fill" : "dog.fill")
-                        .foregroundStyle(.secondary)
+            AsyncImage(url: animal.imageURL,
+                       transaction: Transaction(animation: .easeInOut(duration: 0.28))) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    ZStack {
+                        Color.zjElevated
+                        Image(systemName: animal.species == .cat ? "cat.fill" : "dog.fill")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .frame(width: 72, height: 72)

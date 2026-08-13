@@ -158,19 +158,23 @@ struct SettingsView: View {
                     HStack(spacing: 10) {
                         ForEach(ringChoices, id: \.key) { ring in
                             let active = (me?.profileRing ?? "none") == ring.key
-                            VStack(spacing: 4) {
-                                Circle()
-                                    .fill(LinearGradient(colors: ring.colors,
-                                                         startPoint: .top, endPoint: .bottom))
-                                    .frame(width: 40, height: 40)
-                                    .overlay(Circle().fill(profileCoralLight).frame(width: 28, height: 28))
-                                    .overlay(Circle().stroke(profileCoral, lineWidth: active ? 2 : 0).frame(width: 46, height: 46))
-                                Text(ring.label).font(.system(size: 10, weight: .bold)).lineLimit(1)
-                            }
-                            .frame(width: 60)
-                            .onTapGesture {
+                            Button {
                                 selectRing(ring.key)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Circle()
+                                        .fill(LinearGradient(colors: ring.colors,
+                                                             startPoint: .top, endPoint: .bottom))
+                                        .frame(width: 40, height: 40)
+                                        .overlay(Circle().fill(profileCoralLight).frame(width: 28, height: 28))
+                                        .overlay(Circle().stroke(profileCoral, lineWidth: active ? 2 : 0).frame(width: 46, height: 46))
+                                        .scaleEffect(active ? 1.07 : 1)
+                                    Text(ring.label).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                                        .foregroundStyle(active ? profileCoral : Color.primary)
+                                }
+                                .frame(width: 60)
                             }
+                            .pressable(scale: 0.9)
                         }
                     }
                 }
@@ -211,11 +215,13 @@ struct SettingsView: View {
                         Spacer()
                         if dmPrivacySelected == opt.key {
                             Image(systemName: "checkmark").foregroundStyle(profileCoral)
+                                .transition(.scale.combined(with: .opacity))
                         }
                     }
                 }
             }
         }
+        .sensoryFeedback(.selection, trigger: dmPrivacySelected)
     }
 
     private func selectRing(_ key: String) {

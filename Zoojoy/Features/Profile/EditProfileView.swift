@@ -216,6 +216,7 @@ struct EditProfileView: View {
                     }
                 }
         }
+        .sensoryFeedback(.selection, trigger: model.backgroundColor)
     }
 
     private var iconSwatches: some View {
@@ -251,5 +252,6 @@ struct EditProfileView: View {
                     }
                 }
         }
+        .sensoryFeedback(.selection, trigger: model.backgroundText)
     }
 }

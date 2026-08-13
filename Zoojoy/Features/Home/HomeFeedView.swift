@@ -345,30 +345,12 @@ struct HomeFeedView: View {
             // A modal is its own world: clear the router so any router-aware
             // view inside navigates within the sheet's own NavigationStack
             // instead of pushing behind the sheet onto the tab's UIKit stack.
+            // The standard sheet grabber is the dismiss affordance for every
+            // route, including profile — it reads correctly at any nav depth,
+            // unlike a pinned close button that lingered over pushed sub-screens.
             r.destination
                 .environment(\.router, nil)
-                // Profile hides its own nav bar and rides a full-bleed
-                // refreshable scroll, so the sheet grabber is the only way out
-                // and it's easily lost on the vibrant hero. Give that route an
-                // explicit, always-hittable close; other routes keep their own
-                // chrome and the standard drag indicator.
-                .presentationDragIndicator(r == .profile ? .hidden : .visible)
-                .overlay(alignment: .top) {
-                    if r == .profile {
-                        Button { route = nil } label: {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 40, height: 40)
-                                .background(.ultraThinMaterial, in: Circle())
-                                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
-                                .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.top, 10)
-                        .accessibilityLabel(t("common.close", "Закрыть"))
-                    }
-                }
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -536,7 +518,7 @@ struct HomeFeedView: View {
             .padding(14)
             .glassCard(cornerRadius: 18)
         }
-        .buttonStyle(.plain)
+        .pressable(scale: 0.98)
         .padding(.horizontal, 20)
         .padding(.top, 10)
     }
@@ -798,7 +780,7 @@ private struct MastheadHeader: View {
             .frame(minHeight: 40, alignment: .bottom)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .pressable(scale: 0.98)
     }
 
     // MARK: Word-tab category index
@@ -824,7 +806,7 @@ private struct MastheadHeader: View {
                         .frame(minHeight: 40)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .pressable(scale: 0.92)
             }
             Spacer(minLength: 0)
         }
