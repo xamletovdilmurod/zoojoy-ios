@@ -191,6 +191,10 @@ struct HomeFeedView: View {
     /// Staff-only: launches the Работа mini-app full-screen from the home feed.
     @State private var showWork = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Outer nav for slide-in pushes. Home opens every full screen as a page
+    /// that slides over the tab shell (with a back chevron / back-swipe),
+    /// never as a bottom sheet.
+    @Environment(\.router) private var router
     /// TWO-STATE header collapse with hysteresis — re-renders the masthead only
     /// at the two boundary crossings, NOT per scroll frame (per-frame re-render +
     /// per-frame layout is what froze the feed).
@@ -328,30 +332,34 @@ struct HomeFeedView: View {
                 if reduceMotion { appeared = true }
                 else { withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) { appeared = true } }
             }
-        // Closing the editor is the moment the answer changes, so re-read it
-        // there rather than waiting for the next feed load.
-        .sheet(isPresented: $showProfileEditor,
-               onDismiss: { Task { await model.loadCompletion() } }) {
-            HomeProfileEditorHost()
-                .environment(\.router, nil)
+        // Every full screen Home opens slides in as a page over the tab shell
+        // (SectionPage supplies its stack + a back chevron), instead of popping
+        // up as a bottom sheet. A push carries its own back affordance at every
+        // depth, so nothing lingers over pushed sub-screens.
+        .onChange(of: route) { _, newValue in
+            guard let r = newValue else { return }
+            router?.push(SectionPage { r.destination }, ownsChrome: true)
+            route = nil
         }
-        .sheet(isPresented: $showNewListing, onDismiss: { isCreating = false }) {
-            NewAnimalView(onCreated: { handleCreated($0) })
-                .environment(\.router, nil)
+        // The editor is a push too; reload the completion percentage when it
+        // closes (its own back/Done is the dismiss), since the same fields can
+        // be filled from the Profile tab.
+        .onChange(of: showProfileEditor) { _, show in
+            guard show else { return }
+            router?.push(HomeProfileEditorHost(onFinished: {
+                Task { await model.loadCompletion() }
+            }), ownsChrome: true)
+            showProfileEditor = false
+        }
+        .onChange(of: showNewListing) { _, show in
+            guard show else { return }
+            router?.push(NewAnimalView(onCreated: { handleCreated($0) },
+                                       onClose: { isCreating = false }),
+                         ownsChrome: true)
+            showNewListing = false
         }
         .sheet(isPresented: $showGuide) { QuestGuideSheet() }
         .fullScreenCover(isPresented: $showWork) { WorkMiniAppView() }
-        .sheet(item: $route) { r in
-            // A modal is its own world: clear the router so any router-aware
-            // view inside navigates within the sheet's own NavigationStack
-            // instead of pushing behind the sheet onto the tab's UIKit stack.
-            // The standard sheet grabber is the dismiss affordance for every
-            // route, including profile — it reads correctly at any nav depth,
-            // unlike a pinned close button that lingered over pushed sub-screens.
-            r.destination
-                .environment(\.router, nil)
-                .presentationDragIndicator(.visible)
-        }
     }
 
     // MARK: - Profile-completion nudge

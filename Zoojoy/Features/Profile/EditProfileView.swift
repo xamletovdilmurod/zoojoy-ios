@@ -71,9 +71,20 @@ final class EditProfileViewModel: ObservableObject {
 /// background (colour swatch + icon watermark). Mirrors RN
 /// `app/profile/edit.tsx`.
 struct EditProfileView: View {
+    /// Fires as the editor closes, so a host (Home) can refresh anything the
+    /// edit affected. Optional so the view still works when presented plainly.
+    var onFinished: () -> Void = {}
     @EnvironmentObject private var store: ProfileStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.router) private var router
     @StateObject private var model = EditProfileViewModel()
+
+    /// Close via the outer router when pushed (a slide-in page), else fall
+    /// back to the SwiftUI dismiss when presented as a sheet.
+    private func close() {
+        onFinished()
+        if let router { router.pop() } else { dismiss() }
+    }
 
     var body: some View {
         Form {
@@ -87,7 +98,7 @@ struct EditProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(t("common.cancel", "Отмена")) { dismiss() }
+                Button(t("common.cancel", "Отмена")) { close() }
             }
             ToolbarItem(placement: .confirmationAction) {
                 if model.saving { ProgressView() }
@@ -96,7 +107,7 @@ struct EditProfileView: View {
                         Task {
                             if await model.save() {
                                 await store.refresh()
-                                dismiss()
+                                close()
                             }
                         }
                     }.fontWeight(.bold)

@@ -80,7 +80,9 @@ enum HomeRoute: Identifiable, Hashable {
 
     /// The cross-domain screen this route presents. Every case targets a
     /// view that already exists in another Features/ folder; Home only
-    /// references them, never edits them.
+    /// references them, never edits them. Returned BARE: Home pushes each
+    /// through `SectionPage`, which supplies the one NavigationStack (and the
+    /// back chevron), so a wrapper here would nest a second stack.
     @ViewBuilder var destination: some View {
         switch self {
         case .shelters:     SheltersListView()
@@ -89,11 +91,9 @@ enum HomeRoute: Identifiable, Hashable {
         case .clinics247:   ClinicsView()
         case .lostPets:     LostAnimalsView()
         case .notifications: NotificationsView()
-        // These three are tab roots that lost their own NavigationStack for the
-        // UIKit shell; as a Home modal they need a stack of their own.
-        case .profile:      NavigationStack { ProfileView() }
-        case .adoption:     NavigationStack { AdoptionListView() }
-        case .catalog:      NavigationStack { CatalogView() }
+        case .profile:      ProfileView()
+        case .adoption:     AdoptionListView()
+        case .catalog:      CatalogView()
         }
     }
 }

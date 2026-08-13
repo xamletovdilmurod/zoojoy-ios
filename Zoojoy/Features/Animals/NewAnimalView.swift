@@ -111,6 +111,7 @@ struct NewAnimalView: View {
     @State private var step = 1
     @State private var validationMessage: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.router) private var router
 
     /// Set to the created slug when listing_type was "lost", so the
     /// caller can route into the lost report after dismissal.
@@ -119,6 +120,17 @@ struct NewAnimalView: View {
     /// Fired with the freshly-created listing so the caller can drop it
     /// into the feed instantly (optimistic) and show a thank-you toast.
     var onCreated: ((AnimalDetail) -> Void)? = nil
+
+    /// Fired as the wizard closes (cancel or after create), so the caller
+    /// can clear any "creating…" state it set before opening.
+    var onClose: (() -> Void)? = nil
+
+    /// Close via the outer router when pushed (a slide-in page), else fall
+    /// back to the SwiftUI dismiss when presented as a sheet.
+    private func close() {
+        onClose?()
+        if let router { router.pop() } else { dismiss() }
+    }
 
     var body: some View {
         NavigationStack {
@@ -142,7 +154,7 @@ struct NewAnimalView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(step == 1 ? t("common.cancel", "Отмена") : t("common.back", "Назад")) {
-                        if step == 1 { dismiss() }
+                        if step == 1 { close() }
                         else { withAnimation(.easeInOut(duration: 0.3)) { step -= 1 } }
                     }
                 }
@@ -322,7 +334,7 @@ struct NewAnimalView: View {
                         } else {
                             onCreated?(created)
                         }
-                        dismiss()
+                        close()
                     }
                 }
             }

@@ -236,6 +236,8 @@ struct HomeProfileNudge: View {
 /// open it against an empty (or day-old cached) store and the fields render
 /// blank, which a save would then write back over the real values.
 struct HomeProfileEditorHost: View {
+    /// Called when the editor closes, so Home can re-read the completion %.
+    var onFinished: () -> Void = {}
     @StateObject private var store = ProfileStore()
     /// Flips once `/users/me/` has answered, so the form is only built with
     /// real values behind it.
@@ -255,7 +257,7 @@ struct HomeProfileEditorHost: View {
                     }
                     .zjScreen()
                 } else {
-                    EditProfileView().environmentObject(store)
+                    EditProfileView(onFinished: onFinished).environmentObject(store)
                 }
             }
             .task { await reload() }
