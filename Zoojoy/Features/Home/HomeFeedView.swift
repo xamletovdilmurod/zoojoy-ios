@@ -381,7 +381,7 @@ struct HomeFeedView: View {
                 .homeRise(0, appeared, reduceMotion)
         }
 
-        HomePulseStrip(seeking: max(model.totalSeeking, model.feed.count),
+        HomePulseStrip(seeking: model.totalSeeking > 0 ? model.totalSeeking : model.feed.count,
                        tasks: model.openTasks,
                        city: model.dominantCity)
             .padding(.top, hero.isEmpty ? 10 : 16)
