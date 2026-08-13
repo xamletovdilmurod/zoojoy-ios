@@ -67,14 +67,19 @@ platform :ios do
       is_key_content_base64: true
     )
 
+    # Sign in with Apple (App Store 4.8) must be enabled on the App ID before
+    # match builds a profile. Idempotent — a no-op once it's on.
+    ensure_apple_id_auth
+
     sh("cd .. && xcodegen generate")
 
-    # Distribution signing via the match storage repo (appstore track). If the
-    # cert/profile already live there this is a pure download; otherwise match
-    # creates them with the API key.
+    # Distribution signing via the match storage repo (appstore track).
+    # force: true so a newly-enabled capability (Sign in with Apple) lands in
+    # the regenerated profile instead of an old cached one.
     match(
       type: "appstore",
       readonly: false,
+      force: true,
       api_key: api_key
     )
 
@@ -101,6 +106,33 @@ platform :ios do
       api_key: api_key,
       skip_waiting_for_build_processing: true
     )
+  end
+
+  # Idempotently enable Sign in with Apple (APPLE_ID_AUTH) on the com.zoojoy.app
+  # App ID via the App Store Connect API. Called by release_build so the
+  # capability is in place before match regenerates the distribution profile.
+  private_lane :ensure_apple_id_auth do
+    require "spaceship"
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key: Base64.decode64(ENV.fetch("ASC_KEY_CONTENT"))
+    )
+    bundle = Spaceship::ConnectAPI::BundleId.all.find { |b| b.identifier == "com.zoojoy.app" }
+    UI.user_error!("bundle id com.zoojoy.app not found") unless bundle
+    existing = (bundle.get_capabilities.map(&:capability_type) rescue [])
+    if existing.include?("APPLE_ID_AUTH")
+      UI.message("Sign in with Apple already enabled on com.zoojoy.app")
+    else
+      begin
+        bundle.create_capability("APPLE_ID_AUTH")
+      rescue => e
+        UI.message("create_capability helper failed (#{e}), trying raw API")
+        Spaceship::ConnectAPI::BundleIdCapability.create(
+          bundle_id_id: bundle.id, capability_type: "APPLE_ID_AUTH")
+      end
+      UI.success("Sign in with Apple enabled on com.zoojoy.app")
+    end
   end
 end
 
