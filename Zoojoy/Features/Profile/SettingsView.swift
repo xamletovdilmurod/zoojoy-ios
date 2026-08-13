@@ -313,14 +313,33 @@ struct SettingsView: View {
 private struct ZoyaOfflineModelRow: View {
     @ObservedObject private var local = ZoyaLocalEngine.shared
     @ObservedObject private var store = ZoyaLocalEngine.shared.store
+    @State private var confirmDownload = false
 
     var body: some View {
+        content
+            .confirmationDialog(
+                t("zoya.dlConfirmTitle", "Скачать офлайн-ИИ?"),
+                isPresented: $confirmDownload, titleVisibility: .visible
+            ) {
+                Button(String(format: t("zoya.dlConfirmAction", "Скачать · ~%@"), sizeText)) {
+                    Task { await local.download() }
+                }
+                Button(t("common.cancel", "Отмена"), role: .cancel) {}
+            } message: {
+                Text(String(format: t("zoya.dlConfirmMsg",
+                    "Модель ИИ займёт ~%@ и загрузится один раз. Загрузка может использовать мобильный трафик."),
+                    sizeText))
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch store.state {
         case .unsupported:
             EmptyView()
 
         case .notDownloaded:
-            Button { Task { await local.download() } } label: {
+            Button { confirmDownload = true } label: {
                 HStack(spacing: 12) {
                     ProfileIconChip(systemName: "arrow.down.circle.fill", tint: profileCoral)
                     VStack(alignment: .leading, spacing: 2) {
@@ -354,7 +373,7 @@ private struct ZoyaOfflineModelRow: View {
             }
 
         case .failed:
-            Button { Task { await local.download() } } label: {
+            Button { confirmDownload = true } label: {
                 HStack(spacing: 12) {
                     ProfileIconChip(systemName: "exclamationmark.triangle.fill", tint: .orange)
                     Text(t("settings.zoya.dlFailed", "Не удалось скачать — повторить")).foregroundStyle(.primary)

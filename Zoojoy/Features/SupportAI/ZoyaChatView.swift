@@ -342,6 +342,8 @@ struct ZoyaChatView: View {
     @State private var showConversations = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
+    @AppStorage("zoya.aiConsent.v1") private var aiConsented = false
+    @State private var showConsent = false
 
     var body: some View {
         NavigationStack {
@@ -369,7 +371,16 @@ struct ZoyaChatView: View {
             }
             .sheet(isPresented: $showTalk) { ZoyaTalkView(model: model) }
             .sheet(isPresented: $showConversations) { ZoyaConversationsDrawer(model: model, isPresented: $showConversations) }
-            .onAppear { model.greetIfEmpty() }
+            .fullScreenCover(isPresented: $showConsent) {
+                ZoyaConsentSheet(
+                    onAccept: { aiConsented = true; showConsent = false },
+                    onDecline: { showConsent = false; dismiss() }
+                )
+            }
+            .onAppear {
+                model.greetIfEmpty()
+                if !aiConsented { showConsent = true }
+            }
             .task { await ZoyaLocalEngine.shared.prepare() }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }

@@ -6,8 +6,27 @@ import SwiftUI
 struct ZoyaModelBanner: View {
     @ObservedObject private var local = ZoyaLocalEngine.shared
     @ObservedObject private var store = ZoyaLocalEngine.shared.store
+    @State private var confirmDownload = false
 
     var body: some View {
+        content
+            .confirmationDialog(
+                t("zoya.dlConfirmTitle", "Скачать офлайн-ИИ?"),
+                isPresented: $confirmDownload, titleVisibility: .visible
+            ) {
+                Button(String(format: t("zoya.dlConfirmAction", "Скачать · ~%@"), sizeText)) {
+                    Task { await local.download() }
+                }
+                Button(t("common.cancel", "Отмена"), role: .cancel) {}
+            } message: {
+                Text(String(format: t("zoya.dlConfirmMsg",
+                    "Модель ИИ займёт ~%@ и загрузится один раз. Загрузка может использовать мобильный трафик."),
+                    sizeText))
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch store.state {
         case .unsupported:
             EmptyView()
@@ -20,7 +39,7 @@ struct ZoyaModelBanner: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(t("zoya.dlAction", "Скачать")) { Task { await local.download() } }
+                Button(t("zoya.dlAction", "Скачать")) { confirmDownload = true }
                     .buttonStyle(.borderedProminent).controlSize(.small).tint(.pink)
             }
 
@@ -52,7 +71,7 @@ struct ZoyaModelBanner: View {
             banner(icon: "exclamationmark.triangle.fill", tint: .orange) {
                 Text(t("zoya.dlFailed", "Не удалось скачать модель")).font(.caption)
                 Spacer()
-                Button(t("common.retry", "Ещё раз")) { Task { await local.download() } }.controlSize(.small)
+                Button(t("common.retry", "Ещё раз")) { confirmDownload = true }.controlSize(.small)
             }
         }
     }
