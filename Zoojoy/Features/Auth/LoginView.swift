@@ -172,17 +172,20 @@ struct LoginView: View {
             divider
                 .authAppear(appeared, index: 8)
 
+            AuthAppleButton(onError: { auth.pendingError = $0 })
+                .authAppear(appeared, index: 9)
+
             AuthGoogleButton {
                 focus = nil
                 showGoogle = true
             }
-            .authAppear(appeared, index: 9)
+            .authAppear(appeared, index: 10)
 
             AuthTelegramButton {
                 focus = nil
                 showTelegram = true
             }
-            .authAppear(appeared, index: 10)
+            .authAppear(appeared, index: 11)
         }
         .padding(20)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))

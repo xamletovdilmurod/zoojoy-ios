@@ -122,6 +122,9 @@ struct RegisterView: View {
 
                     divider.authAppear(appeared, index: 8)
 
+                    AuthAppleButton(disabled: !model.agreed, onError: { model.error = $0 })
+                        .authAppear(appeared, index: 9)
+
                     AuthGoogleButton(label: "Sign up with Google", disabled: !model.agreed) {
                         showGoogle = true
                     }

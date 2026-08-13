@@ -200,6 +200,15 @@ final class AuthStore: ObservableObject {
         signIn(access: access, refresh: refresh, user: user)
     }
 
+    /// Sign in / sign up with Apple. The identity token is verified server-side
+    /// (auth/apple/exchange/), which creates or links the account by Apple's
+    /// stable id and returns the JWT pair. `fullName` is sent only on the first
+    /// sign-in, when Apple provides it.
+    func signInWithApple(identityToken: String, fullName: String) async throws {
+        let r = try await AuthExtraAPI.appleExchange(identityToken: identityToken, fullName: fullName)
+        completeSignIn(access: r.access, refresh: r.refresh, user: r.user)
+    }
+
     /// Handle an incoming `zoojoy://…` deep link. Currently the Telegram bot's
     /// "Открыть Zoojoy" button (`zoojoy://telegram-auth?exchange=…`): redeem the
     /// one-time token for the JWT pair and sign in. No-op for anything else.

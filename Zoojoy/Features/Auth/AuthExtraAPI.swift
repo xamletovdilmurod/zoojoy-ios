@@ -118,6 +118,18 @@ enum AuthExtraAPI {
         return try await api.request("auth/google/verify-code/", method: .post, body: Body(verifyToken: verifyToken, code: code), authed: false)
     }
 
+    // MARK: Apple
+
+    /// `POST /auth/apple/exchange/` → { access, refresh, user }. `identityToken`
+    /// is the JWT from ASAuthorizationAppleIDCredential; `fullName` is only
+    /// provided by Apple on the very first sign-in (empty after that).
+    static func appleExchange(identityToken: String, fullName: String) async throws -> AuthTokenResponse {
+        struct Body: Encodable { let identityToken: String; let fullName: String }
+        return try await api.request("auth/apple/exchange/", method: .post,
+                                     body: Body(identityToken: identityToken, fullName: fullName),
+                                     authed: false)
+    }
+
     // MARK: Telegram
 
     struct TelegramStart: Decodable {
