@@ -1,0 +1,21 @@
+name: CI probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "ubuntu runner started OK"
+  mac:
+    runs-on: macos-latest
+    steps:
+      - run: |
+          sw_vers
+          echo "--- xcodes ---"
+          ls /Applications | grep -i xcode
+          echo "--- selected ---"
+          xcodebuild -version
+          echo "--- iOS SDKs ---"
+          xcodebuild -showsdks | grep -i iphoneos
